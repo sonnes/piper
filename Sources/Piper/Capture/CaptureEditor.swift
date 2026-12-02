@@ -16,6 +16,8 @@ struct CaptureEditor: NSViewRepresentable {
     var command: ((Selector) -> Bool)?
     /// Receives the height of the text and its insets after each change.
     var contentHeight: ((CGFloat) -> Void)?
+    /// The space between the text region and the text, above the first line and under the last line.
+    var textInset = Metrics.textInset
 
     func makeCoordinator() -> Coordinator { Coordinator(self) }
 
@@ -23,7 +25,7 @@ struct CaptureEditor: NSViewRepresentable {
         let metrics = Metrics.self
         let lineHeight = metrics.lineHeight
         let font = PiperTheme.paperUINS(.row)
-        let textInset = metrics.textInset
+        let textInset = textInset
         let scroll = CaptureScrollView(frame: NSRect(x: 0, y: 0, width: metrics.width, height: metrics.height))
         scroll.borderType = .noBorder
         scroll.drawsBackground = false
@@ -155,6 +157,7 @@ struct CaptureEditor: NSViewRepresentable {
                   let container = editor.textContainer else { return }
             manager.ensureLayout(for: container)
             let height = manager.usedRect(for: container).height + editor.textContainerInset.height * 2
+                + Metrics.regionInset * 2
             guard height != reportedHeight else { return }
             reportedHeight = height
             DispatchQueue.main.async { report(height) }
@@ -170,7 +173,7 @@ struct CaptureEditor: NSViewRepresentable {
 /// lines is therefore visible, and no line is cut at the bottom edge.
 extension CaptureEditor {
     enum Metrics {
-        /// The line and the insets of the field, 48 points high with one line.
+        /// The height of one line of text.
         static let lineHeight: CGFloat = 22
         /// The space between the edge of the text region and the first line.
         static let textInset = NSSize(width: 0, height: 13)
@@ -178,6 +181,28 @@ extension CaptureEditor {
         static let regionInset: CGFloat = 5
         /// The space that holds the overlay scroller off the text.
         static let scrollerInset: CGFloat = 6
+
+        /// The middle of the lowercase letters of a line, from the top of the
+        /// line. TextKit puts the extra height of a fixed line over the
+        /// glyphs, so the baseline is the line height less the space under
+        /// the natural baseline.
+        static let lineMiddle: CGFloat = {
+            let font = PiperTheme.paperUINS(.row)
+            let manager = NSLayoutManager()
+            let underBaseline = manager.defaultLineHeight(for: font) - manager.defaultBaselineOffset(for: font)
+            return lineHeight - underBaseline - font.xHeight / 2
+        }()
+
+        /// The text inset that puts the middle of the lowercase letters of the
+        /// first line at the vertical center of a field of one line.
+        static func centeredInset(fieldHeight: CGFloat) -> NSSize {
+            NSSize(width: textInset.width, height: fieldHeight / 2 - lineMiddle - regionInset)
+        }
+
+        /// The middle of the lowercase letters of the first line, from the top of the field.
+        static func firstLineMiddle(textInset: NSSize) -> CGFloat {
+            regionInset + textInset.height + lineMiddle
+        }
 
         /// The height of the field with one line, before its first layout.
         static let height = textInset.height * 2 + lineHeight + regionInset * 2

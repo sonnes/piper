@@ -55,6 +55,15 @@ final class TodayModelTests: XCTestCase {
 
     // MARK: - Keep
 
+    /// The first line of the capture field sits at its vertical center: the
+    /// middle of the lowercase letters is as far from the top as from the bottom.
+    func testTheFirstLineOfTheCaptureFieldIsAtItsCenter() {
+        let field = TodayView.Metrics.self
+        let middle = CaptureEditor.Metrics.firstLineMiddle(textInset: field.composerInset)
+        XCTAssertEqual(middle, field.composerHeight / 2, accuracy: 0.01)
+        XCTAssertGreaterThan(field.composerInset.height, 0)
+    }
+
     func testKeepMarksANoteAndASecondKeepTakesTheMarkAway() throws {
         let item = try note("Ask Mira about the lift order")
         today.keep([item])

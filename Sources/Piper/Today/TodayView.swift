@@ -165,19 +165,22 @@ struct TodayView: View {
     private var composer: some View {
         let metrics = CaptureEditor.Metrics.self
         let field = Metrics.self
-        let inset = metrics.textInset.height * 2
+        let inset = (field.composerInset.height + metrics.regionInset) * 2
         let height = min(max(composerTextHeight, field.composerHeight),
                          metrics.lineHeight * CGFloat(field.maxLines) + inset)
         let hint = composerHint
         return HStack(alignment: .top, spacing: 0) {
+            // The + sits on the first line: its middle is at the middle of the lowercase letters.
             Text("+")
-                .font(PiperTheme.paperUI(.reading))
+                .font(Font(field.plusFont as CTFont))
                 .foregroundStyle(PiperTheme.paperFaint)
-                .frame(width: field.composerTextInset, height: field.composerHeight)
+                .frame(width: field.composerTextInset)
+                .alignmentGuide(.top) { $0[.firstTextBaseline] - field.plusBaseline }
                 .accessibilityHidden(true)
             CaptureEditor(text: $model.composerDraft, focused: $composing,
                           placeholder: "Write a note, or paste a link to read later",
-                          command: composerCommand, contentHeight: { composerTextHeight = $0 })
+                          command: composerCommand, contentHeight: { composerTextHeight = $0 },
+                          textInset: field.composerInset)
                 .frame(height: height)
             if let hint {
                 Text(hint)
@@ -593,6 +596,20 @@ extension TodayView {
         static let composerHeight: CGFloat = 48
         static let composerPadding = EdgeInsets(top: 16, leading: 20, bottom: 4, trailing: 20)
         static let composerTextInset: CGFloat = 40
+        /// The + at the start of the capture field.
+        static let plusFont = PiperTheme.paperUINS(.reading)
+        /// The text inset of the capture field. The first line of a field of
+        /// one line sits at its vertical center, and more lines grow down.
+        static let composerInset = CaptureEditor.Metrics.centeredInset(fieldHeight: composerHeight)
+        /// The baseline of the +, from the top of the field. The middle of the
+        /// + glyph lies on the middle of the lowercase letters of the first line.
+        static let plusBaseline: CGFloat = {
+            var character = UniChar(("+" as Character).asciiValue ?? 0)
+            var glyph = CGGlyph(0)
+            CTFontGetGlyphsForCharacters(plusFont as CTFont, &character, &glyph, 1)
+            let bounds = plusFont.boundingRect(forCGGlyph: glyph)
+            return CaptureEditor.Metrics.firstLineMiddle(textInset: composerInset) + bounds.midY
+        }()
         static let focusRingWidth: CGFloat = 3
         /// The most lines that the capture field shows before it scrolls.
         static let maxLines = 5
