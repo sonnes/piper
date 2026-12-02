@@ -27,6 +27,10 @@ The command builds the app, quits an earlier PiperQA, and removes the `com.piper
 
 If the command stops with "no main window", the branch does not contain `qa-hooks`. Tell the user. Do not test that build with keys or with `--headed`, because they take focus.
 
+To retake the README images (`docs/images/hero.jpg` and `docs/images/feeds.png`), run `readme-images/readme-images.sh <repo-dir>` in place of `qa.sh start`. The script builds PiperQA and writes the fictional data of `readme-images/fixture.py`. It also starts the proxy and the image server for the fictional hosts, and keeps the frames of the papers. For `feeds.png`, change the height of the `feed` frame in the script to 740 before you run it.
+
+After a new `hero.jpg`, run `readme-images/social.sh <repo-dir>` to render `docs/images/og-image.png` and `docs/images/social-preview.png` again from it.
+
 ## Drive The App
 
 For each action, do these steps:
@@ -75,8 +79,13 @@ Do not do these checks with `press`, `--headed`, or the clipboard. List them for
 - To add notes before a test, start and stop PiperQA once. Then write a `SavedState` JSON blob to the `state` table of `$QA/home/Library/Application Support/Piper/notes.sqlite`, with version 2. Dates are seconds from 2001-01-01. A later `qa.sh start` keeps this database.
 - Write the `SavedState` JSON as a BLOB (bytes), not as TEXT. The save compares the stored blob with a BLOB, so a TEXT row makes every later save fail with "Notes changed in another Piper instance".
 - agent-desktop can lose a PiperQA window with "exists but is not exposed through accessibility" or "window inventory did not stabilize". If a relaunch does not help, render the view from a temporary test in an `NSHostingView`, in light and dark. Set `siteScanDate` to now in the test defaults first, or Sources reads the real browser history of the user.
-- PiperQA records the system clipboard of the user in the `clipboard` table of its `notes.sqlite`. Before you render a view from a copy of that database, delete the `clipboard` rows and add fake rows. The `copied_at` column holds seconds from 1970.
+- In QA mode, Piper records neither the clipboard nor the selections of the user. To show the clipboard tray, add fake rows to the `clipboard` table of `notes.sqlite`. The `copied_at` column holds seconds from 1970.
+- PiperQA restores the frame of each paper from the `readerFrames` default of `com.piper.qa`: JSON with `feed` and `entries` (`key` such as `note:<UUID>` or `article:<id>`, and `frame` such as `{{620, 500}, {760, 860}}`). Write it with `defaults write com.piper.qa readerFrames -data <hex>` while PiperQA is stopped. `qa.sh start` deletes the defaults, so start PiperQA with `open` and the arguments of `qa.sh start` to keep the frames.
+- For an image of two papers, take the feed paper with the `shot` command and the reader paper with `agent-desktop screenshot --window-id`. Then put both on a canvas of the desk color (`rgb(244,244,245)`) with `magick`. The `shot` image has an opaque desk background, and the reader image has a clear background with its shadow.
 - To check the Inbox list without key focus, post the `shot <path>` QA command. PiperQA draws the feed paper window into a PNG file. This command also works while the screen is locked.
+- `qa.sh` has no command for the `com.piper.qa.do` notification (`key`, `capture`, `focus`, `open`, `shot`). To post it, compile a small Swift tool that calls `DistributedNotificationCenter.default().postNotificationName(Notification.Name("com.piper.qa.do"), object: <command>, userInfo: nil, deliverImmediately: true)`.
+- `agent-desktop set-value` on the capture field of Today (role `textfield`, name "New note text") types a draft without focus, also with several lines.
+- After the `capture` command, the capture field has the focus, so `key esc` goes through the Escape handling of the capture field, not the key table of the window.
 - `qa.sh type` inserts the whole string at once, so Tiptap input rules do not run. To test an input rule, call `handleTextInput` for each character in `qa.sh js`. Place the caret with `editor.commands.setTextSelection`.
 
 ## Stop And Record
