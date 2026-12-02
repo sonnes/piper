@@ -4,7 +4,7 @@ Piper is a native macOS application for capturing text. It saves selected text a
 
 Capture and browsing need no account, cloud service, telemetry, or network connection. Feeds connect only to the sites that you subscribe to, and to the home pages of the sites of your history that Sources checks. Notes stay in a local SQLite database. Wiki files stay on disk as they are. The web reader connects to the pages you open.
 
-![The feed paper on Today with notes, links with reading progress, and a feed digest, beside a fictional article with highlights and a note in the Reader tab](docs/images/hero.jpg)
+![The feed paper on Today with links in Continue Reading, their highlights, notes, a feed article, and a clipboard text, beside a fictional article with a highlight and a note in the Reader tab](docs/images/hero.jpg)
 
 The screenshots use fictional articles, notes, and conversations in an isolated local database.
 
@@ -65,7 +65,7 @@ The papers use Fraunces for titles, Noto Sans for the interface, and an indigo a
 
 The feed paper has a tab for Today, your agent sessions, and each folder. [Today](docs/guides/capture.md#today) lists your notes, your links to read later, the new posts of your feeds, and your clipboard texts in one list. Each row has Keep, Done, File, and Send. A row opens on a reader paper, to the right of the feed paper. [Sources](docs/guides/feeds.md) holds your RSS subscriptions, an On/Off switch for each one in Today, and the sites of your browser history that have a feed.
 
-![The Sources list of the Feeds tab with fictional feeds and their site icons, beside an article in the Reader tab](docs/images/feeds.png)
+![Feeds · Sources with fictional feeds, their site icons, and their In Today switches, beside a fictional article in the Reader tab](docs/images/feeds.png)
 
 ![The tab of a fictional Field Notes folder, beside a reading journal from that folder in the editor](docs/images/folder-file.png)
 
