@@ -214,18 +214,23 @@ public struct UnifiedStream: Equatable {
 
     /// Today, Yesterday, This Week, and Earlier. The newest item is first in each group.
     static func days(_ items: [StreamItem], now: Date, calendar: Calendar) -> [Group] {
+        let grouped = Dictionary(grouping: items) { dayTitle(of: $0.date, now: now, calendar: calendar) }
+        return dayTitles.compactMap { title in
+            grouped[title].map { Group(title: title, kind: .day, items: $0.sorted { $0.date > $1.date }) }
+        }
+    }
+
+    /// The titles of the day groups, the newest first.
+    static let dayTitles = ["Today", "Yesterday", "This Week", "Earlier"]
+
+    /// The day group of a date: Today, Yesterday, This Week, or Earlier.
+    static func dayTitle(of date: Date, now: Date, calendar: Calendar) -> String {
         let today = calendar.startOfDay(for: now)
         let yesterday = calendar.date(byAdding: .day, value: -1, to: today) ?? today
         let week = calendar.date(byAdding: .day, value: -6, to: today) ?? today
-        let titles = ["Today", "Yesterday", "This Week", "Earlier"]
-        let grouped = Dictionary(grouping: items) { item -> String in
-            if item.date >= today { return titles[0] }
-            if item.date >= yesterday { return titles[1] }
-            if item.date >= week { return titles[2] }
-            return titles[3]
-        }
-        return titles.compactMap { title in
-            grouped[title].map { Group(title: title, kind: .day, items: $0.sorted { $0.date > $1.date }) }
-        }
+        if date >= today { return dayTitles[0] }
+        if date >= yesterday { return dayTitles[1] }
+        if date >= week { return dayTitles[2] }
+        return dayTitles[3]
     }
 }

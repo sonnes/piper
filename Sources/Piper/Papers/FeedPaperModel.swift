@@ -202,6 +202,17 @@ final class FeedPaperModel {
         }
     }
 
+    /// The unread articles of the feeds that are not Off: the count of Feeds › All Unread.
+    var allUnreadCount: Int {
+        let unread = model.feeds.unreadCounts()
+        return model.feeds.feeds.filter { $0.mode != .off }.reduce(0) { $0 + (unread[$1.id] ?? 0) }
+    }
+
+    /// The name of the first scope of the active tab, for "esc back to All".
+    var baseTitle: String {
+        state.tab == .feeds ? "All Unread" : "All"
+    }
+
     func waitingSessions(in folder: String) -> Int {
         model.agents.runner.sessions(in: folder).filter { $0.state == .needsYou }.count
     }
@@ -236,26 +247,31 @@ final class FeedPaperModel {
 
     /// A click on a tab.
     ///
-    /// A click on the active tab moves between its index and its list. A
-    /// click on another tab shows its index, or the list or the tree of a tab
-    /// without one.
+    /// Today and Feeds show their list at once, because the scope menu on
+    /// the title holds their index. A click on the active Today or Feeds tab
+    /// shows All or All Unread. On another tab, a click on the active tab
+    /// moves between its index and its list, and a click on a new tab shows
+    /// its index, or the list or the tree of a tab without one.
     func choose(_ tab: PaperTab) {
         if tab == state.tab {
-            showsIndex = tab.hasIndex && !showsIndex
+            if tab.hasScopeMenu { showBase() } else { showsIndex = tab.hasIndex && !showsIndex }
             return
         }
         guard enter(tab) else { return }
         state.tab = tab
         setScope(state.defaultScope(for: tab, root: model.library.vault.root.path, sessionFolders: model.agents.runner.folders()))
-        showsIndex = tab.hasIndex
+        showsIndex = tab.hasIndex && !tab.hasScopeMenu
     }
 
-    /// A pick on the index: the paper shows the list of the scope. A capture
-    /// scope shows on Today, and a feed scope shows on Feeds.
+    /// A pick on the index or the scope menu: the paper shows the list of the
+    /// scope. A capture scope shows on Today with the lens All, and a feed
+    /// scope shows on Feeds.
     func pick(_ scope: PaperScope) {
         switch scope {
-        case .today, .done: state.tab = .today
-        case .feed, .sources: state.tab = .feeds
+        case .today, .done:
+            state.tab = .today
+            state.lens = .all
+        case .allUnread, .feed, .sources: state.tab = .feeds
         case .hackerNews: state.tab = .hackerNews
         case .folder, .sessions: break
         }
@@ -316,6 +332,15 @@ final class FeedPaperModel {
         case .scope(let scope): pick(scope)
         case .lens(let lens): pickLens(lens)
         }
+    }
+
+    /// Escape on the list: the list goes back to the first scope of its tab, All or All Unread.
+    func showBase() {
+        guard let entry = state.baseEntry else {
+            showsIndex = false
+            return
+        }
+        pick(entry)
     }
 
     /// Shows the index of the active tab, after Left Arrow.

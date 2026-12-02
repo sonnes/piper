@@ -89,7 +89,8 @@ final class FeedPaperController: NSWindowController, NSWindowDelegate {
 
     /// The keys of the feed paper. The index, the folder tree, and the list
     /// that shows each have their keys. Escape goes from the index back to
-    /// the list before the list takes it. The tabs that the menus do not
+    /// the list before the list takes it. Escape that the list does not take
+    /// goes back to All or All Unread. The tabs that the menus do not
     /// number take Command and their number.
     var keys: [PaperKey] {
         let paper = paper
@@ -108,6 +109,7 @@ final class FeedPaperController: NSWindowController, NSWindowDelegate {
             PaperKey(key: .left, title: "close folder", isOn: tree) { paper.treeKey(.left) },
             PaperKey(key: .enter, title: "open file", isOn: tree) { paper.treeKey(.enter) }
         ] + paper.listKeys.map { $0.only(when: list) } + [
+            PaperKey(key: .escape, title: "back to " + paper.baseTitle, isOn: { list() && !paper.state.isAtBase }) { paper.showBase() },
             PaperKey(key: .left, title: "index", isOn: { list() && paper.state.tab.hasIndex }) { paper.showIndex() },
             PaperKey(key: CommandKey("[", []), title: "scope") { paper.cycleScope(-1) },
             PaperKey(key: CommandKey("]", []), title: "scope") { paper.cycleScope(1) },

@@ -21,9 +21,9 @@ final class PaperKeysTests: XCTestCase {
         ])
     }
 
-    func testTheFeedsIndexListsSourcesThenEachFeed() {
+    func testTheFeedsIndexListsAllUnreadThenEachFeedThenSources() {
         XCTAssertEqual(entries(.feeds), [
-            .scope(.sources), .scope(.feed("https://a.example/feed")), .scope(.feed("https://b.example/feed"))
+            .scope(.allUnread), .scope(.feed("https://a.example/feed")), .scope(.feed("https://b.example/feed")), .scope(.sources)
         ])
         XCTAssertTrue(PaperTab.feeds.hasIndex)
     }

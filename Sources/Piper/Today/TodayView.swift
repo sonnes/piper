@@ -40,8 +40,9 @@ enum CaptureDraft: Equatable {
     }
 }
 
-/// Today on the feed paper: the capture field, the lenses, the stream in
-/// groups, and the clipboard tray at the foot.
+/// Today on the feed paper: the capture field, the stream in groups, and the
+/// clipboard tray at the foot. The scope menu on the title of the paper picks
+/// the lens and the section.
 ///
 /// A click selects a row, and Return or a second click opens it as a reader
 /// paper. Command-click and Shift-click select several rows, and a floating
@@ -97,7 +98,6 @@ struct TodayView: View {
         VStack(spacing: 0) {
             if searchMode { searchField(matches: shown.groups.flatMap(\.items).count) }
             if !isDone { composer }
-            if let stream = shown.stream { lenses(stream.counts.lenses) }
             if !isDone { FetchStrip(feeds: model.feeds, favicons: model.favicons) }
             list(shown)
                 .overlay(alignment: .bottom) { skillList }
@@ -221,16 +221,9 @@ struct TodayView: View {
 
     // MARK: - Lenses
 
-    /// All, Notes, Reading, and Kept, as a segmented capsule. Keys 1 to 4 pick a lens.
-    private func lenses(_ counts: [UnifiedStream.Lens: Int]) -> some View {
-        let lenses = UnifiedStream.Lens.allCases
-        return SegmentedCapsule(values: lenses, selection: paper.state.lens, title: \.title, count: { counts[$0] },
-                                help: { "\($0.title) · \((lenses.firstIndex(of: $0) ?? 0) + 1)" }, pick: setLens)
-            .padding(Metrics.lensPadding)
-    }
-
+    /// Shows everything with one lens: All, Notes, Reading, or Kept. Keys 1 to 4 and the scope menu pick a lens.
     private func setLens(_ lens: UnifiedStream.Lens) {
-        paper.state.lens = lens
+        paper.pickLens(lens)
         today.clearSelection()
     }
 
@@ -260,6 +253,7 @@ struct TodayView: View {
                             ForEach(doneToday) { item in row(item, order: order).id(item.id) }
                         }
                     }
+                    if showsOlderNote && !groups.isEmpty { olderNote }
                 }
                 .padding(PaperRowMetrics.listPadding)
                 .padding(.bottom, today.multiple ? Metrics.barHeight + Metrics.barBottom : 0)
@@ -272,6 +266,17 @@ struct TodayView: View {
             }
         }
         .frame(maxHeight: .infinity)
+    }
+
+    /// True while the list can hold feed articles: Today with every section, and no search.
+    private var showsOlderNote: Bool { scope == .today(section: nil) && today.query.isEmpty }
+
+    /// Today shows the feed articles of the last days only. The older unread articles are in Feeds › All Unread.
+    private var olderNote: some View {
+        Text("Older unread articles are in Feeds › All Unread.")
+            .font(PiperTheme.paperUI(.body))
+            .foregroundStyle(PiperTheme.paperFaint)
+            .padding(Metrics.olderNotePadding)
     }
 
     @ViewBuilder private var empty: some View {
@@ -511,7 +516,7 @@ struct TodayView: View {
         let today = today
         let selected = { !today.selection.isEmpty }
         let lenses = UnifiedStream.Lens.allCases.enumerated().map { offset, lens in
-            PaperKey(key: CommandKey(String(offset + 1), []), title: "lens", isOn: { !isDone }) { setLens(lens) }
+            PaperKey(key: CommandKey(String(offset + 1), []), title: "view") { setLens(lens) }
         }
         let verbs = TodayVerb.keys(context: { context(chosen(), first: chosen().first) }, run: run)
         let keys = [
@@ -593,7 +598,8 @@ extension TodayView {
         static let maxLines = 5
         /// The space between the edge of the list and the skill list.
         static let completionMargin: CGFloat = 14
-        static let lensPadding = EdgeInsets(top: 4, leading: 20, bottom: 8, trailing: 20)
+        /// The line under the list about the older unread articles.
+        static let olderNotePadding = EdgeInsets(top: 14, leading: 12, bottom: 4, trailing: 12)
         /// The clipboard texts that the tray at the foot shows at most.
         static let trayLimit = 3
         /// The floating bar of a selection of several rows.

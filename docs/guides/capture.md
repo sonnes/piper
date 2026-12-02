@@ -20,14 +20,26 @@ Today has these parts, from the top:
 
 | Part | Content |
 | --- | --- |
+| Title | "Today", and the scope after a dot when the scope is not All, such as "Today · Kept". Select it to open the scope menu. |
 | Capture field | Write a note, or paste a link to read later |
-| Lenses | All, Notes, Reading, and Kept, each with a count |
 | Continue Reading | The links that you started to read, up to 3. See All shows the Reading lens. |
 | Day groups | Today, Yesterday, This Week, and Earlier |
 | Done today | A fold at the end with the items that you marked as done today |
 | Clipboard | The latest 3 clipboard texts. Show All shows the others. |
 
-A lens filters the list:
+The scope menu has these groups:
+
+| Group | Entries |
+| --- | --- |
+| Views | All, Notes, Reading, and Kept, each with a count. The keys 1 to 4 choose a view. |
+| Sections | Each section, with the count of its open notes |
+| Finished | Done, with the count of the done notes |
+
+New Section at the end of the menu creates a section. The menu has the same entries as the Today index.
+
+When the scope is not All, the right side of the header shows "esc back to All". Press Escape, or select it, to show All again.
+
+A view is a lens. A lens filters the list:
 
 | Lens | Rows |
 | --- | --- |
@@ -36,9 +48,9 @@ A lens filters the list:
 | Reading | Link captures |
 | Kept | Each item that you kept, and each link with highlights or notes |
 
-Press 1, 2, 3, or 4 to choose a lens, or select it. The rows of a note show a circle. The rows of a link, an article, and a digest show the icon of the site, with a dot while the item is new. The highlights and notes of a link show under its row.
+Press 1, 2, 3, or 4 to choose a lens, or select it in the scope menu. The rows of a note show a circle. The rows of a link, an article, and a digest show the icon of the site, with a dot while the item is new. The highlights and notes of a link show under its row.
 
-A feed article shows in Today for 7 days. A link capture and its article show as one row. To choose how each feed reaches Today, see [Read feeds](feeds.md#choose-how-a-feed-reaches-today).
+A feed article shows in Today for 7 days. A line under the list says that older unread articles are in Feeds › All Unread. A link capture and its article show as one row. To choose how each feed reaches Today, see [Read feeds](feeds.md#choose-how-a-feed-reaches-today).
 
 ## Save A Note
 
@@ -194,11 +206,11 @@ Piper loads a page in its own web view, and that web view does not have the sign
 
 ## Organize Notes
 
-Sections group notes. The Today index lists the lenses, the sections, and Done. Each row shows a count. A section counts its open notes, and Done counts the completed notes. To show the index, select the Today tab.
+Sections group notes. The Today index lists the lenses, the sections, and Done. Each row shows a count. A section counts its open notes, and Done counts the completed notes. To show the index, press Left Arrow on the list of Today. The scope menu on the title has the same entries.
 
-- To create a section, select New Section on the Today index or in the More menu of the feed paper.
+- To create a section, select New Section on the Today index, in the scope menu, or in the More menu of the feed paper.
 - To create or choose a section from the capture field, type `# Research` alone and press Return. The list then shows that section.
-- To show the notes of one section, select the section on the Today index.
+- To show the notes of one section, select the section in the scope menu or on the Today index.
 - To run a folder skill, type `/` and the skill name. See [Work with agents](claude.md#run-a-skill-from-the-composer).
 - To find rows, press Command-F. Search matches every row of Today. To end the search, press Escape.
 

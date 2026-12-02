@@ -6,8 +6,8 @@ import SwiftUI
 
 /// The index of the active tab, in place of the list of the feed paper.
 ///
-/// Today shows its lenses, its sections, and Done. Feeds shows Sources and
-/// each feed. Agents shows the folders that have sessions.
+/// Today shows its lenses, its sections, and Done. Feeds shows All Unread,
+/// each feed, and Sources. Agents shows the folders that have sessions.
 struct FeedPaperIndex: View {
     @Bindable var paper: FeedPaperModel
     @Bindable var model: AppModel
@@ -98,20 +98,25 @@ struct FeedPaperIndex: View {
 
     // MARK: - Feeds
 
-    /// Sources first, where the reader adds a feed, then each feed with its unread count.
+    /// All Unread first, then each feed with its unread count, then Sources, where the reader adds a feed.
     @ViewBuilder private var feedRows: some View {
         let feeds = model.feeds
         let unread = feeds.unreadCounts()
+        row(.scope(.allUnread), title: "All Unread", leading: AnyView(Image(systemName: "tray.full")
+            .foregroundStyle(PiperTheme.paperFaint).accessibilityHidden(true)), count: paper.allUnreadCount)
+            .help("The unread articles of every feed")
+        if !feeds.feeds.isEmpty {
+            IndexHeader(title: "Feeds")
+            ForEach(feeds.feeds) { feed in
+                row(.scope(.feed(feed.id)), title: feed.title,
+                    leading: AnyView(SiteIcon(favicons: model.favicons, host: feed.host, title: feed.title)),
+                    count: unread[feed.id] ?? 0)
+                    .help(feed.id)
+            }
+        }
         row(.scope(.sources), title: "Sources", leading: AnyView(Image(systemName: "plus.circle")
             .foregroundStyle(PiperTheme.paperFaint).accessibilityHidden(true)), count: 0)
             .help("Add a feed and manage feeds")
-        IndexHeader(title: "Feeds")
-        ForEach(feeds.feeds) { feed in
-            row(.scope(.feed(feed.id)), title: feed.title,
-                leading: AnyView(SiteIcon(favicons: model.favicons, host: feed.host, title: feed.title)),
-                count: unread[feed.id] ?? 0)
-                .help(feed.id)
-        }
     }
 
     // MARK: - Agents

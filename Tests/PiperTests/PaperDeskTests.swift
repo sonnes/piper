@@ -1,6 +1,7 @@
 import AppKit
 import Captures
 @testable import Feeds
+import Stream
 import Vault
 import XCTest
 @testable import Piper
@@ -32,8 +33,8 @@ final class PaperDeskStateTests: XCTestCase {
     }
 
     func testEveryScopeRestores() {
-        let scopes: [PaperScope] = [.today(section: nil), .today(section: "Work"), .done, .feed("a"),
-                                    .folder, .sessions("/tmp/a")]
+        let scopes: [PaperScope] = [.today(section: nil), .today(section: "Work"), .done, .allUnread, .feed("a"),
+                                    .sources, .folder, .sessions("/tmp/a")]
         for scope in scopes {
             var state = PaperDeskState()
             state.scope = scope
@@ -70,7 +71,8 @@ final class PaperDeskStateTests: XCTestCase {
             (.today, .sources, .feeds, .sources),
             (.today, .feed("a"), .feeds, .feed("a")),
             (.folder("/n/a"), .feed("a"), .feeds, .feed("a")),
-            (.feeds, .done, .feeds, .sources),
+            (.feeds, .done, .feeds, .allUnread),
+            (.today, .allUnread, .feeds, .allUnread),
             (.feeds, .feed("a"), .feeds, .feed("a")),
             (.today, .hackerNews, .hackerNews, .hackerNews),
             (.hackerNews, .done, .hackerNews, .hackerNews),
@@ -132,11 +134,43 @@ final class PaperDeskStateTests: XCTestCase {
         XCTAssertEqual(PaperTab.folder("/n/a").color(folders: restored.folderColors), .clay)
     }
 
+    // MARK: - Scope Title
+
+    func testTheTitleShowsTheScopeAfterADot() {
+        func title(_ tab: PaperTab, _ scope: PaperScope, lens: UnifiedStream.Lens = .all) -> String {
+            PaperDeskState(tab: tab, scope: scope, lens: lens).title { $0 == "f" ? "Felix" : nil }.text
+        }
+        XCTAssertEqual(title(.today, .today(section: nil)), "Today")
+        XCTAssertEqual(title(.today, .today(section: nil), lens: .kept), "Today · Kept")
+        XCTAssertEqual(title(.today, .today(section: "Piper")), "Today · Piper")
+        XCTAssertEqual(title(.today, .done), "Today · Done")
+        XCTAssertEqual(title(.feeds, .allUnread), "Feeds · All Unread")
+        XCTAssertEqual(title(.feeds, .feed("f")), "Feeds · Felix")
+        XCTAssertEqual(title(.feeds, .feed("g")), "Feeds · Feed")
+        XCTAssertEqual(title(.feeds, .sources), "Feeds · Sources")
+        XCTAssertEqual(title(.agents, .sessions("/n/Talks")), "Agents · Talks")
+        XCTAssertEqual(title(.hackerNews, .hackerNews), "Hacker News")
+    }
+
+    /// Escape goes back to All on Today and to All Unread on Feeds.
+    func testTheFirstScopeOfATabIsAllOrAllUnread() {
+        XCTAssertTrue(PaperDeskState(tab: .today, scope: .today(section: nil)).isAtBase)
+        XCTAssertFalse(PaperDeskState(tab: .today, scope: .today(section: nil), lens: .reading).isAtBase)
+        XCTAssertFalse(PaperDeskState(tab: .today, scope: .today(section: "Piper")).isAtBase)
+        XCTAssertFalse(PaperDeskState(tab: .today, scope: .done).isAtBase)
+        XCTAssertTrue(PaperDeskState(tab: .feeds, scope: .allUnread).isAtBase)
+        XCTAssertFalse(PaperDeskState(tab: .feeds, scope: .feed("f")).isAtBase)
+        XCTAssertFalse(PaperDeskState(tab: .feeds, scope: .sources).isAtBase)
+        XCTAssertTrue(PaperDeskState(tab: .agents, scope: .sessions("/n")).isAtBase)
+        XCTAssertEqual(PaperDeskState(tab: .today).baseEntry, .lens(.all))
+        XCTAssertEqual(PaperDeskState(tab: .feeds).baseEntry, .scope(.allUnread))
+    }
+
     func testEachTabHasItsDefaultScope() {
         let state = PaperDeskState()
         XCTAssertEqual(state.defaultScope(for: .folder("/tmp/a"), root: "/tmp/root", sessionFolders: []), .folder)
         XCTAssertEqual(state.defaultScope(for: .today, root: "/tmp/root", sessionFolders: []), .today(section: nil))
-        XCTAssertEqual(state.defaultScope(for: .feeds, root: "/tmp/root", sessionFolders: []), .sources)
+        XCTAssertEqual(state.defaultScope(for: .feeds, root: "/tmp/root", sessionFolders: []), .allUnread)
         XCTAssertEqual(state.defaultScope(for: .agents, root: "/tmp/root", sessionFolders: ["/tmp/s"]), .sessions("/tmp/s"))
         XCTAssertEqual(state.defaultScope(for: .agents, root: "/tmp/root", sessionFolders: []), .sessions("/tmp/root"))
     }
@@ -643,6 +677,38 @@ final class PaperDeskTests: XCTestCase {
 
     /// The tree keys of the feed paper: Right Arrow opens and steps in, Left
     /// Arrow closes, and Return opens a file.
+    /// Today and Feeds have the scope menu, so a click on their tab shows the list and never the index.
+    func testAClickOnTodayOrFeedsShowsTheListAndNotTheIndex() throws {
+        let model = AppModel(databaseURL: root.appendingPathComponent(".captures.sqlite"), wikiPath: root.path, preferences: temporaryDefaults())
+        let suite = "piper-paper-scope-menu-tests-" + UUID().uuidString
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let desk = PaperDesk(model: model, defaults: defaults)
+        defer { desk.hide() }
+        let paper = desk.paper
+
+        paper.choose(.feeds)
+        XCTAssertEqual(paper.state.scope, .allUnread)
+        XCTAssertFalse(paper.showsIndex)
+        paper.pick(.sources)
+        paper.choose(.feeds)
+        XCTAssertEqual(paper.state.scope, .allUnread, "A click on the active Feeds tab shows All Unread.")
+        XCTAssertFalse(paper.showsIndex)
+
+        paper.choose(.today)
+        XCTAssertEqual(paper.state.scope, .today(section: nil))
+        XCTAssertFalse(paper.showsIndex)
+        paper.pickLens(.kept)
+        paper.choose(.today)
+        XCTAssertEqual(paper.state.lens, .all, "A click on the active Today tab shows All.")
+        XCTAssertFalse(paper.showsIndex)
+
+        paper.showIndex()
+        XCTAssertTrue(paper.showsIndex, "Left Arrow still shows the index.")
+        paper.choose(.today)
+        XCTAssertFalse(paper.showsIndex)
+    }
+
     func testTheTreeKeysOpenAndCloseFolders() async throws {
         for folder in ["a", "b"] {
             try FileManager.default.createDirectory(at: root.appendingPathComponent(folder), withIntermediateDirectories: true)

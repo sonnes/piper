@@ -79,11 +79,16 @@ struct FeedPaperView: View {
     private var header: some View {
         HStack(alignment: .firstTextBaseline, spacing: Metrics.headerSpacing) {
             // The title takes the room first. It shrinks before it truncates.
-            Text(paper.showsIndex ? paper.state.tab.title : title)
-                .font(PiperTheme.paperTitle(.title))
-                .lineLimit(1).minimumScaleFactor(Metrics.titleMinimumScale).truncationMode(.tail)
-                .layoutPriority(1)
-                .accessibilityAddTraits(.isHeader)
+            if showsScopeMenu {
+                ScopeMenu(paper: paper) { namingSection = true }
+                    .layoutPriority(1)
+            } else {
+                Text(paper.showsIndex ? paper.state.tab.title : title)
+                    .font(PiperTheme.paperTitle(.title))
+                    .lineLimit(1).minimumScaleFactor(Metrics.titleMinimumScale).truncationMode(.tail)
+                    .layoutPriority(1)
+                    .accessibilityAddTraits(.isHeader)
+            }
             Spacer(minLength: Metrics.headerGap)
             if paper.showsIndex {
                 Button(action: paper.showList) {
@@ -97,6 +102,20 @@ struct FeedPaperView: View {
                 }
                 .buttonStyle(.plain)
                 .help("Show the list · Escape")
+            } else if !paper.state.isAtBase {
+                Button(action: paper.showBase) {
+                    HStack(spacing: Metrics.backSpacing) {
+                        KeyCap(text: "esc")
+                        Text("back to " + paper.baseTitle)
+                    }
+                    .font(PiperTheme.paperUI(.body, weight: .medium))
+                    .foregroundStyle(PiperTheme.paperMuted)
+                    .fixedSize()
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .help("Show \(paper.baseTitle) · Escape")
+                moreMenu
             } else {
                 // The date leaves the header when the title needs its room.
                 ViewThatFits {
@@ -141,6 +160,10 @@ struct FeedPaperView: View {
         switch paper.state.scope {
         case .today, .done:
             TodayView(today: paper.today, paper: paper, model: model, window: window)
+        case .allUnread:
+            AllUnreadList(model: model, selectedID: paper.selectedArticle,
+                          select: { paper.selectedArticle = $0?.id },
+                          setKeys: { paper.listKeys = $0 })
         case .feed(let feed):
             FeedArticleList(model: model, feedID: feed, selectedID: paper.selectedArticle,
                             select: { paper.selectedArticle = $0?.id },
@@ -158,20 +181,14 @@ struct FeedPaperView: View {
 
     // MARK: - Text
 
-    /// The tab and the scope, for example "Today › Harbor".
+    /// True while the title of the list is the scope menu: on the list of Today and of Feeds.
+    private var showsScopeMenu: Bool {
+        !paper.showsIndex && paper.state.tab.hasScopeMenu
+    }
+
+    /// The tab and the scope, for example "Agents · Talks".
     private var title: String {
-        let tab = paper.state.tab
-        switch paper.state.scope {
-        case .today(nil): return "Today"
-        case .today(let section?): return "Today › " + section
-        case .done: return "Today › Done"
-        case .feed(let id): return "Feeds › " + (model.feeds.feed(id)?.title ?? "Feed")
-        case .sources: return "Feeds › Sources"
-        case .folder:
-            return tab.title
-        case .sessions(let folder): return "Agents › " + URL(fileURLWithPath: folder).lastPathComponent
-        case .hackerNews: return HackerNews.title
-        }
+        paper.state.title { model.feeds.feed($0)?.title }.text
     }
 }
 

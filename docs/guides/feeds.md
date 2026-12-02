@@ -19,11 +19,19 @@ Piper reads RSS, Atom, RSS-in-JSON, and JSON Feed. The new articles of your feed
 
 ## Browse Your Feeds
 
-The Feeds tab comes after Today on the feed paper. Its index shows Sources first, then each feed with its site icon, its title, and its number of unread articles. The count on the tab is the number of unread articles of all feeds.
+The Feeds tab comes after Today on the feed paper. Its index shows All Unread first, then each feed with its site icon, its title, and its number of unread articles, then Sources. The count on the tab is the number of unread articles of all feeds.
 
-To show the Feeds index, click the Feeds tab. Select a feed to show its articles, or select Sources to add and manage feeds.
+A click on the Feeds tab shows All Unread. To show the Feeds index, press Left Arrow. Select All Unread to show the unread articles of every feed. Select a feed to show its articles, or select Sources to add and manage feeds.
 
-When the Feeds tab shows a list, the title of the paper is "Feeds › Sources" or "Feeds › " with the title of the feed. To show the index again, press Left Arrow or click the Feeds tab.
+When the Feeds tab shows a list, the title of the paper is "Feeds · " with the scope, such as "Feeds · All Unread". Select the title to open the scope menu. The menu has the same entries as the Feeds index. To show the index again, press Left Arrow. A click on the active Feeds tab shows All Unread again.
+
+### All Unread
+
+The Feeds tab opens on All Unread. All Unread shows each unread article of each feed that is not Off, with no date limit. The groups are Today, Yesterday, This Week, and Earlier, with the newest article first.
+
+Earlier shows the first 3 articles of each feed. To show the other articles of a feed, select "Show N more from" and the feed title.
+
+The article keys and actions of the list of one feed also work in All Unread. An article that you read stays in the list until the list shows again. In a feed or in Sources, press Escape to show All Unread again.
 
 ## Read Hacker News
 
@@ -162,7 +170,7 @@ A kept article shows in the Kept lens and the Reading lens. Today shows one row 
 
 Piper refreshes each feed every 30 minutes, while Piper is open. Piper refreshes up to 4 feeds at the same time. To refresh all feeds now, show the list of a feed, then select the refresh button (a circular arrow) at the top right.
 
-When Piper opens, it refreshes each feed whose next refresh time is past. While these feeds refresh, Today shows a strip under the lenses, with one icon for each feed. An icon shows in color when the refresh of its feed ends. If a refresh fails, the icon is gray with a red ring. Move the pointer over the icon to read the error.
+When Piper opens, it refreshes each feed whose next refresh time is past. While these feeds refresh, Today shows a strip under the capture field, with one icon for each feed. An icon shows in color when the refresh of its feed ends. If a refresh fails, the icon is gray with a red ring. Move the pointer over the icon to read the error.
 
 After the last refresh, the strip shows the count of new posts for about 1 second. If a refresh failed, the strip also shows the name of the feed, or the count of failed feeds. Then the strip closes. The refresh button shows the same strip. A feed in the Off mode is not in the strip.
 

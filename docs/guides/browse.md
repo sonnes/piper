@@ -58,12 +58,14 @@ If the column is taller than the paper, each folder tab shows only the first let
 
 The feed paper shows the index of a tab or the list of one scope. A scope is one item of an index, for example one section or one folder.
 
-1. Select a tab. The paper shows the index of the tab.
+1. Select a tab. The paper shows the index of the tab. Today and Feeds show their list in place of the index.
 2. Select an item on the index. The paper shows its list.
+
+On Today and Feeds, the title of the list opens the scope menu, which has the entries of the index. A click on the active Today or Feeds tab shows All or All Unread again.
 
 The folder tabs have no index. A click on a folder tab shows its tree at once.
 
-To go back to the list, press Escape, select Back to the List, or select the active tab again. To see the index again, select the active tab. If Reduce Motion is off, the index and the list fade into each other in 0.22 seconds.
+To go back to the list, press Escape, select Back to the List, or select the active tab again. To see the index again, press Left Arrow. On a tab without the scope menu, you can also select the active tab. If Reduce Motion is off, the index and the list fade into each other in 0.22 seconds.
 
 These keys work while the feed paper has the focus and no text field is active:
 
@@ -73,7 +75,7 @@ These keys work while the feed paper has the focus and no text field is active:
 - To show the scope at the cursor, press Return or Right Arrow.
 - To show the previous or the next scope of the tab, press `[` or `]`.
 
-In Today, the keys 1 to 4 without Command choose a lens.
+In Today, the keys 1 to 4 without Command choose a lens. On the list of Today or Feeds, Escape shows All or All Unread again.
 
 A hairline parts two rows of a list. The selected row has an indigo fill while the feed paper has the focus, and a gray fill when it does not. Group headers, such as Today, stay at the top of the list while it scrolls.
 
@@ -275,7 +277,7 @@ The page shows the HTML file in a frame. Piper reloads the frame when the file c
 
 ## Read Captures
 
-Today shows your captures with the new articles of your feeds. See [Capture notes](capture.md#today) for the lenses, the groups, and the actions on a row. Select a section on the Today index to show only its captures.
+Today shows your captures with the new articles of your feeds. See [Capture notes](capture.md#today) for the lenses, the groups, and the actions on a row. To show only the captures of one section, select the section in the scope menu on the title, or on the Today index.
 
 Each row shows its time at the right. Every list title uses Noto Sans. A note shows its text, and under it the source app and the section. A link shows the first line of its title. Under the title, it shows the site, the reading time, the progress, and the section.
 
@@ -337,7 +339,7 @@ Piper loads HTTP and HTTPS pages only. A page needs a network connection.
 
 ## Keep A Reading List
 
-Select the Reading lens in Today, or press 3. Reading shows each capture that holds only a web link, and each page that you saved from a browser.
+In Today, select Reading in the scope menu, or press 3. Reading shows each capture that holds only a web link, and each page that you saved from a browser.
 
 | Group | Articles |
 | --- | --- |

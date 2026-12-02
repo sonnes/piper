@@ -39,7 +39,7 @@ struct FeedArticleList: View {
                                     openPaper(article)
                                 }
                                 .id(article.id)
-                                .contextMenu { menu(for: article) }
+                                .contextMenu { ArticleMenu(article: article, actions: actions) }
                             }
                         }
                         .padding(PaperRowMetrics.listPadding)
@@ -80,15 +80,6 @@ struct FeedArticleList: View {
         .font(PiperTheme.paperUI(.body, weight: .medium))
         .padding(.horizontal, HintStrip.Metrics.footMargin)
         .padding(.top, Metrics.headerTop)
-    }
-
-    @ViewBuilder
-    private func menu(for article: Article) -> some View {
-        Button(article.read ? "Mark as Unread" : "Mark as Read") { actions.setRead(!article.read, ids: [article.id], undoable: true) }
-        Divider()
-        Button("Keep") { actions.keep([article]) }.disabled(actions.isKept(article))
-        Button("Open in Browser") { actions.openInBrowser(article) }
-        Button("Copy Link") { actions.copyLink(article) }
     }
 
     private func reload(keeping: Bool) {
@@ -140,8 +131,22 @@ extension FeedArticleList {
     }
 }
 
-/// One article in the list: the icon of the site with the unread dot, the title, and the host.
-private struct FeedArticleRow: View {
+/// The context menu of an article row: read, keep, open in the browser, and copy the link.
+struct ArticleMenu: View {
+    let article: Article
+    let actions: ArticleActions
+
+    var body: some View {
+        Button(article.read ? "Mark as Unread" : "Mark as Read") { actions.setRead(!article.read, ids: [article.id], undoable: true) }
+        Divider()
+        Button("Keep") { actions.keep([article]) }.disabled(actions.isKept(article))
+        Button("Open in Browser") { actions.openInBrowser(article) }
+        Button("Copy Link") { actions.copyLink(article) }
+    }
+}
+
+/// One article in a list of articles: the icon of the site with the unread dot, the title, and the host.
+struct FeedArticleRow: View {
     let article: Article
     let feed: Feed?
     let favicons: FaviconStore

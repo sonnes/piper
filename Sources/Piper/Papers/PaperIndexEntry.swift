@@ -21,7 +21,7 @@ enum IndexEntry: Equatable {
                 + sections.map { .scope(.today(section: $0)) }
                 + [.scope(.done)]
         case .feeds:
-            return [.scope(.sources)] + feeds.map { .scope(.feed($0)) }
+            return [.scope(.allUnread)] + feeds.map { .scope(.feed($0)) } + [.scope(.sources)]
         case .agents:
             return sessionFolders.map { .scope(.sessions($0)) }
         case .folder, .hackerNews:
