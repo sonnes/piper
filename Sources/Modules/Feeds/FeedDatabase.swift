@@ -195,6 +195,17 @@ final class FeedDatabase {
         return counts
     }
 
+    /// The count of unread articles from before the date, of the feeds that are not Off.
+    func olderUnreadCount(before date: Date) throws -> Int {
+        let statement = try prepare("""
+        SELECT COUNT(*) FROM articles JOIN feeds ON feeds.id = articles.feed_id
+        WHERE articles.read = 0 AND feeds.mode != 'off' AND COALESCE(articles.published, articles.arrived) < ?
+        """)
+        defer { sqlite3_finalize(statement) }
+        sqlite3_bind_double(statement, 1, date.timeIntervalSince1970)
+        return sqlite3_step(statement) == SQLITE_ROW ? Int(sqlite3_column_int(statement, 0)) : 0
+    }
+
     func setRead(_ read: Bool, ids: [String]) throws {
         try execute("BEGIN")
         do {

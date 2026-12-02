@@ -107,6 +107,9 @@ enum PaperScope: Codable, Equatable {
     /// The front page of Hacker News.
     case hackerNews
 
+    /// The name of All Unread in the title, the menu, and the index.
+    static let allUnreadTitle = "All Unread"
+
     /// True for the scopes that show captures.
     var showsCaptures: Bool {
         switch self {
@@ -186,7 +189,7 @@ struct PaperDeskState: Codable, Equatable {
         case .today(nil): return ScopeTitle(tab: PaperTab.today.title, scope: lens == .all ? nil : lens.title)
         case .today(let section?): return ScopeTitle(tab: PaperTab.today.title, scope: section)
         case .done: return ScopeTitle(tab: PaperTab.today.title, scope: "Done")
-        case .allUnread: return ScopeTitle(tab: PaperTab.feeds.title, scope: "All Unread")
+        case .allUnread: return ScopeTitle(tab: PaperTab.feeds.title, scope: PaperScope.allUnreadTitle)
         case .feed(let id): return ScopeTitle(tab: PaperTab.feeds.title, scope: feedTitle(id) ?? "Feed")
         case .sources: return ScopeTitle(tab: PaperTab.feeds.title, scope: "Sources")
         case .folder: return ScopeTitle(tab: tab.title, scope: nil)
@@ -238,13 +241,17 @@ extension PaperDeskState {
     /// Reads a saved state. A key that is missing or that this version cannot
     /// read takes its default, so the rest of the state stays. A feed scope
     /// shows on the Feeds tab, and the Feeds tab shows only a feed scope.
+    /// Sources restores as All Unread, so that Feeds always opens on All Unread.
     /// The Hacker News scope and tab go together in the same way.
     init(from decoder: Decoder) throws {
         let container = try decoder.container(keyedBy: CodingKeys.self)
         tab = (try? container.decodeIfPresent(PaperTab.self, forKey: .tab)) ?? .today
         scope = (try? container.decodeIfPresent(PaperScope.self, forKey: .scope)) ?? .today(section: nil)
         switch scope {
-        case .allUnread, .feed, .sources: tab = .feeds
+        case .sources:
+            tab = .feeds
+            scope = .allUnread
+        case .allUnread, .feed: tab = .feeds
         case .hackerNews: tab = .hackerNews
         default:
             if tab == .feeds { scope = .allUnread }

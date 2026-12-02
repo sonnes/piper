@@ -37,7 +37,7 @@ The scope menu has these groups:
 
 New Section at the end of the menu creates a section. The menu has the same entries as the Today index.
 
-When the scope is not All, the right side of the header shows "esc back to All". Press Escape, or select it, to show All again.
+When the scope is not All, the right side of the header shows "esc Back to All". Press Escape, also in the empty capture field, or select it, to show All again.
 
 A view is a lens. A lens filters the list:
 

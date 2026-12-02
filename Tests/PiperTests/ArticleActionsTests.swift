@@ -62,6 +62,27 @@ final class ArticleActionsTests: XCTestCase {
         XCTAssertFalse(model.undoManager.canUndo)
     }
 
+    /// The Feeds tab, the All Unread row of the index, and the All Unread
+    /// entry of the scope menu give the same count. An Off feed counts in none.
+    func testTheFeedsCountsSkipAnOffFeed() throws {
+        let paper = FeedPaperModel(model: model, defaults: temporaryDefaults())
+        paper.choose(.feeds)
+        let menu = try XCTUnwrap(paper.menuItems.first { $0.entry == .scope(.allUnread) })
+        XCTAssertEqual(paper.allUnreadCount, 4, "one, two, three, and o1. The Off feed has x1.")
+        XCTAssertEqual(paper.count(of: .feeds), paper.allUnreadCount)
+        XCTAssertEqual(menu.count, paper.allUnreadCount)
+    }
+
+    /// A pick of another view clears the selection of Today.
+    func testAPickOfAnotherViewClearsTheSelection() {
+        let paper = FeedPaperModel(model: model, defaults: temporaryDefaults())
+        paper.today.select(.article("one"))
+        paper.pickLens(.all)
+        XCTAssertEqual(paper.today.selection, [.article("one")], "The same view keeps the selection.")
+        paper.pickLens(.kept)
+        XCTAssertTrue(paper.today.selection.isEmpty)
+    }
+
     func testMarkAsUnreadCanBeUndone() {
         model.articleActions.setRead(true, ids: ["one"], undoable: false)
         model.articleActions.setRead(false, ids: ["one"], undoable: true)

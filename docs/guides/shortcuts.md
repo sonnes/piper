@@ -34,7 +34,7 @@ These shortcuts work in Today on the feed paper when no sheet is open. The lette
 | Option-Return | Save a site or feed address in the capture field to read later, in place of opening Sources |
 | Shift-Return | Add a new line in the capture field |
 | Command-Return | Open the selected note in a separate editor window |
-| 1, 2, 3, 4 | Show the All, Notes, Reading, or Kept lens |
+| 1, 2, 3, 4 | Show the All, Notes, Reading, or Kept view |
 | K | Keep the selected rows, or remove the mark from kept notes |
 | E | Mark the selected rows as done, with Undo for 5 seconds |
 | F | File the selected rows in a section, a folder, or a file |
@@ -77,7 +77,7 @@ In the File list, Up Arrow and Down Arrow choose a place, Return files the rows,
 | Command-Z | Undo an edit in a text field. Outside a text field, undo the last change to the notes. |
 | Shift-Command-Z | Redo |
 | Command-W | Close the reader paper with the focus, or the feed paper |
-| Escape | Close the reader paper with the focus. On the feed paper, go from the index back to the list. |
+| Escape | Close the reader paper with the focus. On the feed paper, go from the index back to the list. On the list of Today or Feeds, Esc shows All or All Unread. |
 | Command-` | Move the focus to the next paper |
 | T | Put each reader paper back in its place of the cascade |
 | Command-4 to Command-9 | On the feed paper, show the tab with that number at its first scope, in the order of the column |

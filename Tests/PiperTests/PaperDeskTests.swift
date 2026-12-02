@@ -34,7 +34,7 @@ final class PaperDeskStateTests: XCTestCase {
 
     func testEveryScopeRestores() {
         let scopes: [PaperScope] = [.today(section: nil), .today(section: "Work"), .done, .allUnread, .feed("a"),
-                                    .sources, .folder, .sessions("/tmp/a")]
+                                    .folder, .sessions("/tmp/a")]
         for scope in scopes {
             var state = PaperDeskState()
             state.scope = scope
@@ -68,7 +68,8 @@ final class PaperDeskStateTests: XCTestCase {
     /// A feed scope restores on the Feeds tab, and the Feeds tab restores with a feed scope.
     func testAFeedScopeRestoresOnTheFeedsTab() {
         let saved: [(PaperTab, PaperScope, PaperTab, PaperScope)] = [
-            (.today, .sources, .feeds, .sources),
+            (.today, .sources, .feeds, .allUnread),
+            (.feeds, .sources, .feeds, .allUnread),
             (.today, .feed("a"), .feeds, .feed("a")),
             (.folder("/n/a"), .feed("a"), .feeds, .feed("a")),
             (.feeds, .done, .feeds, .allUnread),

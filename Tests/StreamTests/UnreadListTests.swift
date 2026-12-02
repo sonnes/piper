@@ -51,14 +51,15 @@ final class UnreadListTests: XCTestCase {
 
     // MARK: - Earlier
 
+    /// The "more" row of a feed comes right after its third article, before the next feed.
     func testEarlierShowsThreeArticlesOfEachFeedAndOneMoreRowForTheRest() {
         let felix = (1...13).map { article("f\($0)", daysAgo: Double(10 + $0)) }
         let other = (1...2).map { article("g\($0)", feed: "g", daysAgo: Double(20 + $0)) }
         let list = list(felix + other + [article("new", daysAgo: 0.1)], feeds: [feed("f"), feed("g")])
         let earlier = list.groups.last
         XCTAssertEqual(earlier?.title, "Earlier")
-        XCTAssertEqual(earlier.map(ids), ["f1", "f2", "f3", "g1", "g2", "more:f"])
-        XCTAssertEqual(earlier?.rows.last, .more(feedID: "f", count: 10))
+        XCTAssertEqual(earlier.map(ids), ["f1", "f2", "f3", "more:f", "g1", "g2"])
+        XCTAssertEqual(earlier?.rows[3], .more(feedID: "f", count: 10))
         XCTAssertEqual(list.groups.first.map(ids), ["new"], "Today shows every article of a feed.")
     }
 

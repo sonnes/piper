@@ -90,11 +90,12 @@ struct FeedPaperView: View {
                     .accessibilityAddTraits(.isHeader)
             }
             Spacer(minLength: Metrics.headerGap)
+            if !paper.showsIndex { listActions }
             if paper.showsIndex {
                 Button(action: paper.showList) {
                     HStack(spacing: Metrics.backSpacing) {
-                        Text("Back to the list")
                         KeyCap(text: "esc")
+                        Text("Back to the list")
                     }
                     .font(PiperTheme.paperUI(.body, weight: .medium))
                     .foregroundStyle(PiperTheme.paperMuted)
@@ -106,7 +107,7 @@ struct FeedPaperView: View {
                 Button(action: paper.showBase) {
                     HStack(spacing: Metrics.backSpacing) {
                         KeyCap(text: "esc")
-                        Text("back to " + paper.baseTitle)
+                        Text("Back to " + paper.baseTitle)
                     }
                     .font(PiperTheme.paperUI(.body, weight: .medium))
                     .foregroundStyle(PiperTheme.paperMuted)
@@ -117,10 +118,12 @@ struct FeedPaperView: View {
                 .help("Show \(paper.baseTitle) · Escape")
                 moreMenu
             } else {
-                // The date leaves the header when the title needs its room.
+                // The date, or the unread count on All Unread, leaves the header when the title needs its room.
                 ViewThatFits {
-                    Text(Date().formatted(.dateTime.weekday(.abbreviated).day().month(.abbreviated)))
+                    Text(paper.state.scope == .allUnread ? "\(paper.allUnreadCount) unread"
+                         : Date().formatted(.dateTime.weekday(.abbreviated).day().month(.abbreviated)))
                         .font(PiperTheme.paperUI(.body)).foregroundStyle(PiperTheme.paperFaint)
+                        .monospacedDigit()
                         .fixedSize()
                     Color.clear.frame(width: 0, height: 0)
                 }
@@ -129,6 +132,22 @@ struct FeedPaperView: View {
         }
         .padding(Metrics.headerPadding)
         .background(WindowDragArea())
+    }
+
+    /// Refresh and Mark All as Read, on the title row of All Unread and of the list of one feed.
+    @ViewBuilder private var listActions: some View {
+        switch paper.state.scope {
+        case .allUnread, .feed:
+            ArticleListActions(feeds: model.feeds, error: feedError, hasUnread: paper.listHasUnread, markAllRead: paper.markAllRead)
+        default:
+            EmptyView()
+        }
+    }
+
+    /// The last error of the feed that the list shows.
+    private var feedError: String? {
+        guard case .feed(let id) = paper.state.scope else { return nil }
+        return model.feeds.feed(id)?.error
     }
 
     private var moreMenu: some View {
@@ -163,7 +182,8 @@ struct FeedPaperView: View {
         case .allUnread:
             AllUnreadList(model: model, selectedID: paper.selectedArticle,
                           select: { paper.selectedArticle = $0?.id },
-                          setKeys: { paper.listKeys = $0 })
+                          setKeys: { paper.listKeys = $0 },
+                          showSources: { paper.showSources() })
         case .feed(let feed):
             FeedArticleList(model: model, feedID: feed, selectedID: paper.selectedArticle,
                             select: { paper.selectedArticle = $0?.id },

@@ -80,18 +80,11 @@ public enum FeedFilter: Equatable, Hashable, Sendable {
 }
 
 /// Whether the posts of a feed reach Today. The reader sets it on the Sources paper.
-public enum FeedMode: String, Codable, CaseIterable, Sendable {
+public enum FeedMode: String, Codable, Sendable {
     /// Each post has its own row in Today.
     case on
     /// No row in Today. The posts show only in the list of the feed.
     case off
-
-    public var title: String {
-        switch self {
-        case .on: return "On"
-        case .off: return "Off"
-        }
-    }
 }
 
 /// A site from browser history, with the feed that Piper found on it.

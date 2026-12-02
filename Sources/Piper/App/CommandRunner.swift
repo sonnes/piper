@@ -71,11 +71,7 @@ final class CommandRunner: NSObject {
         case .sendClipboard: sendClipboard()
         case .toggleFileSource: model.files.showsFileSource.toggle()
         case .markAllAsRead:
-            switch desk.paper.state.scope {
-            case .feed(let id): model.articleActions.markAllRead(feed: id)
-            case .allUnread: model.articleActions.markAllUnreadRead()
-            default: break
-            }
+            desk.paper.markAllRead()
         }
     }
 

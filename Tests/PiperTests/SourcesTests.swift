@@ -1,5 +1,4 @@
 import Feeds
-import Stream
 import XCTest
 @testable import Piper
 

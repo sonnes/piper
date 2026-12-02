@@ -34,11 +34,7 @@ final class Library {
     }
     /// The vault of the active folder.
     private(set) var vault: Vault
-    var files: [VaultFile] = [] {
-        didSet { filesRevision += 1 }
-    }
-    /// Changes on each scan of the files.
-    private(set) var filesRevision = 0
+    var files: [VaultFile] = []
     /// Every folder of the vault, including the ones that hold no file.
     var folders: [String] = []
     var problems: [String] = []

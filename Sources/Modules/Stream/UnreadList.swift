@@ -6,7 +6,7 @@ import Foundation
 ///
 /// The groups are Today, Yesterday, This Week, and Earlier, the newest
 /// first. Earlier shows the first `earlierPerFeed` articles of each feed. A
-/// "more" row holds the rest of a feed until the reader opens it.
+/// "more" row right after them holds the rest of the feed until the reader opens it.
 public struct UnreadList: Equatable {
 
     /// One row of the list.
@@ -63,23 +63,22 @@ public struct UnreadList: Equatable {
 
     // MARK: - Private
 
-    /// The first articles of each feed, then one "more" row for each feed
-    /// with hidden articles, in the order of its first article.
+    /// The first articles of each feed. A feed with more articles has one
+    /// "more" row right after its last shown article.
     private static func fold(_ articles: [Article], expanded: Set<String>) -> [Row] {
+        let totals = Dictionary(grouping: articles, by: \.feedID).mapValues(\.count)
         var shown: [String: Int] = [:]
-        var hidden: [String: Int] = [:]
-        var order: [String] = []
         var rows: [Row] = []
         for article in articles {
             let feed = article.feedID
-            if shown[feed] == nil { order.append(feed) }
-            if expanded.contains(feed) || shown[feed, default: 0] < earlierPerFeed {
-                shown[feed, default: 0] += 1
-                rows.append(.article(article))
-            } else {
-                hidden[feed, default: 0] += 1
+            let total = totals[feed] ?? 0
+            guard expanded.contains(feed) || shown[feed, default: 0] < earlierPerFeed else { continue }
+            shown[feed, default: 0] += 1
+            rows.append(.article(article))
+            if !expanded.contains(feed), shown[feed] == earlierPerFeed, total > earlierPerFeed {
+                rows.append(.more(feedID: feed, count: total - earlierPerFeed))
             }
         }
-        return rows + order.compactMap { feed in hidden[feed].map { Row.more(feedID: feed, count: $0) } }
+        return rows
     }
 }

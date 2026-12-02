@@ -222,14 +222,6 @@ struct TodayView: View {
         }
     }
 
-    // MARK: - Lenses
-
-    /// Shows everything with one lens: All, Notes, Reading, or Kept. Keys 1 to 4 and the scope menu pick a lens.
-    private func setLens(_ lens: UnifiedStream.Lens) {
-        paper.pickLens(lens)
-        today.clearSelection()
-    }
-
     // MARK: - List
 
     private func list(_ shown: TodayList) -> some View {
@@ -247,7 +239,7 @@ struct TodayView: View {
                         } header: {
                             PaperGroupHeader(title: group.title,
                                              action: group.kind == .started && paper.state.lens == .all
-                                                ? ("See All", { setLens(.reading) }) : nil)
+                                                ? ("See All", { paper.pickLens(.reading) }) : nil)
                         }
                     }
                     if !doneToday.isEmpty {
@@ -271,8 +263,11 @@ struct TodayView: View {
         .frame(maxHeight: .infinity)
     }
 
-    /// True while the list can hold feed articles: Today with every section, and no search.
-    private var showsOlderNote: Bool { scope == .today(section: nil) && today.query.isEmpty }
+    /// True on the All view of Today with no search, while a feed that is On
+    /// has unread articles that are too old for Today.
+    private var showsOlderNote: Bool {
+        scope == .today(section: nil) && paper.state.lens == .all && today.query.isEmpty && today.hasOlderUnread()
+    }
 
     /// Today shows the feed articles of the last days only. The older unread articles are in Feeds › All Unread.
     private var olderNote: some View {
@@ -291,7 +286,15 @@ struct TodayView: View {
             switch paper.state.lens {
             case .reading: PaperEmpty(symbol: "book", title: "Nothing to Read", detail: "Paste a link above, or press Shift twice on a web page.")
             case .kept: PaperEmpty(symbol: "star", title: "Nothing Kept", detail: "Press \(TodayVerb.keep.glyph) on a row to keep it.")
-            case .notes, .all: PaperEmpty(symbol: "tray", title: "Nothing Today", detail: "Write a note above, or press Shift twice in another app.")
+            case .notes, .all:
+                if case .today(let section?) = scope {
+                    PaperEmpty(symbol: "tray", title: "Nothing in \(section)", detail: "Write a note above, or press Shift twice in another app.")
+                } else {
+                    VStack(spacing: 0) {
+                        PaperEmpty(symbol: "tray", title: "Nothing Today", detail: "Write a note above, or press Shift twice in another app.")
+                        if showsOlderNote { olderNote }
+                    }
+                }
             }
         }
     }
@@ -376,8 +379,8 @@ struct TodayView: View {
             send: { today.send(targets(item), action: $0) },
             ask: { today.ask(item) },
             open: { open(item) },
-            openFeed: (item.articles.first?.feedID).map { feed in { paper.pick(.feed(feed)) } },
-            hideFeed: item.kind == .article ? item.articles.first.flatMap { model.feeds.feed($0.feedID) }
+            openFeed: (item.article?.feedID).map { feed in { paper.pick(.feed(feed)) } },
+            hideFeed: item.kind == .article ? item.article.flatMap { model.feeds.feed($0.feedID) }
                 .map { feed in (feed.title, { today.hideInToday(feed: feed.id) }) } : nil,
             stopSession: item.note.flatMap { agents.runner.latestSession(for: $0.id) }.flatMap { session in
                 session.isActive ? { agents.runner.stop(session) } : nil
@@ -438,7 +441,7 @@ struct TodayView: View {
         case .note(let id): desk?.open(.note(id))
         case .article(let id):
             today.open(article: id)
-            if let article = item.articles.first { model.articleActions.openAsPaper(article) }
+            if let article = item.article { model.articleActions.openAsPaper(article) }
         case .clip:
             if let text = item.clip?.text { model.messages.copy(text) }
         }
@@ -519,7 +522,7 @@ struct TodayView: View {
         let today = today
         let selected = { !today.selection.isEmpty }
         let lenses = UnifiedStream.Lens.allCases.enumerated().map { offset, lens in
-            PaperKey(key: CommandKey(String(offset + 1), []), title: "view") { setLens(lens) }
+            PaperKey(key: CommandKey(String(offset + 1), []), title: "view") { paper.pickLens(lens) }
         }
         let verbs = TodayVerb.keys(context: { context(chosen(), first: chosen().first) }, run: run)
         let keys = [
@@ -547,12 +550,13 @@ struct TodayView: View {
     }
 
     /// Escape in the capture field or in the search field clears the
-    /// selection, and then ends the search.
+    /// selection, then ends the search, and then shows All again.
     ///
     /// - Returns: True when Escape did one of these.
     private func escape() -> Bool {
         if !today.selection.isEmpty { clearSelection() }
         else if searchMode { endSearch() }
+        else if !paper.state.isAtBase { paper.showBase() }
         else { return false }
         return true
     }
@@ -674,7 +678,7 @@ struct UndoToast: View {
         .frame(height: TodayView.Metrics.barHeight)
         .background(.regularMaterial, in: Capsule())
         .overlay(Capsule().strokeBorder(PiperTheme.paperRule, lineWidth: TodayView.Metrics.ruleWidth))
-        .shadow(color: PiperTheme.lensShadow, radius: TodayView.Metrics.barShadowRadius, y: TodayView.Metrics.barShadowY)
+        .shadow(color: PiperTheme.barShadow, radius: TodayView.Metrics.barShadowRadius, y: TodayView.Metrics.barShadowY)
         .accessibilityElement(children: .combine)
     }
 }
@@ -698,7 +702,7 @@ struct SelectionBar: View {
         .frame(height: TodayView.Metrics.barHeight)
         .background(.regularMaterial, in: Capsule())
         .overlay(Capsule().strokeBorder(PiperTheme.paperRule, lineWidth: TodayView.Metrics.ruleWidth))
-        .shadow(color: PiperTheme.lensShadow, radius: TodayView.Metrics.barShadowRadius, y: TodayView.Metrics.barShadowY)
+        .shadow(color: PiperTheme.barShadow, radius: TodayView.Metrics.barShadowRadius, y: TodayView.Metrics.barShadowY)
     }
 
     private func items(keys: Bool) -> some View {

@@ -63,7 +63,7 @@ Command-1 shows the feed paper on Today, with the cursor in the capture field. C
 
 The papers use Fraunces for titles, Noto Sans for the interface, and an indigo accent. They follow the system appearance.
 
-The feed paper has a tab for Today, your agent sessions, and each folder. [Today](docs/guides/capture.md#today) lists your notes, your links to read later, the new posts of your feeds, and your clipboard texts in one list. Each row has Keep, Done, File, and Send. A row opens on a reader paper, to the right of the feed paper. [Sources](docs/guides/feeds.md) holds your RSS subscriptions, how each one reaches Today, and the sites of your browser history that have a feed.
+The feed paper has a tab for Today, your agent sessions, and each folder. [Today](docs/guides/capture.md#today) lists your notes, your links to read later, the new posts of your feeds, and your clipboard texts in one list. Each row has Keep, Done, File, and Send. A row opens on a reader paper, to the right of the feed paper. [Sources](docs/guides/feeds.md) holds your RSS subscriptions, an On/Off switch for each one in Today, and the sites of your browser history that have a feed.
 
 ![The Sources list of the Feeds tab with fictional feeds and their site icons, beside an article in the Reader tab](docs/images/feeds.png)
 

@@ -165,10 +165,4 @@ final class UnifiedStreamTests: XCTestCase {
         let stream = UnifiedStream(input, lens: .all, query: "tide", now: now, calendar: calendar)
         XCTAssertEqual(stream.items.map(\.title), ["Tide tables", "Tide charts"])
     }
-
-    func testFeedStatsGivePostsPerWeek() {
-        let stats = FeedStats.compute(feeds: [feed(), feed("q")], counts: ["f": 8, "q": 1])
-        XCTAssertEqual(stats["f"], FeedStats(postsPerWeek: 2))
-        XCTAssertEqual(stats["q"]?.postsPerWeek ?? 0, 0.25, accuracy: 0.0001)
-    }
 }

@@ -104,7 +104,7 @@ public struct UnifiedStream: Equatable {
             return Self.matches(note, children: children[note.id] ?? [], query: query)
         }
         let items = captures.map { StreamItem.capture($0, children: children[$0.id] ?? []) }
-        let feedRows = section == nil ? Self.feedRows(input, query: query, now: now, calendar: calendar) : []
+        let feedRows = section == nil ? Self.feedRows(input, query: query, now: now) : []
         let reading = ReadingList(notes: captures + captures.flatMap { children[$0.id] ?? [] }, now: now)
         func rows(_ notes: [Note]) -> [StreamItem] {
             notes.map { StreamItem.capture($0, children: children[$0.id] ?? []) }
@@ -194,7 +194,7 @@ public struct UnifiedStream: Equatable {
     /// is On. An article that a capture holds and an article older than
     /// `articleDays` have no row. A search gives each article that matches
     /// its own row, also in a feed that is Off.
-    private static func feedRows(_ input: Input, query: String, now: Date, calendar: Calendar) -> [StreamItem] {
+    private static func feedRows(_ input: Input, query: String, now: Date) -> [StreamItem] {
         let held = Set(input.notes.compactMap(\.articleKey))
         let since = now.addingTimeInterval(-Double(articleDays) * 86_400)
         let articles = input.articles.filter { article in

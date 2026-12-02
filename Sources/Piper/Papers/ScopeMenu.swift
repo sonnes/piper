@@ -42,7 +42,7 @@ struct ScopeMenu: View {
         .menuIndicator(.hidden)
         .fixedSize(horizontal: false, vertical: true)
         .onHover { hovered = $0 }
-        .help("Show a view, a section, or Done")
+        .help(paper.state.tab == .feeds ? "Show All Unread, a feed, or Sources" : "Show a view, a section, or Done")
         .accessibilityLabel(title.text)
     }
 
@@ -132,7 +132,7 @@ extension FeedPaperModel {
             case .scope(.done):
                 return ScopeMenuItem(entry: entry, group: "Finished", title: "Done", count: counts?.done ?? 0)
             case .scope(.allUnread):
-                return ScopeMenuItem(entry: entry, group: nil, title: "All Unread", count: allUnreadCount)
+                return ScopeMenuItem(entry: entry, group: nil, title: PaperScope.allUnreadTitle, count: allUnreadCount)
             case .scope(.feed(let id)):
                 return ScopeMenuItem(entry: entry, group: "Feeds", title: model.feeds.feed(id)?.title ?? id, count: unread[id] ?? 0)
             case .scope(let scope):

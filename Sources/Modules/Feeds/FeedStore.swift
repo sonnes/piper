@@ -121,6 +121,13 @@ public final class FeedStore {
         return read([:]) { try $0.unreadCounts() }
     }
 
+    /// The count of unread articles of the feeds that are not Off, from more
+    /// than the days before now. A view that reads it shows the new count after each write.
+    public func olderUnreadCount(days: Int, now: Date = Date()) -> Int {
+        _ = revision
+        return read(0) { try $0.olderUnreadCount(before: now.addingTimeInterval(-Double(days) * 86_400)) }
+    }
+
     // MARK: - Suggestions
 
     public func replaceSuggestions(_ suggestions: [Suggestion]) {

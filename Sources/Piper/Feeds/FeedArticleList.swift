@@ -21,11 +21,9 @@ struct FeedArticleList: View {
     private var feeds: FeedStore { model.feeds }
     private var actions: ArticleActions { model.articleActions }
     private var feed: Feed? { feeds.feed(feedID) }
-    private var selected: Article? { articles.first { $0.id == selectedID } }
 
     var body: some View {
         VStack(spacing: 0) {
-            header
             if articles.isEmpty {
                 PaperEmpty(symbol: "dot.radiowaves.up.forward", title: "No Articles", detail: feed?.error)
             } else {
@@ -61,77 +59,101 @@ struct FeedArticleList: View {
         .onChange(of: selectedID) { _, _ in setKeys(keys) }
     }
 
-    private var header: some View {
-        ArticleListHeader(feeds: feeds, error: feed?.error, hasUnread: articles.contains { !$0.read }) {
-            actions.markAllRead(feed: feedID)
-        }
-    }
-
     private func reload(keeping: Bool) {
-        articles = feeds.articles(.feed(feedID), keeping: keeping ? Set(articles.map(\.id)) : [])
-        if let selectedID, !articles.contains(where: { $0.id == selectedID }) { select(nil) }
+        articles = ArticleListKeys.reload(.feed(feedID), keeping: keeping ? articles : [], feeds: feeds,
+                                          selectedID: selectedID, select: select)
     }
 
-    /// Selects the article and opens it as a reader paper, after a click, Return, or Space.
+    private var navigation: ArticleListKeys {
+        ArticleListKeys(articles: articles, selectedID: selectedID, actions: actions, select: select) { scrollTarget = $0 }
+    }
+
     private func openPaper(_ article: Article) {
-        select(article)
-        actions.openAsPaper(article)
+        navigation.open(article)
     }
 
-    /// The keys of the list: the arrows move the selection, Return opens the
-    /// article as a paper, Space opens the next unread article, and K and B
-    /// act on the selected article.
-    private var keys: [PaperKey] {
-        let selected = selected
-        return [
-            PaperKey(key: .up, title: "move") { move(-1) },
-            PaperKey(key: .down, title: "move") { move(1) },
-            PaperKey(key: .enter, title: "open as a paper", isOn: { selected != nil }) {
-                if let selected { openPaper(selected) }
-            },
-            PaperKey(key: .space, title: "next unread") {
-                let start = articles.firstIndex { $0.id == selectedID }.map { $0 + 1 } ?? 0
-                guard start <= articles.count, let next = articles[start...].first(where: { !$0.read }) else { return }
-                openPaper(next)
-                scrollTarget = next.id
-            }
-        ] + PaperKey.articleKeys(actions: actions) { selected }
-    }
-
-    private func move(_ delta: Int) {
-        guard let id = articles.map(\.id).step(from: selectedID, by: delta),
-              let next = articles.first(where: { $0.id == id }) else { return }
-        select(next)
-        if !next.read { actions.setRead(true, ids: [next.id], undoable: false) }
-        scrollTarget = next.id
-    }
+    private var keys: [PaperKey] { navigation.keys }
 }
 
 extension FeedArticleList {
     enum Metrics {
-        /// The space between the buttons of the header of the list.
-        static let headerSpacing: CGFloat = 14
-        static let headerSpacerMin: CGFloat = 8
-        static let headerTop: CGFloat = 8
+        /// The space between the actions of a list of articles on the title row.
+        static let actionSpacing: CGFloat = 14
     }
 }
 
-/// The buttons over a list of articles: an error mark, Refresh All Feeds, and Mark All as Read.
-struct ArticleListHeader: View {
+/// The keys of a list of articles and the moves that they make, for the
+/// list of one feed and for All Unread. The arrows move the selection and
+/// mark the article as read, Return opens the article as a paper, Space opens
+/// the next unread article, and K and B act on the selected article.
+@MainActor
+struct ArticleListKeys {
+    /// The articles in the order of the list.
+    let articles: [Article]
+    let selectedID: String?
+    let actions: ArticleActions
+    let select: (Article?) -> Void
+    /// Scrolls the list to the article with the ID.
+    let scroll: (String) -> Void
+
+    var keys: [PaperKey] {
+        let selected = articles.first { $0.id == selectedID }
+        return [
+            PaperKey(key: .up, title: "move") { move(-1) },
+            PaperKey(key: .down, title: "move") { move(1) },
+            PaperKey(key: .enter, title: "open as a paper", isOn: { selected != nil }) {
+                if let selected { open(selected) }
+            },
+            PaperKey(key: .space, title: "next unread") { openNextUnread() }
+        ] + PaperKey.articleKeys(actions: actions) { selected }
+    }
+
+    /// Selects the article and opens it as a reader paper, after a click, Return, or Space.
+    func open(_ article: Article) {
+        select(article)
+        actions.openAsPaper(article)
+    }
+
+    func move(_ delta: Int) {
+        guard let id = articles.map(\.id).step(from: selectedID, by: delta),
+              let next = articles.first(where: { $0.id == id }) else { return }
+        select(next)
+        if !next.read { actions.setRead(true, ids: [next.id], undoable: false) }
+        scroll(next.id)
+    }
+
+    private func openNextUnread() {
+        let start = articles.firstIndex { $0.id == selectedID }.map { $0 + 1 } ?? 0
+        guard start <= articles.count, let next = articles[start...].first(where: { !$0.read }) else { return }
+        open(next)
+        scroll(next.id)
+    }
+
+    /// Reads the articles of the filter again. The articles in `keeping` stay
+    /// after the reader reads them. A selected article that left the list
+    /// loses the selection.
+    static func reload(_ filter: FeedFilter, keeping: [Article], feeds: FeedStore, selectedID: String?,
+                       select: (Article?) -> Void) -> [Article] {
+        let articles = feeds.articles(filter, keeping: Set(keeping.map(\.id)))
+        if let selectedID, !articles.contains(where: { $0.id == selectedID }) { select(nil) }
+        return articles
+    }
+}
+
+/// The actions of a list of articles, on the title row of the feed paper:
+/// an error mark, Refresh All Feeds, and Mark All as Read.
+struct ArticleListActions: View {
     let feeds: FeedStore
     var error: String?
     let hasUnread: Bool
     let markAllRead: () -> Void
 
-    private typealias Metrics = FeedArticleList.Metrics
-
     var body: some View {
-        HStack(spacing: Metrics.headerSpacing) {
+        HStack(spacing: FeedArticleList.Metrics.actionSpacing) {
             if let error {
                 Image(systemName: "exclamationmark.triangle").foregroundStyle(PiperTheme.warning)
                     .help(error)
             }
-            Spacer(minLength: Metrics.headerSpacerMin)
             if feeds.fetching.isEmpty {
                 RowAction(symbol: "arrow.clockwise", title: "Refresh All Feeds") { feeds.refreshAll() }
             } else {
@@ -142,8 +164,6 @@ struct ArticleListHeader: View {
                 .disabled(!hasUnread)
         }
         .font(PiperTheme.paperUI(.body, weight: .medium))
-        .padding(.horizontal, HintStrip.Metrics.footMargin)
-        .padding(.top, Metrics.headerTop)
     }
 }
 

@@ -39,8 +39,8 @@ flowchart LR
 | `Vault` | One folder: scan, read, write, and watch | `PiperCore`, Yams |
 | `Agents` | `SessionRunner`, `AgentSession`, `AgentConnection` with `ClaudeCodeConnection` and `StdioAgentConnection`, the `ACP` types, `AgentProbe`, `SessionEvent`, `FolderSkill`, `SlashCommand`, `PermissionRule`, and the `SessionStorage` protocol | `PiperCore` |
 | `History` | `BrowserCatalog`, `HistoryReader`, `DatabaseCopy`, `HistoryDigest`, `Decay`, and `BlockedSites` | `PiperCore`, `CSQLite` |
-| `Feeds` | The RSParser port of NetNewsWire, `FeedStore` with its internal `FeedDatabase`, `FeedFetch`, `FeedDiscovery`, `FeedMode`, and `OPMLImport` | `PiperCore`, `CSQLite` |
-| `Stream` | `UnifiedStream`, `StreamItem`, `UnreadList`, and `FeedStats` | `PiperCore`, `Captures`, `Feeds` |
+| `Feeds` | The RSParser port of NetNewsWire, `FeedStore` with its internal `FeedDatabase`, `FeedFetch`, `FeedDiscovery`, `FeedMode`, `FeedStats`, and `OPMLImport` | `PiperCore`, `CSQLite` |
+| `Stream` | `UnifiedStream`, `StreamItem`, and `UnreadList` | `PiperCore`, `Captures`, `Feeds` |
 | `Piper` | Windows, views, and app state | All modules and Yams |
 
 `PiperCore` and `CapturesDatabase` have no dependency on another Piper module. `PiperCore` holds the rules that several modules share: the site of a link (`Site.key` is the host in lowercase without `www.`), the web link test, and the data folder. Each text that Piper copies goes through `Clipboard.copy`, which marks the copy so that the clipboard tray ignores it. In the application target, every copy calls `Messages.copy(_:)`, which calls `Clipboard.copy` and shows "Copied" or reports the failure.
@@ -489,11 +489,11 @@ macOS sends keys only to the active app. Thus a test in QA mode inserts text wit
 | [Papers/PaperDeskState.swift](../../Sources/Piper/Papers/PaperDeskState.swift) | `PaperTab`, `PaperScope`, and the restored state of the feed paper |
 | [Papers/](../../Sources/Piper/Papers) | The feed paper, its tabs, its index, its scope menu, its lists, the reader papers, and the row icons |
 | [Feeds/](../../Sources/Piper/Feeds) | The article list, All Unread, the article detail, Sources, the history scan, and the Feeds settings |
-| [Modules/Feeds/](../../Sources/Modules/Feeds) | The parser, the feed database, refresh, feed discovery, and OPML import |
+| [Modules/Feeds/](../../Sources/Modules/Feeds) | The parser, the feed database, refresh, feed discovery, the posts per week of each feed, and OPML import |
 | [Modules/History/](../../Sources/Modules/History) | History sources, history reads, the digest, the decay rank, and blocked sites |
 | [Readers/](../../Sources/Piper/Readers) | File previews, the Reader tab, the Web tab, the Notes tab, and the tabs at the bottom of a paper |
 | [Modules/Captures/ReadingList.swift](../../Sources/Modules/Captures/ReadingList.swift) | The Reading groups and the Markdown of Save as File |
-| [Modules/Stream/](../../Sources/Modules/Stream) | The stream of Today, All Unread, and the posts per week of each feed |
+| [Modules/Stream/](../../Sources/Modules/Stream) | The stream of Today and All Unread |
 | [Readers/EditorPage.swift](../../Sources/Piper/Readers/EditorPage.swift) | The editor page, its messages, the asset scheme, and the conflict bar |
 | [Readers/WebPageBridge.swift](../../Sources/Piper/Readers/WebPageBridge.swift) | The calls, the ready queue, the crash reload, and the navigation rule of the editor page and the reader page |
 | [Library/EditorSession.swift](../../Sources/Piper/Library/EditorSession.swift) | The save of a Markdown file and the conflict rules |

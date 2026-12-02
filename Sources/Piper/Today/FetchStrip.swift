@@ -1,7 +1,7 @@
 import Feeds
 import SwiftUI
 
-/// The strip under the lenses of Today while the feeds are fetched: one icon
+/// The strip under the capture field of Today while the feeds are fetched: one icon
 /// for each source, which lights up when its fetch ends, and a count. The
 /// strip folds away a short time after the last fetch.
 struct FetchStrip: View {

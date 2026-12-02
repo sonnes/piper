@@ -102,7 +102,7 @@ struct FeedPaperIndex: View {
     @ViewBuilder private var feedRows: some View {
         let feeds = model.feeds
         let unread = feeds.unreadCounts()
-        row(.scope(.allUnread), title: "All Unread", leading: AnyView(Image(systemName: "tray.full")
+        row(.scope(.allUnread), title: PaperScope.allUnreadTitle, leading: AnyView(Image(systemName: "tray.full")
             .foregroundStyle(PiperTheme.paperFaint).accessibilityHidden(true)), count: paper.allUnreadCount)
             .help("The unread articles of every feed")
         if !feeds.feeds.isEmpty {

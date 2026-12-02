@@ -1,4 +1,3 @@
-import Feeds
 import Foundation
 
 /// How often a feed posts, for the row of the feed on Sources.

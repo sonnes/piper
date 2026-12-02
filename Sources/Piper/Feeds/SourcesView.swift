@@ -3,7 +3,6 @@ import Captures
 import Feeds
 import History
 import PiperCore
-import Stream
 import SwiftUI
 import UniformTypeIdentifiers
 
@@ -40,9 +39,14 @@ struct SourcesView: View {
                         .fixedSize(horizontal: false, vertical: true)
                         .padding(.vertical, Metrics.messagePadding)
                 }
-                Text("Each source has one setting: whether its posts show in Today.")
-                    .font(PiperTheme.paperUI(.body)).foregroundStyle(PiperTheme.paperFaint)
-                    .padding(.top, Metrics.noteTop).padding(.bottom, Metrics.headingBottom)
+                HStack(alignment: .firstTextBaseline) {
+                    Text("Each source has one setting: whether its posts show in Today.")
+                    Spacer(minLength: Metrics.captionGap)
+                    // The caption of the column of switches.
+                    if !feeds.feeds.isEmpty { Text("In Today").fixedSize() }
+                }
+                .font(PiperTheme.paperUI(.body)).foregroundStyle(PiperTheme.paperFaint)
+                .padding(.top, Metrics.noteTop).padding(.bottom, Metrics.headingBottom)
                 if feeds.feeds.isEmpty {
                     Text("No sources yet. Paste a site or feed address above, or import an OPML file.")
                         .font(PiperTheme.paperUI(.body)).foregroundStyle(PiperTheme.paperMuted)
@@ -276,7 +280,7 @@ extension SourcesView {
         /// The least space between the text of a row and its buttons.
         static let rowSpacerMin: CGFloat = 8
         /// The space between the title and the mode of a row when the mode goes under the title.
-        static let stackedModeSpacing: CGFloat = 6
+        static let stackedSwitchSpacing: CGFloat = 6
         /// The row of the Import menu at the top.
         static let headerPadding: CGFloat = 8
         /// The address field.
@@ -292,6 +296,8 @@ extension SourcesView {
         static let sitesTop: CGFloat = 20
         /// The space under the note and under the header of Sites You Read Often.
         static let headingBottom: CGFloat = 4
+        /// The least space between the note over the list and the caption of the switches.
+        static let captionGap: CGFloat = 12
         static let settingsButtonTop: CGFloat = 4
         static let listBottom: CGFloat = 16
     }
@@ -310,13 +316,13 @@ private struct SourceRow: View {
             HStack(spacing: SourcesView.Metrics.rowSpacing) {
                 icon
                 title
-                mode
+                todaySwitch
             }
             HStack(alignment: .top, spacing: SourcesView.Metrics.rowSpacing) {
                 icon
-                VStack(alignment: .leading, spacing: SourcesView.Metrics.stackedModeSpacing) {
+                VStack(alignment: .leading, spacing: SourcesView.Metrics.stackedSwitchSpacing) {
                     title
-                    mode
+                    todaySwitch
                 }
             }
         }
@@ -353,7 +359,7 @@ private struct SourceRow: View {
     }
 
     /// On shows each new post of the feed in Today. Off shows the posts only in the list of the feed.
-    private var mode: some View {
+    private var todaySwitch: some View {
         Toggle("Show \(feed.title) in Today", isOn: Binding(get: { feed.mode == .on },
                                                             set: { model.feeds.setMode($0 ? .on : .off, of: feed.id) }))
             .toggleStyle(.switch)

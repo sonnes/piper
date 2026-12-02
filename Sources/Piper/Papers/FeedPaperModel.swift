@@ -195,7 +195,7 @@ final class FeedPaperModel {
     func count(of tab: PaperTab) -> Int {
         switch tab {
         case .today: return today.counts().open
-        case .feeds: return model.feeds.unreadCounts().values.reduce(0, +)
+        case .feeds: return allUnreadCount
         case .hackerNews: return 0
         case .agents: return model.agents.runner.folders().reduce(0) { $0 + waitingSessions(in: $1) }
         case .folder(let path): return fileCount(of: path)
@@ -208,9 +208,27 @@ final class FeedPaperModel {
         return model.feeds.feeds.filter { $0.mode != .off }.reduce(0) { $0 + (unread[$1.id] ?? 0) }
     }
 
+    /// True while the list of articles that shows has an unread article: All Unread, or the list of one feed.
+    var listHasUnread: Bool {
+        switch state.scope {
+        case .allUnread: return allUnreadCount > 0
+        case .feed(let id): return (model.feeds.unreadCounts()[id] ?? 0) > 0
+        default: return false
+        }
+    }
+
+    /// Mark All as Read on All Unread or on the list of one feed, with one undo step.
+    func markAllRead() {
+        switch state.scope {
+        case .feed(let id): model.articleActions.markAllRead(feed: id)
+        case .allUnread: model.articleActions.markAllUnreadRead()
+        default: break
+        }
+    }
+
     /// The name of the first scope of the active tab, for "esc back to All".
     var baseTitle: String {
-        state.tab == .feeds ? "All Unread" : "All"
+        state.tab == .feeds ? PaperScope.allUnreadTitle : UnifiedStream.Lens.all.title
     }
 
     func waitingSessions(in folder: String) -> Int {
@@ -283,6 +301,7 @@ final class FeedPaperModel {
     func pickLens(_ lens: UnifiedStream.Lens) {
         if state.tab != .today { state.tab = .today }
         setScope(.today(section: nil))
+        if state.lens != lens { today.clearSelection() }
         state.lens = lens
         showsIndex = false
     }

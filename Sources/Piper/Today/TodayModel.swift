@@ -121,6 +121,7 @@ final class TodayModel {
     @ObservationIgnored private var inputCache: (key: InputKey, value: UnifiedStream.Input)?
     @ObservationIgnored private var listCache: (key: ListKey, value: TodayList)?
     @ObservationIgnored private var countsCache: (key: CountsKey, value: UnifiedStream.Counts)?
+    @ObservationIgnored private var olderCache: (key: OlderKey, value: Bool)?
 
     private var store: CaptureStore { model.store }
     private var feeds: FeedStore { model.feeds }
@@ -165,6 +166,16 @@ final class TodayModel {
         }
         countsCache = (key, counts)
         return counts
+    }
+
+    /// True while a feed that is On has unread articles older than the days
+    /// that Today shows. Feeds › All Unread shows them.
+    func hasOlderUnread(now: Date = Date()) -> Bool {
+        let key = OlderKey(feeds: feeds.revision, day: Calendar.current.startOfDay(for: now))
+        if let olderCache, olderCache.key == key { return olderCache.value }
+        let value = feeds.olderUnreadCount(days: UnifiedStream.articleDays, now: now) > 0
+        olderCache = (key, value)
+        return value
     }
 
     /// The reader opens an article row. The row stays in the list, read,
@@ -260,7 +271,7 @@ final class TodayModel {
         } catch {
             return messages.report(error)
         }
-        let articles = items.flatMap(\.articles)
+        let articles = items.compactMap(\.article)
         if !articles.isEmpty, !model.articleActions.keep(articles) { return }
         messages.show("Kept")
     }
@@ -312,7 +323,7 @@ final class TodayModel {
         switch target {
         case .section(let section):
             try store.move(Set(items.compactMap(\.note).map(\.id)), to: section)
-            let articles = items.flatMap(\.articles)
+            let articles = items.compactMap(\.article)
             if !articles.isEmpty {
                 try model.articleActions.capture(articles, to: section)
                 markRead(items)
@@ -455,7 +466,7 @@ final class TodayModel {
     private func sendable(_ item: StreamItem) -> Note? {
         if let note = item.note { return note }
         if let clip = item.clip { return Note(text: clip.text, section: store.activeSection) }
-        let text = item.articles.first?.url ?? ""
+        let text = item.article?.url ?? ""
         return text.isEmpty ? nil : Note(text: text, section: store.activeSection)
     }
 
@@ -468,7 +479,7 @@ final class TodayModel {
 
     /// Marks the unread articles of the items as read, with an undo step.
     private func markRead(_ items: [StreamItem]) {
-        model.articleActions.setRead(true, ids: items.flatMap(\.articles).filter { !$0.read }.map(\.id), undoable: true)
+        model.articleActions.setRead(true, ids: items.compactMap(\.article).filter { !$0.read }.map(\.id), undoable: true)
     }
 
     /// Takes the texts out of the clipboard tray, with an undo step that puts them back.
@@ -490,7 +501,7 @@ final class TodayModel {
             return ArticleMarkdown.file(title: item.title, url: url, children: store.children(of: note.id),
                                         parts: ArticleMarkdown.Parts(), date: now)
         case .article:
-            guard let article = item.articles.first, let url = URL(string: article.url) else { return item.title }
+            guard let article = item.article, let url = URL(string: article.url) else { return item.title }
             let summary = article.summary.trimmingCharacters(in: .whitespacesAndNewlines)
             return ArticleMarkdown.file(title: article.title, url: url, children: [], parts: ArticleMarkdown.Parts(), date: now)
                 + (summary.isEmpty ? "" : "\n" + summary + "\n")
@@ -503,7 +514,7 @@ final class TodayModel {
     private func appendText(_ item: StreamItem) -> String {
         switch item.kind {
         case .link, .article:
-            let url = item.url?.absoluteString ?? item.articles.first?.url ?? ""
+            let url = item.url?.absoluteString ?? item.article?.url ?? ""
             let quotes = item.note.map { ReadingList.highlights(in: store.children(of: $0.id)) } ?? []
             return "- [\(Self.linkTitle(item.title))](\(url))\n"
                 + quotes.map { "  > " + RowNotes.quote(of: $0).replacingOccurrences(of: "\n", with: " ") + "\n" }.joined()
@@ -517,7 +528,7 @@ final class TodayModel {
         switch item.kind {
         case .note: return item.note?.text ?? item.title
         case .clip: return item.clip?.text ?? item.title
-        case .link, .article: return item.url?.absoluteString ?? item.articles.first?.url ?? item.title
+        case .link, .article: return item.url?.absoluteString ?? item.article?.url ?? item.title
         }
     }
 
@@ -552,6 +563,11 @@ private extension TodayModel {
         let day: Date
 
         var counts: CountsKey { CountsKey(input: input, day: day) }
+    }
+
+    struct OlderKey: Equatable {
+        let feeds: Int
+        let day: Date
     }
 
     /// The counts do not change with the lens, the scope, or the search.

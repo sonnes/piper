@@ -56,7 +56,7 @@ public struct StreamItem: Identifiable, Equatable {
     /// The highlights, notes, and questions under a link capture.
     public let children: [Note]
     /// The article of an article row.
-    public let articles: [Article]
+    public let article: Article?
     public let clip: ClipboardEntry?
 
     // MARK: - Initialization
@@ -66,19 +66,19 @@ public struct StreamItem: Identifiable, Equatable {
                    title: note.isArticle ? (note.reading?.title ?? note.text) : note.text,
                    source: note.isArticle ? note.articleURL.flatMap(Site.init)?.key : note.sources.first,
                    url: note.isArticle ? note.articleURL : nil, date: note.createdAt, note: note, children: children,
-                   articles: [], clip: nil)
+                   article: nil, clip: nil)
     }
 
     public static func article(_ article: Article, feed: Feed?) -> StreamItem {
         StreamItem(id: .article(article.id), kind: .article, state: state(of: article), title: article.title,
                    source: feed?.title, url: URL(string: article.url), date: article.date, note: nil, children: [],
-                   articles: [article], clip: nil)
+                   article: article, clip: nil)
     }
 
     public static func clip(_ entry: ClipboardEntry) -> StreamItem {
         StreamItem(id: .clip(entry.id), kind: .clip, state: .new, title: entry.text, source: entry.source,
                    url: CaptureLinks(entry.text).standaloneURL, date: entry.copiedAt, note: nil, children: [],
-                   articles: [], clip: entry)
+                   article: nil, clip: entry)
     }
 
     // MARK: - State

@@ -291,7 +291,7 @@ struct TodayMenu: View {
 
     /// The items that only some kinds of row have.
     @ViewBuilder private var rowItems: some View {
-        if item.kind == .article, let article = item.articles.first {
+        if item.kind == .article, let article = item.article {
             Button("Copy Link") { model.articleActions.copyLink(article) }
             Button("Open in Browser") { model.articleActions.openInBrowser(article) }
         } else if let url = item.url, url.isWeb {

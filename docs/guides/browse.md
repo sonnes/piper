@@ -65,7 +65,7 @@ On Today and Feeds, the title of the list opens the scope menu, which has the en
 
 The folder tabs have no index. A click on a folder tab shows its tree at once.
 
-To go back to the list, press Escape, select Back to the List, or select the active tab again. To see the index again, press Left Arrow. On a tab without the scope menu, you can also select the active tab. If Reduce Motion is off, the index and the list fade into each other in 0.22 seconds.
+To go back to the list, press Escape, select Back to the list, or select the active tab again. On Today and Feeds, a click on the active tab goes back to All or All Unread. To see the index again, press Left Arrow. On a tab without the scope menu, you can also select the active tab. If Reduce Motion is off, the index and the list fade into each other in 0.22 seconds.
 
 These keys work while the feed paper has the focus and no text field is active:
 

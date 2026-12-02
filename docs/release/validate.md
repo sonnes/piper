@@ -24,7 +24,7 @@ The tests use temporary folders and temporary databases. Each module has a test 
 | `HistoryTests` | Browser sources, history reads, the digest, the decay rank, and blocked sites |
 | `FeedsTests` | The feed parser, the feed database, refresh, feed discovery, OPML import, and suggestions |
 | `CapturesTests` | The capture store, clipboard entries, and capture links |
-| `StreamTests` | The stream of Today, the rows of a feed that is On or Off, All Unread, and the posts per week of a feed |
+| `StreamTests` | The stream of Today, the rows of a feed that is On or Off, and All Unread |
 | `VaultTests` | Scans, path safety, reads, writes, and the watcher |
 | `PiperTests` | The app model: editing, refresh, previews, quit safety, the verbs of Today, and Sources |
 
@@ -42,22 +42,28 @@ The tests do not cover the UI or the global shortcut path.
 8. Copy text in another app. In the Clipboard part of Today, select the text and press K. Make sure that a kept note shows in Inbox.
 9. Copy more text. Select it and press E. Make sure that it leaves the tray, and that Undo brings it back within 5 seconds.
 10. Restart Piper.
-11. Make sure that the notes, the sections, the lens, and the capture field draft are still there.
+11. Make sure that the notes, the sections, the view, and the capture field draft are still there.
 
 ## Today And Sources Checks
 
 1. Make sure that Today shows notes, links, feed articles, and the clipboard tray in one list, in day groups.
-2. Press 1, 2, 3, and 4. Make sure that the All, Notes, Reading, and Kept lenses show, and that each count matches the list.
-3. Select a row with the keyboard. Make sure that Keep, Done, File, Send, and More show on the selected row without the pointer.
-4. Press K, E, F, and S on a note, an article, and a clipboard text. Make sure that each verb acts as the capture guide says.
-5. Press F. File a note into a section, an article into a folder, and a note into a file. Make sure of the result on disk.
-6. Command-click two notes, then Shift-Down. Make sure that the selection bar shows. Use Keep, Done, File, Send, Merge, and Copy.
-7. Turn on VoiceOver. Make sure that VoiceOver reads each row as one item, and reaches Keep, Done, File, Send, and More as separate buttons.
-8. Open Sources from the More menu and from the command palette. Turn a feed off. Make sure that Today shows no rows of the feed, and that the setting survives a restart.
-9. On Sources, import an OPML file, add a feed by address, and add a site from Sites You Read Often.
-10. Open an article on a paper and press K. Make sure that the article shows as one kept row in Today.
-11. Select a section on the Today index. Make sure that the list shows only the captures of that section, and that the capture field saves to it.
-12. Select Done on the Today index. Make sure that the completed notes show by month.
+2. Select the title "Today". Make sure that the scope menu shows All, Notes, Reading, and Kept with their counts, each section with its count, and Done. Make sure that the current entry has a check mark.
+3. Pick Kept, a section, and Done in the menu, then press 1, 2, 3, and 4. Make sure that the title shows the scope after a dot, such as "Today · Kept", and that each count matches the list.
+4. On "Today · Kept", press Escape in the empty capture field. Make sure that the list shows All. Pick Kept again, and click the Today tab. Make sure that the list shows All and no index shows.
+5. Make sure that the line "Older unread articles are in Feeds › All Unread." shows under the All view only while a feed that is On has unread articles older than 7 days.
+6. Select a row with the keyboard. Make sure that Keep, Done, File, Send, and More show on the selected row without the pointer.
+7. Press K, E, F, and S on a note, an article, and a clipboard text. Make sure that each verb acts as the capture guide says.
+8. Press F. File a note into a section, an article into a folder, and a note into a file. Make sure of the result on disk.
+9. Command-click two notes, then Shift-Down. Make sure that the selection bar shows. Use Keep, Done, File, Send, Merge, and Copy.
+10. Turn on VoiceOver. Make sure that VoiceOver reads each row as one item, and reaches Keep, Done, File, Send, and More as separate buttons.
+11. Open Sources from the More menu and from the command palette. Turn a feed off. Make sure that Today shows no rows of the feed, and that the setting survives a restart.
+12. On Sources, import an OPML file, add a feed by address, and add a site from Sites You Read Often.
+13. Open an article on a paper and press K. Make sure that the article shows as one kept row in Today.
+14. Select a section on the Today index. Make sure that the list shows only the captures of that section, and that the capture field saves to it.
+15. Select Done on the Today index. Make sure that the completed notes show by month.
+16. Click the Feeds tab. Make sure that All Unread shows every unread article of the feeds that are On, in day groups, and that the tab, the menu, and the header give the same count.
+17. In Earlier, make sure that each feed shows 3 articles and then "Show N more from" the feed. Select the row, and make sure that the other articles show.
+18. Press Shift-Command-K on All Unread. Make sure that every article is read, and that Command-Z brings them back.
 
 ## Claude Checks
 

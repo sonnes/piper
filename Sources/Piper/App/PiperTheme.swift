@@ -138,7 +138,7 @@ enum PiperTheme {
     }
 
     /// The soft shadow under a floating bar of Today.
-    static let lensShadow = Color(nsColor: NSColor(name: nil) { appearance in
+    static let barShadow = Color(nsColor: NSColor(name: nil) { appearance in
         isDark(appearance)
             ? NSColor.black.withAlphaComponent(0.4) : NSColor.black.withAlphaComponent(0.12)
     })
