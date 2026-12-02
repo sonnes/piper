@@ -25,7 +25,7 @@ final class UnifiedStreamTests: XCTestCase {
                        summary: "", published: date, arrived: date, read: read)
     }
 
-    private func feed(_ id: String = "f", mode: FeedMode = .best) -> Feed {
+    private func feed(_ id: String = "f", mode: FeedMode = .on) -> Feed {
         Feed(id: id, title: id.uppercased() + " Weekly", home: "https://\(id).example", mode: mode)
     }
 
@@ -137,101 +137,38 @@ final class UnifiedStreamTests: XCTestCase {
         let input = UnifiedStream.Input(notes: [], articles: [
             article("fresh", hoursAgo: 2),
             article("old", hoursAgo: 24 * 8)
-        ], feeds: [feed(mode: .every)])
+        ], feeds: [feed()])
         XCTAssertEqual(UnifiedStream(input, lens: .all, now: now, calendar: calendar).items.map(\.title), ["fresh"])
     }
 
-    // MARK: - Digest
+    // MARK: - Feeds
 
-    func testABusyFeedDayBecomesOneDigestRow() {
+    func testEachArticleOfAFeedThatIsOnHasItsOwnRow() {
         let articles = (1...9).map { article("post-\($0)", hoursAgo: Double($0) / 10) }
-        let input = UnifiedStream.Input(notes: [], articles: articles + [article("quiet", feed: "q")],
-                                        feeds: [feed(), feed("q")])
+        let input = UnifiedStream.Input(notes: [], articles: articles + [article("quiet", feed: "q", hoursAgo: 2)],
+                                        feeds: [feed(), feed("q", mode: .off)])
         let stream = UnifiedStream(input, lens: .all, now: now, calendar: calendar)
-        XCTAssertEqual(stream.items.map(\.kind), [.digest, .article])
-        XCTAssertEqual(stream.items[0].title, "F Weekly")
-        XCTAssertEqual(stream.items[0].articles.count, 9)
-        XCTAssertEqual(stream.items[0].articles.first?.title, "post-1")
+        XCTAssertEqual(stream.items.map(\.kind), Array(repeating: .article, count: 9))
+        XCTAssertEqual(stream.items.first?.title, "post-1")
+        XCTAssertEqual(stream.items.first?.source, "F Weekly")
     }
 
-    func testDigestGroupsByDay() {
-        let articles = (1...4).map { article("today-\($0)", hoursAgo: Double($0)) }
-            + (1...4).map { article("yesterday-\($0)", hoursAgo: 20 + Double($0)) }
-        let rows = FeedRows.rows(articles: articles, feeds: [feed()], relevance: Relevance(), calendar: calendar)
-        XCTAssertEqual(rows.map(\.kind), [.digest, .digest])
-        XCTAssertEqual(Set(rows.map(\.articles.count)), [4])
-    }
-
-    func testFeedModes() {
-        let articles = (1...5).map { article("p\($0)", hoursAgo: Double($0)) }
-        func kinds(_ mode: FeedMode) -> [StreamItem.Kind] {
-            FeedRows.rows(articles: articles, feeds: [feed(mode: mode)], relevance: Relevance(), calendar: calendar).map(\.kind)
-        }
-        XCTAssertEqual(kinds(.every), Array(repeating: .article, count: 5))
-        XCTAssertEqual(kinds(.digest), [.digest])
-        XCTAssertEqual(kinds(.best), [.digest])
-        XCTAssertEqual(kinds(.off), [])
-        // A quiet day in Best mode gives each article a row.
-        let quiet = FeedRows.rows(articles: Array(articles.prefix(3)), feeds: [feed()], relevance: Relevance(), calendar: calendar)
-        XCTAssertEqual(quiet.map(\.kind), [.article, .article, .article])
-        // Digest mode gives a lone article its own row.
-        let lone = FeedRows.rows(articles: [articles[0]], feeds: [feed(mode: .digest)], relevance: Relevance(), calendar: calendar)
-        XCTAssertEqual(lone.map(\.kind), [.article])
-    }
-
-    func testBestModeGivesHighScoresTheirOwnRow() {
-        let articles = (1...6).map { article("p\($0)", title: "Post \($0) about gardens", hoursAgo: Double($0)) }
-            + [article("q", title: "Slow queues in small teams", hoursAgo: 7)]
-        let relevance = Relevance(terms: ["queues", "teams"])
-        let rows = FeedRows.rows(articles: articles, feeds: [feed()], relevance: relevance, calendar: calendar)
-        XCTAssertEqual(rows.map(\.kind), [.article, .digest])
-        XCTAssertEqual(rows[0].title, "Slow queues in small teams")
-        XCTAssertEqual(rows[1].articles.count, 6)
+    func testAnArticleOfAnUnknownFeedHasNoRow() {
+        let input = UnifiedStream.Input(notes: [], articles: [article("lost", feed: "x")], feeds: [feed()])
+        XCTAssertEqual(UnifiedStream(input, lens: .all, now: now, calendar: calendar).items, [])
     }
 
     func testSearchGivesEachMatchingArticleARow() {
         let articles = (1...6).map { article("p\($0)", title: $0 == 3 ? "Tide tables" : "Post \($0)") }
-        let input = UnifiedStream.Input(notes: [], articles: articles, feeds: [feed()])
+            + [article("o", feed: "o", title: "Tide charts")]
+        let input = UnifiedStream.Input(notes: [], articles: articles, feeds: [feed(), feed("o", mode: .off)])
         let stream = UnifiedStream(input, lens: .all, query: "tide", now: now, calendar: calendar)
-        XCTAssertEqual(stream.items.map(\.title), ["Tide tables"])
+        XCTAssertEqual(stream.items.map(\.title), ["Tide tables", "Tide charts"])
     }
 
-    // MARK: - Score
-
-    func testScoreOrdering() {
-        let relevance = Relevance(keepRates: ["kept": 1], sites: ["visited.example": 1], terms: ["harbor", "cranes"])
-        let plain = article("plain", feed: "other", title: "Plain post")
-        let topic = article("topic", feed: "other", title: "How harbor lifts work")
-        let site = article("site", feed: "other", url: "https://www.visited.example/a", title: "Visited")
-        let kept = article("kept", feed: "kept", title: "From a kept feed")
-        XCTAssertEqual(relevance.ranked([plain, site, kept, topic]).map(\.id), ["kept", "site", "topic", "plain"])
-        XCTAssertEqual(relevance.score(plain), 0)
-    }
-
-    func testRelevanceFromLocalSignals() {
-        let relevance = Relevance(stats: ["f": FeedStats(postsPerWeek: 1, keepRate: 0.5, kept: 2)],
-                                  history: ["www.a.example": 10, "b.example": 5],
-                                  fileNames: ["Talks/thursday-talk.md", "harbor cranes.md"])
-        XCTAssertEqual(relevance.keepRates, ["f": 0.5])
-        XCTAssertEqual(relevance.sites, ["a.example": 1, "b.example": 0.5])
-        XCTAssertEqual(relevance.terms, ["thursday", "talk", "harbor", "cranes"])
-    }
-
-    func testFeedStats() {
-        let feeds = [feed(), feed("q")]
-        let notes = [note("https://www.f.example/a", hoursAgo: 1), note("https://f.example/b", hoursAgo: 1),
-                     note("A note about f.example", hoursAgo: 1)]
-        let stats = FeedStats.compute(feeds: feeds, counts: ["f": 8, "q": 1], notes: notes)
-        XCTAssertEqual(stats["f"], FeedStats(postsPerWeek: 2, keepRate: 0.25, kept: 2))
-        XCTAssertEqual(stats["q"]?.keepRate, 0)
+    func testFeedStatsGivePostsPerWeek() {
+        let stats = FeedStats.compute(feeds: [feed(), feed("q")], counts: ["f": 8, "q": 1])
+        XCTAssertEqual(stats["f"], FeedStats(postsPerWeek: 2))
         XCTAssertEqual(stats["q"]?.postsPerWeek ?? 0, 0.25, accuracy: 0.0001)
-    }
-
-    func testFeedStatsMatchAFeedHostInCapitals() {
-        let feed = Feed(id: "https://WWW.Tide.example/feed", title: "Tide", home: "https://WWW.Tide.example")
-        let stats = FeedStats.compute(feeds: [feed], counts: [feed.id: 4],
-                                      notes: [note("https://tide.example/a", hoursAgo: 1)])
-        XCTAssertEqual(feed.host, "tide.example")
-        XCTAssertEqual(stats[feed.id]?.kept, 1)
     }
 }

@@ -24,7 +24,7 @@ The tests use temporary folders and temporary databases. Each module has a test 
 | `HistoryTests` | Browser sources, history reads, the digest, the decay rank, and blocked sites |
 | `FeedsTests` | The feed parser, the feed database, refresh, feed discovery, OPML import, and suggestions |
 | `CapturesTests` | The capture store, clipboard entries, and capture links |
-| `StreamTests` | The stream of Today, the feed rows and modes, and the relevance score |
+| `StreamTests` | The stream of Today, the rows of a feed that is On or Off, All Unread, and the posts per week of a feed |
 | `VaultTests` | Scans, path safety, reads, writes, and the watcher |
 | `PiperTests` | The app model: editing, refresh, previews, quit safety, the verbs of Today, and Sources |
 
@@ -46,14 +46,14 @@ The tests do not cover the UI or the global shortcut path.
 
 ## Today And Sources Checks
 
-1. Make sure that Today shows notes, links, feed articles, digest rows, and the clipboard tray in one list, in day groups.
+1. Make sure that Today shows notes, links, feed articles, and the clipboard tray in one list, in day groups.
 2. Press 1, 2, 3, and 4. Make sure that the All, Notes, Reading, and Kept lenses show, and that each count matches the list.
 3. Select a row with the keyboard. Make sure that Keep, Done, File, Send, and More show on the selected row without the pointer.
-4. Press K, E, F, and S on a note, an article, a digest, and a clipboard text. Make sure that each verb acts as the capture guide says.
+4. Press K, E, F, and S on a note, an article, and a clipboard text. Make sure that each verb acts as the capture guide says.
 5. Press F. File a note into a section, an article into a folder, and a note into a file. Make sure of the result on disk.
 6. Command-click two notes, then Shift-Down. Make sure that the selection bar shows. Use Keep, Done, File, Send, Merge, and Copy.
 7. Turn on VoiceOver. Make sure that VoiceOver reads each row as one item, and reaches Keep, Done, File, Send, and More as separate buttons.
-8. Open Sources from the More menu and from the command palette. Change the mode of a feed. Make sure that Today shows the new mode, and that the mode survives a restart.
+8. Open Sources from the More menu and from the command palette. Turn a feed off. Make sure that Today shows no rows of the feed, and that the setting survives a restart.
 9. On Sources, import an OPML file, add a feed by address, and add a site from Sites You Read Often.
 10. Open an article on a paper and press K. Make sure that the article shows as one kept row in Today.
 11. Select a section on the Today index. Make sure that the list shows only the captures of that section, and that the capture field saves to it.

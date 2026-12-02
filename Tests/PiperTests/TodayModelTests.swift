@@ -41,7 +41,7 @@ final class TodayModelTests: XCTestCase {
 
     private func article(_ id: String) throws -> StreamItem {
         let article = try XCTUnwrap(model.feeds.article(id))
-        return .article(article, feed: model.feeds.feed(article.feedID), score: 0)
+        return .article(article, feed: model.feeds.feed(article.feedID))
     }
 
     private func clip(_ text: String) throws -> StreamItem {
@@ -121,15 +121,6 @@ final class TodayModelTests: XCTestCase {
         XCTAssertEqual(model.clipboard.entries.map(\.text), ["tail -f cranes.log"])
     }
 
-    func testDoneOnADigestMarksEachArticleAsRead() throws {
-        let feed = try XCTUnwrap(model.feeds.feed("https://f.example/feed"))
-        let digest = StreamItem.digest(model.feeds.articles(.allUnread), feed: feed, day: Date())
-        today.done([digest])
-        XCTAssertTrue(model.feeds.articles(.allUnread).isEmpty)
-        today.runUndo()
-        XCTAssertEqual(model.feeds.articles(.allUnread).count, 2)
-    }
-
     /// An article has no Delete in its menu, so the Delete key does nothing on it.
     func testDeleteDoesNothingOnAnArticle() throws {
         let item = try article("one")
@@ -171,18 +162,6 @@ final class TodayModelTests: XCTestCase {
         let link = try XCTUnwrap(model.store.notes.first { $0.text == "https://f.example/two" })
         XCTAssertEqual(link.section, "Harbor")
         XCTAssertEqual(model.feeds.article("two")?.read, true)
-    }
-
-    func testFileADigestIntoASectionKeepsEachArticleThere() throws {
-        try model.store.chooseSection("Harbor")
-        try model.store.chooseSection("Inbox")
-        let feed = try XCTUnwrap(model.feeds.feed("https://f.example/feed"))
-        let digest = StreamItem.digest(model.feeds.articles(.allUnread), feed: feed, day: Date())
-        XCTAssertTrue(today.file([digest], to: .section("Harbor")))
-        let links = model.store.notes.filter { $0.text.hasPrefix("https://f.example/") }
-        XCTAssertEqual(links.map(\.section), ["Harbor", "Harbor"])
-        XCTAssertTrue(links.allSatisfy(\.isKept))
-        XCTAssertTrue(model.feeds.articles(.allUnread).isEmpty)
     }
 
     func testFileIntoAFolderSavesANewFileAndMarksTheNoteDone() throws {
@@ -307,7 +286,7 @@ final class TodayModelTests: XCTestCase {
     // MARK: - Selection
 
     func testCommandClickShiftClickAndShiftArrowSelectSeveralRows() {
-        let order: [StreamItem.Ref] = [.note(UUID()), .article("a"), .digest("f", Date(timeIntervalSince1970: 0)), .clip(UUID())]
+        let order: [StreamItem.Ref] = [.note(UUID()), .article("a"), .article("b"), .clip(UUID())]
         today.select(order[0])
         XCTAssertFalse(today.multiple)
         today.extend(to: order[2], range: true, in: order)

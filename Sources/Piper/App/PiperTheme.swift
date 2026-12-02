@@ -137,7 +137,7 @@ enum PiperTheme {
         return hovered ? rowHover : .clear
     }
 
-    /// The soft shadow under the chosen lens and under a floating bar of Today.
+    /// The soft shadow under a floating bar of Today.
     static let lensShadow = Color(nsColor: NSColor(name: nil) { appearance in
         isDark(appearance)
             ? NSColor.black.withAlphaComponent(0.4) : NSColor.black.withAlphaComponent(0.12)

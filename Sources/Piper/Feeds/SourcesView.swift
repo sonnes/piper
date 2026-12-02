@@ -29,7 +29,7 @@ struct SourcesView: View {
     private var scan: SiteScan { model.siteScan }
 
     var body: some View {
-        let stats = FeedStats.compute(feeds, notes: model.store.notes)
+        let stats = FeedStats.compute(feeds)
         ScrollView {
             VStack(alignment: .leading, spacing: 0) {
                 header
@@ -40,7 +40,7 @@ struct SourcesView: View {
                         .fixedSize(horizontal: false, vertical: true)
                         .padding(.vertical, Metrics.messagePadding)
                 }
-                Text("Each source has one setting: how its posts reach Today.")
+                Text("Each source has one setting: whether its posts show in Today.")
                     .font(PiperTheme.paperUI(.body)).foregroundStyle(PiperTheme.paperFaint)
                     .padding(.top, Metrics.noteTop).padding(.bottom, Metrics.headingBottom)
                 if feeds.feeds.isEmpty {
@@ -178,18 +178,15 @@ struct SourcesView: View {
 
     // MARK: - Text
 
-    /// "2 posts a week · you keep 70%", or a month rate for a quiet feed.
+    /// "2 posts a week", or a month rate for a quiet feed.
     static func rate(_ stats: FeedStats?) -> String {
         guard let stats, stats.postsPerWeek > 0 else { return "No posts in \(FeedStats.days / 7) weeks" }
-        let posts: String
         if stats.postsPerWeek >= 1 {
             let count = Int(stats.postsPerWeek.rounded())
-            posts = "\(count) \(count == 1 ? "post" : "posts") a week"
-        } else {
-            let count = max(1, Int((stats.postsPerWeek * 30 / 7).rounded()))
-            posts = "\(count) \(count == 1 ? "post" : "posts") a month"
+            return "\(count) \(count == 1 ? "post" : "posts") a week"
         }
-        return posts + " · you keep \(Int((stats.keepRate * 100).rounded()))%"
+        let count = max(1, Int((stats.postsPerWeek * 30 / 7).rounded()))
+        return "\(count) \(count == 1 ? "post" : "posts") a month"
     }
 
     /// The sites of history with a feed that the reader did not add or
@@ -300,7 +297,7 @@ extension SourcesView {
     }
 }
 
-/// One feed on Sources: its icon, its title, its rate, and its mode.
+/// One feed on Sources: its icon, its title, its rate, and its switch for Today.
 private struct SourceRow: View {
     let feed: Feed
     let stats: FeedStats?
@@ -308,7 +305,7 @@ private struct SourceRow: View {
     let open: () -> Void
 
     var body: some View {
-        // The mode goes under the title when the paper is too narrow for both.
+        // The switch goes under the title when the paper is too narrow for both.
         ViewThatFits(in: .horizontal) {
             HStack(spacing: SourcesView.Metrics.rowSpacing) {
                 icon
@@ -355,12 +352,13 @@ private struct SourceRow: View {
         .help("Show the posts of \(feed.title)")
     }
 
+    /// On shows each new post of the feed in Today. Off shows the posts only in the list of the feed.
     private var mode: some View {
-        SegmentedCapsule(values: FeedMode.allCases, selection: feed.mode, title: \.title,
-                         help: { "Show \($0.title.lowercased()) of \(feed.title) in Today" }, fills: false) {
-            model.feeds.setMode($0, of: feed.id)
-        }
-        .accessibilityElement(children: .contain)
-        .accessibilityLabel("How \(feed.title) reaches Today")
+        Toggle("Show \(feed.title) in Today", isOn: Binding(get: { feed.mode == .on },
+                                                            set: { model.feeds.setMode($0 ? .on : .off, of: feed.id) }))
+            .toggleStyle(.switch)
+            .controlSize(.small)
+            .labelsHidden()
+            .help(feed.mode == .on ? "On: the posts show in Today" : "Off: the posts show only in the list of the feed")
     }
 }

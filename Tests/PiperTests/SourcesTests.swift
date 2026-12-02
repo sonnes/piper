@@ -7,11 +7,11 @@ import XCTest
 @MainActor
 final class SourcesTests: XCTestCase {
 
-    func testTheRateSaysPostsAWeekOrAMonthAndTheKeepRate() {
-        XCTAssertEqual(SourcesView.rate(FeedStats(postsPerWeek: 2, keepRate: 0.7, kept: 3)), "2 posts a week · you keep 70%")
-        XCTAssertEqual(SourcesView.rate(FeedStats(postsPerWeek: 1, keepRate: 0, kept: 0)), "1 post a week · you keep 0%")
-        XCTAssertEqual(SourcesView.rate(FeedStats(postsPerWeek: 0.5, keepRate: 0.4, kept: 1)), "2 posts a month · you keep 40%")
-        XCTAssertEqual(SourcesView.rate(FeedStats(postsPerWeek: 0, keepRate: 0, kept: 0)), "No posts in 4 weeks")
+    func testTheRateSaysPostsAWeekOrAMonth() {
+        XCTAssertEqual(SourcesView.rate(FeedStats(postsPerWeek: 2)), "2 posts a week")
+        XCTAssertEqual(SourcesView.rate(FeedStats(postsPerWeek: 1)), "1 post a week")
+        XCTAssertEqual(SourcesView.rate(FeedStats(postsPerWeek: 0.5)), "2 posts a month")
+        XCTAssertEqual(SourcesView.rate(FeedStats(postsPerWeek: 0)), "No posts in 4 weeks")
         XCTAssertEqual(SourcesView.rate(nil), "No posts in 4 weeks")
     }
 

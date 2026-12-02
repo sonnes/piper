@@ -42,7 +42,6 @@ Acceptance: each window restores its own state, saved notes survive a restart, a
 - [ ] Decide whether Piper needs an action that creates a new folder.
 - [ ] Import a real NetNewsWire `Subscriptions.opml`, and make sure that each feed refreshes.
 - [ ] Scan Sites You Read Often in the built app with Safari history. While Piper has no Full Disk Access, make sure that Settings > Feeds shows Open Privacy Settings.
-- [ ] Tune the Best mode with real feeds: the busy-day count of 3, the 2 best rows, and the relevance bar of 0.25.
 - [ ] Measure if agent sessions get the Full Disk Access of Piper.
 - [ ] Make a link from the editor show the new file in the folder tree.
 - [ ] Do the Editing Checks in [validate.md](validate.md) that are not done in the built app: Japanese input, Command-F, and Reload in the conflict bar.

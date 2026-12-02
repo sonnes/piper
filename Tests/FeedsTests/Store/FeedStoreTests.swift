@@ -154,14 +154,16 @@ private func temporaryDatabase() -> URL {
 
     @Test func feedModeSavesAndAnOldDatabaseGetsTheColumn() throws {
         let url = temporaryDatabase()
+        #expect(Feed(id: "n", title: "N").mode == .on)
         do {
             let database = try FeedDatabase(url: url)
-            try database.save(Feed(id: "f", title: "F", mode: .digest))
-            #expect(try database.feeds().first?.mode == .digest)
+            try database.save(Feed(id: "f", title: "F", mode: .off))
+            #expect(try database.feeds().first?.mode == .off)
         }
-        #expect(try FeedDatabase(url: url).feeds().first?.mode == .digest)
+        #expect(try FeedDatabase(url: url).feeds().first?.mode == .off)
 
-        // A database of an older version has no mode column. Each feed takes Best.
+        // A database of an older version has no mode column. Each feed takes On.
+        // A mode that this version does not know also reads as On.
         let old = temporaryDatabase()
         try FileManager.default.createDirectory(at: old.deletingLastPathComponent(), withIntermediateDirectories: true)
         var handle: OpaquePointer?
@@ -172,7 +174,11 @@ private func temporaryDatabase() -> URL {
         INSERT INTO feeds (id, title, next_fetch) VALUES ('g', 'G', 0);
         """, nil, nil, nil)
         sqlite3_close(handle)
-        #expect(try FeedDatabase(url: old).feeds().map(\.mode) == [.best])
+        #expect(try FeedDatabase(url: old).feeds().map(\.mode) == [.on])
+        #expect(sqlite3_open(old.path, &handle) == SQLITE_OK)
+        sqlite3_exec(handle, "UPDATE feeds SET mode = 'weekly'", nil, nil, nil)
+        sqlite3_close(handle)
+        #expect(try FeedDatabase(url: old).feeds().map(\.mode) == [.on])
     }
 
     @Test func articleCountsCountRecentArticlesOfEachFeed() throws {

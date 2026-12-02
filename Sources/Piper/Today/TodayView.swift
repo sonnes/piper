@@ -426,19 +426,17 @@ struct TodayView: View {
             open(item)
         } else {
             today.select(item.id)
-            if item.kind != .clip && item.kind != .digest { open(item) }
+            if item.kind != .clip { open(item) }
         }
     }
 
-    /// Opens a row as a reader paper. A digest shows the list of its feed. A
-    /// clipboard text goes back on the clipboard.
+    /// Opens a row as a reader paper. A clipboard text goes back on the clipboard.
     private func open(_ item: StreamItem) {
         switch item.id {
         case .note(let id): desk?.open(.note(id))
         case .article(let id):
             today.open(article: id)
             if let article = item.articles.first { model.articleActions.openAsPaper(article) }
-        case .digest(let feed, _): paper.pick(.feed(feed))
         case .clip:
             if let text = item.clip?.text { model.messages.copy(text) }
         }

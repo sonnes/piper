@@ -1,6 +1,6 @@
 ---
 title: "Read Feeds"
-summary: "Browse your feeds on the Feeds tab, read Hacker News and its comments on the Hacker News tab, subscribe to RSS, Atom, and JSON feeds on Sources, choose how each feed reaches Today, import NetNewsWire subscriptions, and keep articles"
+summary: "Browse your feeds on the Feeds tab, read Hacker News and its comments on the Hacker News tab, subscribe to RSS, Atom, and JSON feeds on Sources, turn each feed on or off in Today, import NetNewsWire subscriptions, and keep articles"
 read_when:
   - Adding a feed or importing an OPML file
   - Browsing the articles of one feed
@@ -86,35 +86,18 @@ Sources lists each feed with these items:
 | --- | --- |
 | Icon | The icon of the site, or the first letter of the title until Piper finds an icon |
 | Rate | The posts in a week, or in a month for a quiet feed, from the last 4 weeks |
-| Keep rate | The part of the posts that you kept as link captures |
-| Mode | How the posts of the feed reach Today |
+| Switch | On shows the posts of the feed in Today. Off does not. |
 
 Select the title of a feed to show all of its articles. Right-click a feed for Show Posts, Open Site in Browser, Copy Feed Address, and Remove Source. Remove Source removes the feed and its articles.
 
-## Choose How A Feed Reaches Today
+## Show A Feed In Today
 
-Each feed has one mode. Piper saves the mode with the feed.
+Each feed is On or Off. A new feed is On. Piper saves the setting with the feed.
 
-| Mode | Today shows |
-| --- | --- |
-| Every post | One row for each new article |
-| Best | One row for each article on a quiet day. On a busy day, the 2 best articles get rows, and the others go into a digest row. |
-| Digest | One digest row for each day with new articles |
-| Off | No rows. The articles stay on Sources. |
+- On: Today shows each unread article of the feed from the last 7 days, each in its own row.
+- Off: Today shows no rows for the feed. Its articles show in the list of the feed and in a search of Today. Feeds › All Unread does not show them.
 
-A day with more than 3 new articles from one feed is a busy day. A digest row shows the feed title, the count of new articles, and the first titles, for example "Fieldstone Weekly · 9 new".
-
-To change the mode, select it on Sources. You can also right-click an article or a digest row in Today, and choose Show Posts.
-
-### How Piper Finds The Best Articles
-
-Piper gives each article a score from 0 to 1. The score uses only data on your Mac. Piper sends no request and uses no AI for it. The score has these parts:
-
-- The keep rate of the feed.
-- The visits to the site of the article in your recent browser history.
-- The words of the title that are also in the names of the files in your active folder.
-
-An article with a score of 0.25 or more is a best article. Its row says "matches your reading".
+To turn a feed on or off, select the switch on its row in Sources.
 
 ## Add A Feed
 
@@ -136,7 +119,7 @@ If Piper cannot read the NetNewsWire file, give Piper Full Disk Access. You can 
 
 ## Read Articles
 
-Select an article row in Today to read it on a reader paper. Select a digest row, then press Return, to show the articles of that feed. The reader paper is the same reader as a link capture. The Reader tab shows the article as clean text, and the Web tab shows the original page.
+Select an article row in Today to read it on a reader paper. The reader paper is the same reader as a link capture. The Reader tab shows the article as clean text, and the Web tab shows the original page.
 
 ![The Sources list of the Feeds tab with fictional feeds and their site icons, beside an article in the Reader tab](../images/feeds.png)
 
@@ -172,7 +155,7 @@ Piper refreshes each feed every 30 minutes, while Piper is open. Piper refreshes
 
 When Piper opens, it refreshes each feed whose next refresh time is past. While these feeds refresh, Today shows a strip under the capture field, with one icon for each feed. An icon shows in color when the refresh of its feed ends. If a refresh fails, the icon is gray with a red ring. Move the pointer over the icon to read the error.
 
-After the last refresh, the strip shows the count of new posts for about 1 second. If a refresh failed, the strip also shows the name of the feed, or the count of failed feeds. Then the strip closes. The refresh button shows the same strip. A feed in the Off mode is not in the strip.
+After the last refresh, the strip shows the count of new posts for about 1 second. If a refresh failed, the strip also shows the name of the feed, or the count of failed feeds. Then the strip closes. The refresh button shows the same strip. A feed that is Off is not in the strip.
 
 If a feed fails, its list shows a warning icon. Move the pointer over the icon to read the error. Piper tries again after 30 minutes, and again after 30 more minutes. Then the waits are 2 hours, 8 hours, and 24 hours.
 

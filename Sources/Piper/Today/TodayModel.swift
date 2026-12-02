@@ -121,7 +121,6 @@ final class TodayModel {
     @ObservationIgnored private var inputCache: (key: InputKey, value: UnifiedStream.Input)?
     @ObservationIgnored private var listCache: (key: ListKey, value: TodayList)?
     @ObservationIgnored private var countsCache: (key: CountsKey, value: UnifiedStream.Counts)?
-    @ObservationIgnored private var relevanceCache: (key: RelevanceKey, value: Relevance)?
 
     private var store: CaptureStore { model.store }
     private var feeds: FeedStore { model.feeds }
@@ -181,7 +180,7 @@ final class TodayModel {
 
     private var inputKey: InputKey {
         InputKey(feeds: feeds.revision, store: store.revision, clipboard: model.clipboard.revision,
-                 files: model.library.filesRevision, keeping: keeping)
+                 keeping: keeping)
     }
 
     private func build(lens: UnifiedStream.Lens, section: String?, query: String, now: Date) -> UnifiedStream {
@@ -193,19 +192,8 @@ final class TodayModel {
         let key = inputKey
         if let inputCache, inputCache.key == key { return inputCache.value }
         let value = UnifiedStream.Input(notes: store.notes, clips: model.clipboard.entries,
-                                        articles: feeds.articles(.allUnread, keeping: keeping), feeds: feeds.feeds,
-                                        relevance: relevance())
+                                        articles: feeds.articles(.allUnread, keeping: keeping), feeds: feeds.feeds)
         inputCache = (key, value)
-        return value
-    }
-
-    /// The relevance from local data. It changes when the feeds, the captures,
-    /// or the files change.
-    private func relevance() -> Relevance {
-        let key = RelevanceKey(feeds: feeds.revision, store: store.revision, files: model.library.filesRevision)
-        if let relevanceCache, relevanceCache.key == key { return relevanceCache.value }
-        let value = Relevance(feeds: feeds, notes: store.notes, fileNames: model.library.files.map(\.relativePath))
-        relevanceCache = (key, value)
         return value
     }
 
@@ -390,8 +378,7 @@ final class TodayModel {
         }
     }
 
-    /// Copies the text of each item: the text of a note, the link of a link
-    /// or an article, and the links of a digest.
+    /// Copies the text of each item: the text of a note, and the link of a link or an article.
     func copy(_ items: [StreamItem], asList: Bool = false, to pasteboard: NSPasteboard = .general) {
         let texts = items.map(Self.copyText)
         let text = asList
@@ -401,16 +388,16 @@ final class TodayModel {
     }
 
     /// True for a row that Delete removes: a capture or a clipboard text.
-    /// An article and a digest have no Delete.
+    /// An article has no Delete.
     static func canDelete(_ ref: StreamItem.Ref) -> Bool {
         switch ref {
         case .note, .clip: return true
-        case .article, .digest: return false
+        case .article: return false
         }
     }
 
     /// Deletes the captures, with Undo, and takes the clipboard texts out of
-    /// the tray. Articles and digests stay as they are.
+    /// the tray. Articles stay as they are.
     func delete(_ items: [StreamItem]) {
         let items = items.filter { Self.canDelete($0.id) }
         guard !items.isEmpty else { return }
@@ -446,11 +433,11 @@ final class TodayModel {
     // MARK: - Private
 
     /// A note that a skill can take: the capture, or a note that is not
-    /// saved and holds the link of an article or the links of a digest.
+    /// saved and holds the link of an article.
     private func sendable(_ item: StreamItem) -> Note? {
         if let note = item.note { return note }
         if let clip = item.clip { return Note(text: clip.text, section: store.activeSection) }
-        let text = item.kind == .digest ? Self.copyText(item) : item.articles.first?.url ?? ""
+        let text = item.articles.first?.url ?? ""
         return text.isEmpty ? nil : Note(text: text, section: store.activeSection)
     }
 
@@ -489,8 +476,6 @@ final class TodayModel {
             let summary = article.summary.trimmingCharacters(in: .whitespacesAndNewlines)
             return ArticleMarkdown.file(title: article.title, url: url, children: [], parts: ArticleMarkdown.Parts(), date: now)
                 + (summary.isEmpty ? "" : "\n" + summary + "\n")
-        case .digest:
-            return "# \(item.title)\n\n" + Self.copyText(item) + "\n"
         case .note, .clip:
             let text = item.note?.text ?? item.clip?.text ?? item.title
             return text.hasSuffix("\n") ? text : text + "\n"
@@ -504,8 +489,6 @@ final class TodayModel {
             let quotes = item.note.map { ReadingList.highlights(in: store.children(of: $0.id)) } ?? []
             return "- [\(Self.linkTitle(item.title))](\(url))\n"
                 + quotes.map { "  > " + RowNotes.quote(of: $0).replacingOccurrences(of: "\n", with: " ") + "\n" }.joined()
-        case .digest:
-            return Self.copyText(item) + "\n"
         case .note, .clip:
             let text = item.note?.text ?? item.clip?.text ?? item.title
             return text.hasSuffix("\n") ? text : text + "\n"
@@ -517,7 +500,6 @@ final class TodayModel {
         case .note: return item.note?.text ?? item.title
         case .clip: return item.clip?.text ?? item.title
         case .link, .article: return item.url?.absoluteString ?? item.articles.first?.url ?? item.title
-        case .digest: return item.articles.map { "- [\(linkTitle($0.title))](\($0.url))" }.joined(separator: "\n")
         }
     }
 
@@ -541,7 +523,6 @@ private extension TodayModel {
         let feeds: Int
         let store: Int
         let clipboard: Int
-        let files: Int
         let keeping: Set<String>
     }
 
@@ -559,11 +540,5 @@ private extension TodayModel {
     struct CountsKey: Equatable {
         let input: InputKey
         let day: Date
-    }
-
-    struct RelevanceKey: Equatable {
-        let feeds: Int
-        let store: Int
-        let files: Int
     }
 }

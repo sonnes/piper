@@ -16,7 +16,7 @@ struct RowVerbs {
     let ask: () -> Void
     /// Opens the row itself, from its session badge.
     var open: () -> Void = {}
-    /// Opens the list of the feed of an article or a digest.
+    /// Opens the list of the feed of an article.
     var openFeed: (() -> Void)?
     var stopSession: (() -> Void)?
 
@@ -25,7 +25,7 @@ struct RowVerbs {
     }
 }
 
-/// One row of Today: a note, a link, an article, a digest, or a clipboard text.
+/// One row of Today: a note, a link, an article, or a clipboard text.
 ///
 /// The selected row and the row under the pointer show the four verbs as
 /// round buttons in place of the time: Keep, Done, File, and Send, then a
@@ -48,7 +48,6 @@ struct TodayRow: View {
             VStack(alignment: .leading, spacing: 0) {
                 title
                 meta
-                if item.kind == .digest { digestTitles }
                 if !shownNotes.isEmpty {
                     RowNotes(notes: shownNotes) { child in
                         guard let note = item.note else { return }
@@ -69,12 +68,12 @@ struct TodayRow: View {
         switch item.id {
         case .note(let id): return .note(id)
         case .article(let id): return .article(id)
-        case .digest, .clip: return nil
+        case .clip: return nil
         }
     }
 
-    /// The circle of a note marks it as done. A link, an article, and a
-    /// digest show the icon of the site. A clipboard text shows a clipboard.
+    /// The circle of a note marks it as done. A link and an article show the
+    /// icon of the site. A clipboard text shows a clipboard.
     @ViewBuilder private var mark: some View {
         switch item.kind {
         case .note:
@@ -82,7 +81,7 @@ struct TodayRow: View {
                 .buttonStyle(.plain)
                 .help(item.state == .done ? "Reopen" : "Mark as Done")
                 .accessibilityLabel(item.state == .done ? "Reopen" : "Mark as Done")
-        case .link, .article, .digest:
+        case .link, .article:
             ZStack(alignment: .topTrailing) {
                 SiteIcon(favicons: model.favicons, host: host, title: item.source ?? host)
                 if item.state == .new {
@@ -116,20 +115,12 @@ struct TodayRow: View {
                                      ?? AttributedString(item.title)), done: done)
         case .clip:
             PaperRowTitle(text: Text(item.title.replacingOccurrences(of: "\n", with: " ")))
-        case .digest:
-            HStack(spacing: Metrics.digestCountSpacing) {
-                PaperRowTitle(text: Text(item.title), bold: bold, lines: 1)
-                Text("\(item.articles.filter { !$0.read }.count) new")
-                    .font(PiperTheme.paperUI(.body, weight: .medium))
-                    .foregroundStyle(PiperTheme.brand)
-                    .fixedSize()
-            }
         case .link, .article:
             PaperRowTitle(text: Text(CaptureText.firstLine(item.title)), bold: bold, done: done)
         }
     }
 
-    /// The source, the reason, and the progress of the row.
+    /// The source and the progress of the row.
     @ViewBuilder private var meta: some View {
         let session = item.note.flatMap { model.agents.runner.latestSession(for: $0.id) }
         let parts = metaParts
@@ -150,12 +141,8 @@ struct TodayRow: View {
             return [item.note?.sources.first ?? "Note", section].compactMap { $0 }
         case .clip:
             return ["Clipboard", item.source].compactMap { $0 }
-        case .digest:
-            return []
         case .article:
-            var parts = [item.source ?? host]
-            if item.score >= Relevance.bar { parts.append("matches your reading") }
-            return parts
+            return [item.source ?? host]
         case .link:
             guard let note = item.note else { return [] }
             let reading = note.reading ?? Reading()
@@ -168,18 +155,6 @@ struct TodayRow: View {
             if let section { parts.append(section) }
             return parts
         }
-    }
-
-    /// The first titles of a digest, then a count of the others.
-    private var digestTitles: some View {
-        let limit = Metrics.digestTitles
-        let titles = item.articles.prefix(limit).map { CaptureText.firstLine($0.title) }.joined(separator: " · ")
-        let rest = item.articles.count - min(limit, item.articles.count)
-        return Text(titles + (rest > 0 ? " and \(rest) more" : ""))
-            .font(PiperTheme.paperUI(.body))
-            .foregroundStyle(PiperTheme.paperMuted)
-            .lineLimit(2)
-            .padding(.top, Metrics.digestTitlesTop)
     }
 
     /// The highlights and notes under a link, or the notes under a note.
@@ -197,11 +172,6 @@ extension TodayRow {
         static let verbGlyph: CGFloat = 14
         static let verbSpacing: CGFloat = 2
         static let codeFontSize: CGFloat = 14
-        /// The titles of a digest row: the first titles, then a count of the others.
-        static let digestTitles = 2
-        /// The space between the title of a digest and its count of new posts.
-        static let digestCountSpacing: CGFloat = 6
-        static let digestTitlesTop: CGFloat = 2
         /// The clipboard symbol in place of the site icon of a clipboard text.
         static let clipGlyph: CGFloat = 14
         /// The place of the unread dot on the top trailing corner of a site icon.
@@ -329,27 +299,7 @@ struct TodayMenu: View {
         if let openFeed = verbs.openFeed {
             Divider()
             Button("Show the Feed", action: openFeed)
-            if let feed = item.articles.first.flatMap({ model.feeds.feed($0.feedID) }) {
-                FeedModeMenu(feeds: model.feeds, feed: feed)
-            }
         }
         if let stop = verbs.stopSession { Button("Stop Session", action: stop) }
-    }
-}
-
-/// How Today shows the posts of one feed: each post, the best posts and a
-/// digest of the rest, one digest a day, or nothing. Piper saves the choice
-/// for the feed.
-struct FeedModeMenu: View {
-    let feeds: FeedStore
-    let feed: Feed
-
-    var body: some View {
-        Picker("Show Posts", selection: Binding(get: { feed.mode }, set: { feeds.setMode($0, of: feed.id) })) {
-            ForEach(FeedMode.allCases, id: \.self) { mode in
-                Text(mode.title).tag(mode)
-            }
-        }
-        .pickerStyle(.menu)
     }
 }

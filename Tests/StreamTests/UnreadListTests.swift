@@ -17,7 +17,7 @@ final class UnreadListTests: XCTestCase {
                        summary: "", published: date, arrived: date, read: read)
     }
 
-    private func feed(_ id: String, mode: FeedMode = .best) -> Feed {
+    private func feed(_ id: String, mode: FeedMode = .on) -> Feed {
         Feed(id: id, title: id.uppercased(), mode: mode)
     }
 

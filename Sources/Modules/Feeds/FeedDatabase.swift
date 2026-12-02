@@ -36,7 +36,7 @@ final class FeedDatabase {
         """)
         try execute("CREATE INDEX IF NOT EXISTS articles_feed ON articles(feed_id, read)")
         if try !columns(of: "feeds").contains("mode") {
-            try execute("ALTER TABLE feeds ADD COLUMN mode TEXT NOT NULL DEFAULT 'best'")
+            try execute("ALTER TABLE feeds ADD COLUMN mode TEXT NOT NULL DEFAULT 'on'")
         }
         try execute("""
         CREATE TABLE IF NOT EXISTS suggestions (
@@ -59,7 +59,7 @@ final class FeedDatabase {
                               failures: Int(sqlite3_column_int(statement, 5)),
                               nextFetch: Date(timeIntervalSince1970: sqlite3_column_double(statement, 6)),
                               error: optionalText(statement, 7),
-                              mode: FeedMode(rawValue: text(statement, 8)) ?? .best))
+                              mode: FeedMode(rawValue: text(statement, 8)) ?? .on))
         }
         return feeds
     }

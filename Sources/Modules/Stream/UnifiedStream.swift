@@ -65,15 +65,12 @@ public struct UnifiedStream: Equatable {
         public var clips: [ClipboardEntry]
         public var articles: [Article]
         public var feeds: [Feed]
-        public var relevance: Relevance
 
-        public init(notes: [Note], clips: [ClipboardEntry] = [], articles: [Article] = [], feeds: [Feed] = [],
-                    relevance: Relevance = Relevance()) {
+        public init(notes: [Note], clips: [ClipboardEntry] = [], articles: [Article] = [], feeds: [Feed] = []) {
             self.notes = notes
             self.clips = clips
             self.articles = articles
             self.feeds = feeds
-            self.relevance = relevance
         }
     }
 
@@ -193,9 +190,10 @@ public struct UnifiedStream: Equatable {
             .contains { $0.localizedCaseInsensitiveContains(query) }
     }
 
-    /// The rows of the feed articles. An article that a capture holds and an
-    /// article older than `articleDays` have no row.
-    /// A search gives each article that matches its own row.
+    /// The rows of the feed articles: one row for each article of a feed that
+    /// is On. An article that a capture holds and an article older than
+    /// `articleDays` have no row. A search gives each article that matches
+    /// its own row, also in a feed that is Off.
     private static func feedRows(_ input: Input, query: String, now: Date, calendar: Calendar) -> [StreamItem] {
         let held = Set(input.notes.compactMap(\.articleKey))
         let since = now.addingTimeInterval(-Double(articleDays) * 86_400)
@@ -204,12 +202,15 @@ public struct UnifiedStream: Equatable {
             guard let url = URL(string: article.url), !held.contains(CaptureLinks.canonical(url)) else { return false }
             return true
         }
+        let feeds = Dictionary(input.feeds.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
         guard query.isEmpty else {
-            let feeds = Dictionary(input.feeds.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
             return articles.filter { $0.title.localizedCaseInsensitiveContains(query) || $0.summary.localizedCaseInsensitiveContains(query) }
-                .map { StreamItem.article($0, feed: feeds[$0.feedID], score: input.relevance.score($0)) }
+                .map { StreamItem.article($0, feed: feeds[$0.feedID]) }
         }
-        return FeedRows.rows(articles: articles, feeds: input.feeds, relevance: input.relevance, calendar: calendar)
+        return articles.compactMap { article in
+            guard let feed = feeds[article.feedID], feed.mode == .on else { return nil }
+            return StreamItem.article(article, feed: feed)
+        }
     }
 
     /// Today, Yesterday, This Week, and Earlier. The newest item is first in each group.

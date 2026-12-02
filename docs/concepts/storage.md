@@ -17,11 +17,11 @@ The feed database is `~/Library/Application Support/Piper/Feeds.sqlite`. It has 
 
 | Table | Content |
 | --- | --- |
-| `feeds` | The address, the title, and the home page of each feed. Also the ETag and Last-Modified values, the count of failures in a row, the time of the next refresh, the last error, and the mode: `every`, `best`, `digest`, or `off`. |
+| `feeds` | The address, the title, and the home page of each feed. Also the ETag and Last-Modified values, the count of failures in a row, the time of the next refresh, the last error, and the mode: `on` or `off`. Another value reads as `on`. |
 | `articles` | Each article: the feed, the link, the title, a plain-text summary, the dates, and the read mark. |
 | `suggestions` | The sites of the last history scan for Sites You Read Often: the host, the feed, the visits, the score, and the ignore mark |
 
-Piper removes a read article 30 days after it arrives. An older database gets the `mode` column at launch, with the value `best`.
+Piper removes a read article 30 days after it arrives. An older database gets the `mode` column at launch, with the value `on`.
 
 A scan replaces the suggestions, but the ignored rows stay.
 
