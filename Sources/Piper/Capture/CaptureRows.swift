@@ -3,12 +3,19 @@ import SwiftUI
 import Agents
 import Captures
 
-/// A short time for a row: the clock time today, and the date before today.
+/// A short time for a row of Today and of a list of articles: the clock
+/// time today, the day and the month in this year, such as "1 Dec", and the
+/// year too in an earlier year, such as "28 Feb 2025". The date is in the
+/// time zone of the calendar.
 enum RowTime {
-    static func text(_ date: Date) -> String {
-        Calendar.current.isDateInToday(date)
-            ? date.formatted(date: .omitted, time: .shortened)
-            : date.formatted(.dateTime.month(.abbreviated).day())
+    static func text(_ date: Date, now: Date = Date(), calendar: Calendar = .current, locale: Locale = .current) -> String {
+        if calendar.isDate(date, inSameDayAs: now) {
+            return date.formatted(Date.FormatStyle(date: .omitted, time: .shortened, locale: locale, calendar: calendar,
+                                                   timeZone: calendar.timeZone))
+        }
+        var style = Date.FormatStyle(locale: locale, calendar: calendar, timeZone: calendar.timeZone).month(.abbreviated).day()
+        if calendar.component(.year, from: date) != calendar.component(.year, from: now) { style = style.year() }
+        return date.formatted(style)
     }
 }
 

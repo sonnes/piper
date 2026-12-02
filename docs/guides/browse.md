@@ -279,7 +279,7 @@ The page shows the HTML file in a frame. Piper reloads the frame when the file c
 
 Today shows your captures with the new articles of your feeds. See [Capture notes](capture.md#today) for the lenses, the groups, and the actions on a row. To show only the captures of one section, select the section in the scope menu on the title, or on the Today index.
 
-Each row shows its time at the right. Every list title uses Noto Sans. A note shows its text, and under it the source app and the section. A link shows the first line of its title. Under the title, it shows the site, the reading time, the progress, and the section.
+Each row shows its time at the right: the clock time today, the day and the month in this year, such as "1 Dec", and the year too for an earlier year, such as "28 Feb 2025". The date is in the time zone of your Mac. Every list title uses Noto Sans. A note shows its text, and under it the source app and the section. A link shows the first line of its title. Under the title, it shows the site, the reading time, the progress, and the section.
 
 A note has a circle. Select the circle to mark the note as done. A done note shows an indigo circle with a check, and a line goes through its text. A link and an article show the icon of the site, with an indigo dot until you open the item.
 

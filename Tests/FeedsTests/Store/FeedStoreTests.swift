@@ -181,6 +181,21 @@ private func temporaryDatabase() -> URL {
         #expect(try FeedDatabase(url: old).feeds().map(\.mode) == [.on])
     }
 
+    /// All Unread reads every unread article. The list of one feed stops at `feedLimit`.
+    @Test func allUnreadHasNoLimit() throws {
+        let database = try FeedDatabase(url: temporaryDatabase())
+        try database.save(Feed(id: "f", title: "F"))
+        let count = FeedDatabase.feedLimit + 100
+        let now = Date()
+        try database.insert((0..<count).map {
+            let date = now.addingTimeInterval(-Double($0) * 3_600)
+            return Article(id: "a\($0)", feedID: "f", url: "https://f.example/\($0)", title: "A \($0)", summary: "",
+                           published: date, arrived: date)
+        })
+        #expect(try database.articles(.allUnread).count == count)
+        #expect(try database.articles(.feed("f")).count == FeedDatabase.feedLimit)
+    }
+
     @Test func articleCountsCountRecentArticlesOfEachFeed() throws {
         let database = try FeedDatabase(url: temporaryDatabase())
         try database.save(Feed(id: "f", title: "F"))

@@ -377,6 +377,8 @@ struct TodayView: View {
             ask: { today.ask(item) },
             open: { open(item) },
             openFeed: (item.articles.first?.feedID).map { feed in { paper.pick(.feed(feed)) } },
+            hideFeed: item.kind == .article ? item.articles.first.flatMap { model.feeds.feed($0.feedID) }
+                .map { feed in (feed.title, { today.hideInToday(feed: feed.id) }) } : nil,
             stopSession: item.note.flatMap { agents.runner.latestSession(for: $0.id) }.flatMap { session in
                 session.isActive ? { agents.runner.stop(session) } : nil
             })

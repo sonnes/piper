@@ -23,12 +23,12 @@ struct AllUnreadList: View {
 
     private var feeds: FeedStore { model.feeds }
     private var actions: ArticleActions { model.articleActions }
-    private var list: UnreadList { UnreadList(articles: fetched, feeds: feeds.feeds, expanded: expanded) }
+    /// The list, built again only after a read of the database or a "more" row.
+    @State private var list = UnreadList(articles: [], feeds: [])
 
     var body: some View {
-        let list = list
-        let articles = list.articles
-        Group {
+        VStack(spacing: 0) {
+            ArticleListHeader(feeds: feeds, hasUnread: hasUnread) { actions.markAllUnreadRead() }
             if list.groups.isEmpty {
                 PaperEmpty(symbol: "checkmark.circle", title: "All Read", detail: "New articles of your feeds show here.")
             } else {
@@ -55,11 +55,18 @@ struct AllUnreadList: View {
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .onAppear {
             reload(keeping: false)
-            setKeys(keys(articles))
+            setKeys(keys(list.articles))
         }
         .onChange(of: feeds.revision) { _, _ in reload(keeping: true) }
-        .onChange(of: articles.map(\.id)) { _, _ in setKeys(keys(self.list.articles)) }
-        .onChange(of: selectedID) { _, _ in setKeys(keys(self.list.articles)) }
+        .onChange(of: expanded) { _, _ in rebuild() }
+        .onChange(of: list) { _, list in setKeys(keys(list.articles)) }
+        .onChange(of: selectedID) { _, _ in setKeys(keys(list.articles)) }
+    }
+
+    /// True while a feed that is not Off has an unread article, for Mark All as Read.
+    private var hasUnread: Bool {
+        let shown = Set(feeds.feeds.filter { $0.mode != .off }.map(\.id))
+        return fetched.contains { !$0.read && shown.contains($0.feedID) }
     }
 
     @ViewBuilder private func row(_ row: UnreadList.Row) -> some View {
@@ -89,6 +96,11 @@ struct AllUnreadList: View {
     private func reload(keeping: Bool) {
         fetched = feeds.articles(.allUnread, keeping: keeping ? Set(fetched.map(\.id)) : [])
         if let selectedID, !fetched.contains(where: { $0.id == selectedID }) { select(nil) }
+        rebuild()
+    }
+
+    private func rebuild() {
+        list = UnreadList(articles: fetched, feeds: feeds.feeds, expanded: expanded)
     }
 
     /// Selects the article and opens it as a reader paper, after a click, Return, or Space.

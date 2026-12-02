@@ -18,6 +18,8 @@ struct RowVerbs {
     var open: () -> Void = {}
     /// Opens the list of the feed of an article.
     var openFeed: (() -> Void)?
+    /// Turns the feed of an article off, so that its articles leave Today. The title is the title of the feed.
+    var hideFeed: (title: String, run: () -> Void)?
     var stopSession: (() -> Void)?
 
     func isAvailable(_ verb: TodayVerb) -> Bool {
@@ -299,6 +301,7 @@ struct TodayMenu: View {
         if let openFeed = verbs.openFeed {
             Divider()
             Button("Show the Feed", action: openFeed)
+            if let hide = verbs.hideFeed { Button("Hide \(hide.title) in Today", action: hide.run) }
         }
         if let stop = verbs.stopSession { Button("Stop Session", action: stop) }
     }

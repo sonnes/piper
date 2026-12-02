@@ -62,24 +62,9 @@ struct FeedArticleList: View {
     }
 
     private var header: some View {
-        HStack(spacing: Metrics.headerSpacing) {
-            if let error = feed?.error {
-                Image(systemName: "exclamationmark.triangle").foregroundStyle(PiperTheme.warning)
-                    .help(error)
-            }
-            Spacer(minLength: Metrics.headerSpacerMin)
-            if feeds.fetching.isEmpty {
-                RowAction(symbol: "arrow.clockwise", title: "Refresh All Feeds") { feeds.refreshAll() }
-            } else {
-                ProgressView().controlSize(.small).frame(width: PaperRowMetrics.rowActionSize)
-            }
-            RowAction(symbol: "envelope.open", title: Command.markAllAsRead.title + " · " + (Command.markAllAsRead.key?.name ?? ""),
-                      tint: articles.contains { !$0.read } ? PiperTheme.brand : PiperTheme.paperFaint) { actions.markAllRead(feed: feedID) }
-                .disabled(!articles.contains { !$0.read })
+        ArticleListHeader(feeds: feeds, error: feed?.error, hasUnread: articles.contains { !$0.read }) {
+            actions.markAllRead(feed: feedID)
         }
-        .font(PiperTheme.paperUI(.body, weight: .medium))
-        .padding(.horizontal, HintStrip.Metrics.footMargin)
-        .padding(.top, Metrics.headerTop)
     }
 
     private func reload(keeping: Bool) {
@@ -128,6 +113,37 @@ extension FeedArticleList {
         static let headerSpacing: CGFloat = 14
         static let headerSpacerMin: CGFloat = 8
         static let headerTop: CGFloat = 8
+    }
+}
+
+/// The buttons over a list of articles: an error mark, Refresh All Feeds, and Mark All as Read.
+struct ArticleListHeader: View {
+    let feeds: FeedStore
+    var error: String?
+    let hasUnread: Bool
+    let markAllRead: () -> Void
+
+    private typealias Metrics = FeedArticleList.Metrics
+
+    var body: some View {
+        HStack(spacing: Metrics.headerSpacing) {
+            if let error {
+                Image(systemName: "exclamationmark.triangle").foregroundStyle(PiperTheme.warning)
+                    .help(error)
+            }
+            Spacer(minLength: Metrics.headerSpacerMin)
+            if feeds.fetching.isEmpty {
+                RowAction(symbol: "arrow.clockwise", title: "Refresh All Feeds") { feeds.refreshAll() }
+            } else {
+                ProgressView().controlSize(.small).frame(width: PaperRowMetrics.rowActionSize)
+            }
+            RowAction(symbol: "envelope.open", title: Command.markAllAsRead.title + " · " + (Command.markAllAsRead.key?.name ?? ""),
+                      tint: hasUnread ? PiperTheme.brand : PiperTheme.paperFaint, action: markAllRead)
+                .disabled(!hasUnread)
+        }
+        .font(PiperTheme.paperUI(.body, weight: .medium))
+        .padding(.horizontal, HintStrip.Metrics.footMargin)
+        .padding(.top, Metrics.headerTop)
     }
 }
 

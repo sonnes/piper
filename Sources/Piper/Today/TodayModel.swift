@@ -409,6 +409,24 @@ final class TodayModel {
         offerUndo("Deleted \(Self.count(items.count))")
     }
 
+    // MARK: - Feeds
+
+    /// Turns a feed off, so that its articles leave Today, with Undo. Sources shows the same switch.
+    func hideInToday(feed id: String) {
+        guard let feed = feeds.feed(id), feed.mode == .on else { return }
+        setMode(.off, of: id)
+        offerUndo("Hid \(feed.title) in Today")
+    }
+
+    /// Sets the mode of a feed, with an undo step that sets the mode before.
+    private func setMode(_ mode: FeedMode, of id: String) {
+        guard let old = feeds.feed(id)?.mode, old != mode else { return }
+        feeds.setMode(mode, of: id)
+        undoManager.beginUndoGrouping()
+        undoManager.registerUndo(withTarget: self) { today in today.setMode(old, of: id) }
+        undoManager.endUndoGrouping()
+    }
+
     // MARK: - Undo
 
     /// Runs Edit > Undo from the Undo button, while it shows.

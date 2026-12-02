@@ -31,7 +31,9 @@ The Feeds tab opens on All Unread. All Unread shows each unread article of each 
 
 Earlier shows the first 3 articles of each feed. To show the other articles of a feed, select "Show N more from" and the feed title.
 
-The article keys and actions of the list of one feed also work in All Unread. An article that you read stays in the list until the list shows again. In a feed or in Sources, press Escape to show All Unread again.
+All Unread shows every unread article, with no limit on the count. The article keys and actions of the list of one feed also work in All Unread. An article that you read stays in the list until the list shows again.
+
+To mark every article of All Unread as read, press Shift-Command-K, or select Mark All as Read (the open envelope) at the top right of the list. An article of a feed that is Off keeps its mark. Command-Z undoes the whole change. In a feed or in Sources, press Escape to show All Unread again.
 
 ## Read Hacker News
 
@@ -97,7 +99,7 @@ Each feed is On or Off. A new feed is On. Piper saves the setting with the feed.
 - On: Today shows each unread article of the feed from the last 7 days, each in its own row.
 - Off: Today shows no rows for the feed. Its articles show in the list of the feed and in a search of Today. Feeds › All Unread does not show them.
 
-To turn a feed on or off, select the switch on its row in Sources.
+To turn a feed on or off, select the switch on its row in Sources. To turn a feed off from Today, Control-click one of its articles and select Hide <feed> in Today. The Undo button shows for 5 seconds, and Command-Z also undoes the change. The switch in Sources shows the new setting.
 
 ## Add A Feed
 
@@ -133,7 +135,7 @@ The list of one feed has these keys:
 | Space | Open the next unread article on a paper |
 | K | Keep the article |
 | B | Open the article in the browser |
-| Shift-Command-K | Mark all articles in the list as read. File > Mark All as Read does the same. |
+| Shift-Command-K | Mark all articles in the list of a feed, or in All Unread, as read. File > Mark All as Read does the same. |
 
 K and B also act on an article paper with the focus. The toolbar of an article paper has Keep. Right-click an article in the list for Mark as Read, Keep, Open in Browser, and Copy Link. Copy Link shows "Copied" in the toast.
 

@@ -82,7 +82,7 @@ Each row has four verbs. The verbs show as round buttons on the selected row and
 | File | F | Opens the File list. See [File a row](#file-a-row). |
 | Send | S | Sends the row to a folder skill, or Ask starts a session about it. See [Work with agents](claude.md). |
 
-Other actions are in the More menu and the context menu: Open, Edit, Edit in New Window, Copy, Copy Link, Open in Browser, Show the Feed, and Delete. Delete is not available for an article.
+Other actions are in the More menu and the context menu: Open, Edit, Edit in New Window, Copy, Copy Link, Open in Browser, Show the Feed, Hide <feed> in Today, and Delete. Hide in Today is available only for an article. It turns the feed off. See [Read feeds](feeds.md#show-a-feed-in-today). Delete is not available for an article.
 
 Space and the circle of a note also mark it as done. The Delete key deletes the selected notes.
 

@@ -194,7 +194,7 @@ enum Command: CaseIterable {
     struct Context {
         /// True while the file editor is in the paper with the keyboard focus.
         var editorHasFocus: Bool
-        /// True while the feed paper shows the list of one feed.
+        /// True while the feed paper shows the list of one feed, or All Unread.
         var showsFeedList: Bool
     }
 

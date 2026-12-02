@@ -39,7 +39,10 @@ final class CommandRunner: NSObject {
     var context: Command.Context {
         let window = model.files.loadedEditorPage?.webView.window
         var showsFeedList = false
-        if case .feed = desk.paper.state.scope { showsFeedList = true }
+        switch desk.paper.state.scope {
+        case .feed, .allUnread: showsFeedList = true
+        default: break
+        }
         return Command.Context(editorHasFocus: window != nil && window === PaperWindow.focusedWindow, showsFeedList: showsFeedList)
     }
 
@@ -68,7 +71,11 @@ final class CommandRunner: NSObject {
         case .sendClipboard: sendClipboard()
         case .toggleFileSource: model.files.showsFileSource.toggle()
         case .markAllAsRead:
-            if case .feed(let id) = desk.paper.state.scope { model.articleActions.markAllRead(feed: id) }
+            switch desk.paper.state.scope {
+            case .feed(let id): model.articleActions.markAllRead(feed: id)
+            case .allUnread: model.articleActions.markAllUnreadRead()
+            default: break
+            }
         }
     }
 

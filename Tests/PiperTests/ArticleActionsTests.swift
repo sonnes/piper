@@ -22,6 +22,13 @@ final class ArticleActionsTests: XCTestCase {
             Article(id: $0, feedID: feed, url: "https://f.example/\($0)", title: "Post \($0)", summary: "",
                     published: Date(), arrived: Date())
         })
+        // A second feed that is On, and a feed that is Off, for All Unread.
+        try database.save(Feed(id: "https://o.example/feed", title: "Other", nextFetch: .distantFuture))
+        try database.save(Feed(id: "https://off.example/feed", title: "Hidden", nextFetch: .distantFuture, mode: .off))
+        try database.insert([("o1", "https://o.example/feed"), ("x1", "https://off.example/feed")].map {
+            Article(id: $0.0, feedID: $0.1, url: "https://example.com/\($0.0)", title: $0.0, summary: "",
+                    published: Date(), arrived: Date())
+        })
         model = AppModel(databaseURL: root.appendingPathComponent(".captures.sqlite"), wikiPath: root.path,
                          preferences: temporaryDefaults(), feeds: FeedStore(url: feedsURL) { XCTFail("\($0)") })
     }
@@ -42,6 +49,17 @@ final class ArticleActionsTests: XCTestCase {
         XCTAssertEqual(unread, ["two", "three"])
         model.undoManager.redo()
         XCTAssertTrue(unread.isEmpty)
+    }
+
+    /// Mark All as Read in All Unread marks the unread articles of each feed
+    /// that is not Off, with one undo step.
+    func testMarkAllUnreadAsReadSkipsAnOffFeedAndUndoesInOneStep() {
+        model.articleActions.markAllUnreadRead()
+        let unreadIDs = Set(model.feeds.articles(.allUnread).map(\.id))
+        XCTAssertEqual(unreadIDs, ["x1"])
+        model.undoManager.undo()
+        XCTAssertEqual(Set(model.feeds.articles(.allUnread).map(\.id)), ["one", "two", "three", "o1", "x1"])
+        XCTAssertFalse(model.undoManager.canUndo)
     }
 
     func testMarkAsUnreadCanBeUndone() {

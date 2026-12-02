@@ -201,7 +201,7 @@ The app has one undo stack: the `UndoManager` that `AppModel` gives to `CaptureS
 
 An undo is itself a change, so it registers the redo on the same stack. The active section is not part of an undo step. If an undo removes the active section, the section that was active before the change becomes active.
 
-`ArticleActions.setRead(_:ids:undoable:)` is the one way to change the read mark of an article. A mark that the reader chose registers its inverse: Mark as Read, Mark as Unread, the dot of a feed row, Mark All as Read, and Done and File in Today. The mark on open and on an arrow step has no undo step. `TodayModel` puts each verb in one undo group. Done, Delete, and File also register the inverse of the clipboard texts that left the tray. The Undo button of `UndoToast` calls `undoManager.undo()`.
+`ArticleActions.setRead(_:ids:undoable:)` is the one way to change the read mark of an article. `markAllRead(feed:)` and `markAllUnreadRead()` call it for Mark All as Read on the list of a feed and on All Unread. `FeedDatabase.articles(_:keeping:)` reads at most `FeedDatabase.feedLimit` articles for one feed, and every unread article for All Unread. `TodayModel.hideInToday(feed:)` turns a feed off, with an undo step and the Undo button. A mark that the reader chose registers its inverse: Mark as Read, Mark as Unread, the dot of a feed row, Mark All as Read, and Done and File in Today. The mark on open and on an arrow step has no undo step. `TodayModel` puts each verb in one undo group. Done, Delete, and File also register the inverse of the clipboard texts that left the tray. The Undo button of `UndoToast` calls `undoManager.undo()`.
 
 `FeedPaperController` and `ReaderPaperController` return the app stack from `windowWillReturnUndoManager`, so Edit > Undo and Edit > Redo on a paper go to it. `CaptureEditor` and `NoteTextEditor` give their text views their own `UndoManager`, so typing undo stays in the field.
 
@@ -482,7 +482,7 @@ macOS sends keys only to the active app. Thus a test in QA mode inserts text wit
 | [Readers/ReaderArticle.swift](../../Sources/Piper/Readers/ReaderArticle.swift) | `ReaderArticle`, the clean text of a web page |
 | [Modules/Agents/](../../Sources/Modules/Agents) | Skill discovery, command parsing, sessions, the JSON stream, allow rules, and the session runner |
 | [Today/](../../Sources/Piper/Today) | `TodayModel`, `TodayVerb`, `TodayView`, `TodayRow`, and `FilePicker` |
-| [Capture/CaptureRows.swift](../../Sources/Piper/Capture/CaptureRows.swift) | `RowTime`, and the section and note sheets |
+| [Capture/CaptureRows.swift](../../Sources/Piper/Capture/CaptureRows.swift) | `RowTime`, the one date format of the rows of Today and of the article lists, and the section and note sheets |
 | [Capture/CaptureEditor.swift](../../Sources/Piper/Capture/CaptureEditor.swift) | The composer text view |
 | [Papers/PaperDesk.swift](../../Sources/Piper/Papers/PaperDesk.swift) | The one way to open a paper, the feed paper, the reader papers, the session panel, their placement, and the focus |
 | [Papers/PaperFrames.swift](../../Sources/Piper/Papers/PaperFrames.swift) | The saved frames of the feed paper and the reader papers, the rules that keep a paper on the screen, and the double-click setting |

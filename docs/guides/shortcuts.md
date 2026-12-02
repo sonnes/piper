@@ -15,7 +15,7 @@ read_when:
 | Control-Option-Space | Capture the selection, if you choose it in Settings > Capture |
 | Control-Option-W | Save the clipboard to Inbox and open a draft for the default folder, while a folder has Claude skills |
 | Command-1 | Show the feed paper on Today, with the cursor in the capture field. This works from every paper. |
-| Command-2 | Show the feed paper on Feeds, with Sources |
+| Command-2 | Show the feed paper on Feeds, with All Unread |
 | Command-3 | Show the feed paper on Hacker News, with the top stories of Hacker News |
 | Shift-Command-N | Add a feed: show Sources with the cursor in its address field |
 | Command-0 | Show the feed paper and the open reader papers |
@@ -106,7 +106,7 @@ These shortcuts work in the list of one feed. K and B also work on an article pa
 | Space | Open the next unread article |
 | K | Keep the selected article |
 | B | Open the selected article in the browser |
-| Shift-Command-K | Mark all articles in the list as read. File > Mark All as Read does the same. Command-Z undoes it. |
+| Shift-Command-K | Mark all articles in the list of a feed, or in All Unread, as read. File > Mark All as Read does the same. Command-Z undoes it. |
 
 ## Claude Sessions
 

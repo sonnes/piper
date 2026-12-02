@@ -9,6 +9,8 @@ final class FeedDatabase {
     // MARK: - Properties
 
     static let summaryLimit = 500
+    /// The most articles that the list of one feed reads.
+    static let feedLimit = 500
 
     private var handle: OpaquePointer?
 
@@ -130,18 +132,21 @@ final class FeedDatabase {
         }
     }
 
-    /// The articles of a filter, the newest first.
+    /// The articles of a filter, the newest first. The list of one feed
+    /// holds at most `feedLimit` articles. All Unread has no limit.
     ///
     /// - Parameter keeping: Articles that the list shows already. They stay in
     ///   the result after the reader marks them as read, as in NetNewsWire.
-    func articles(_ filter: FeedFilter, keeping: Set<String> = [], limit: Int = 500) throws -> [Article] {
+    func articles(_ filter: FeedFilter, keeping: Set<String> = []) throws -> [Article] {
         var condition: String
         var arguments: [String] = []
+        var limit = ""
         switch filter {
         case .allUnread: condition = "read = 0"
         case .feed(let id):
             condition = "feed_id = ?"
             arguments = [id]
+            limit = " LIMIT \(Self.feedLimit)"
         }
         if !keeping.isEmpty {
             condition = "(\(condition)) OR id IN (\(Array(repeating: "?", count: keeping.count).joined(separator: ",")))"
@@ -149,7 +154,7 @@ final class FeedDatabase {
         }
         let statement = try prepare("""
         SELECT id, feed_id, url, title, summary, published, arrived, read FROM articles
-        WHERE \(condition) ORDER BY COALESCE(published, arrived) DESC, rowid LIMIT \(limit)
+        WHERE \(condition) ORDER BY COALESCE(published, arrived) DESC, rowid\(limit)
         """)
         defer { sqlite3_finalize(statement) }
         for (index, argument) in arguments.enumerated() { bind(argument, at: Int32(index + 1), in: statement) }

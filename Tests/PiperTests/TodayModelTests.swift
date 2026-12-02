@@ -64,6 +64,37 @@ final class TodayModelTests: XCTestCase {
         XCTAssertGreaterThan(field.composerInset.height, 0)
     }
 
+    /// Hide in Today turns the feed off, so its articles leave Today, and offers Undo.
+    func testHideInTodayTurnsTheFeedOffWithUndo() throws {
+        let feed = "https://f.example/feed"
+        XCTAssertEqual(today.list(lens: .all, scope: .today(section: nil)).groups.flatMap(\.items).count, 2)
+        today.hideInToday(feed: feed)
+        XCTAssertEqual(model.feeds.feed(feed)?.mode, .off)
+        XCTAssertEqual(today.undo?.message, "Hid Fieldstone Weekly in Today")
+        XCTAssertTrue(today.list(lens: .all, scope: .today(section: nil)).groups.isEmpty)
+        today.runUndo()
+        XCTAssertEqual(model.feeds.feed(feed)?.mode, .on)
+        XCTAssertEqual(today.list(lens: .all, scope: .today(section: nil)).groups.flatMap(\.items).count, 2)
+    }
+
+    // MARK: - Row Time
+
+    /// An article row shows the year only for an earlier year. The date is in the time zone of the calendar.
+    func testTheRowTimeShowsTheYearOfAnEarlierYear() throws {
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = try XCTUnwrap(TimeZone(identifier: "Asia/Kolkata"))
+        let locale = Locale(identifier: "en_GB")
+        let now = try XCTUnwrap(ISO8601DateFormatter().date(from: "2026-12-02T06:00:00Z"))
+        func text(_ iso: String) throws -> String {
+            RowTime.text(try XCTUnwrap(ISO8601DateFormatter().date(from: iso)), now: now, calendar: calendar, locale: locale)
+        }
+        XCTAssertEqual(try text("2026-12-01T15:00:00Z"), "1 Dec")
+        XCTAssertEqual(try text("2025-02-27T12:00:00Z"), "27 Feb 2025")
+        // 19:51 GMT on 28 Feb 2025 is 01:21 on 1 Mar 2025 in India.
+        XCTAssertEqual(try text("2025-02-28T19:51:35Z"), "1 Mar 2025")
+        XCTAssertEqual(try text("2026-12-02T04:30:00Z"), "10:00")
+    }
+
     func testKeepMarksANoteAndASecondKeepTakesTheMarkAway() throws {
         let item = try note("Ask Mira about the lift order")
         today.keep([item])

@@ -54,6 +54,13 @@ final class ArticleActions {
         setRead(true, ids: feeds.articles(.feed(feed)).filter { !$0.read }.map(\.id), undoable: true)
     }
 
+    /// Marks every unread article of All Unread as read, with one undo step.
+    /// All Unread holds the articles of the feeds that are not Off.
+    func markAllUnreadRead() {
+        let shown = Set(feeds.feeds.filter { $0.mode != .off }.map(\.id))
+        setRead(true, ids: feeds.articles(.allUnread).filter { !$0.read && shown.contains($0.feedID) }.map(\.id), undoable: true)
+    }
+
     // MARK: - Keep
 
     /// True when a kept capture holds the link of the article.
