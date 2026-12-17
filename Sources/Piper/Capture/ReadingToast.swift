@@ -10,7 +10,7 @@ import SwiftUI
 final class ReadingToast {
 
     enum Content: Equatable {
-        case article(String, isNew: Bool)
+        case article(String, isNew: Bool, isTweet: Bool = false)
     }
 
     // MARK: - Properties
@@ -48,12 +48,13 @@ private extension ReadingToast {
 
     func view(for content: Content) -> AnyView? {
         switch content {
-        case .article(let articleID, let isNew):
+        case .article(let articleID, let isNew, let isTweet):
             guard let article = feeds.article(articleID) else { return nil }
             let savedUnread = feeds.unreadCounts()[Feed.savedID] ?? 0
             let minutes = article.contentText.map { "\(ReadingTime.minutes(words: ReadingTime.words(in: $0))) min read" }
+            let heading = isNew ? (isTweet ? "Saved tweet" : "Saved") : "Already Saved"
             return AnyView(ToastCard {
-                ToastHeader(title: isNew ? "Saved" : "Already Saved",
+                ToastHeader(title: heading,
                             detail: savedUnread > 0 ? "\(savedUnread) unread" : nil)
                 ToastArticle(article: article, detail: minutes)
                 HStack {

@@ -148,19 +148,31 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenu
         sendClipboardItem?.title = Command.sendClipboard.title + " to " + (model.skills.defaultFolder?.name ?? "Folder")
     }
 
+    /// Handles `piper://save` URLs quietly without bringing Piper's windows forward.
+    func application(_ application: NSApplication, open urls: [URL]) {
+        let requests = urls.compactMap(PiperSaveRequest.parse)
+        guard !requests.isEmpty else { return }
+        Task { @MainActor [weak self] in
+            guard let self else { return }
+            for request in requests {
+                await self.model.saveExternalLink(url: request.url, title: request.title, text: request.text)
+            }
+        }
+    }
+
     /// Confirms a capture. A web page capture shows the reading toast.
     private func captured(_ outcome: CaptureOutcome) {
         switch outcome {
         case .note(let note):
             captured(note)
-        case .article(let id, let isNew):
-            readingToast?.show(.article(id, isNew: isNew))
+        case .article(let id, let isNew, let isTweet):
+            readingToast?.show(.article(id, isNew: isNew, isTweet: isTweet))
         }
     }
 
     /// Confirms a selection capture. A note that a folder can take gets a Send button.
     private func captured(_ note: Note) {
-        let text = "Saved to \(note.folder)"
+        let text = "Saved note"
         guard let action = model.skills.defaultAction(for: note.body) else { return model.messages.show(text) }
         model.messages.show(text, action: Message.Action(title: "Send to " + action.folder.name) { [weak self] in
             guard let self else { return }

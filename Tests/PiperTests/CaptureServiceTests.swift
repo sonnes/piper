@@ -23,27 +23,101 @@ final class CaptureServiceTests: XCTestCase {
         return (NotesStore(database: database), FeedStore(database: database) { XCTFail("\($0)") })
     }
 
-    func testACaptureOnAWebPageSavesToSavedFeedAndDeduplicates() throws {
+    func testACaptureOnAWebPageSavesToSavedFeedAndDeduplicates() async throws {
         let (notes, feeds) = try makeStores()
-        let first = try CaptureService.save(CapturedSelection(text: "", sourceURL: page.absoluteString, title: "WAL"), notes: notes, feeds: feeds)
-        guard case .article(let id, isNew: true) = first else {
+        let first = try await CaptureService.save(CapturedSelection(text: "", sourceURL: page.absoluteString, title: "WAL"), notes: notes, feeds: feeds)
+        guard case .article(let id, isNew: true, isTweet: false) = first else {
             return XCTFail("Expected new saved article")
         }
         XCTAssertEqual(feeds.articles(.saved).map(\.id), [id])
 
         let samePage = URL(string: "https://example.dev/notes/wal#intro")!
-        let second = try CaptureService.save(CapturedSelection(text: "", sourceURL: samePage.absoluteString, title: "WAL"), notes: notes, feeds: feeds)
-        XCTAssertEqual(second, .article(id, isNew: false))
+        let second = try await CaptureService.save(CapturedSelection(text: "", sourceURL: samePage.absoluteString, title: "WAL"), notes: notes, feeds: feeds)
+        XCTAssertEqual(second, .article(id, isNew: false, isTweet: false))
         XCTAssertEqual(feeds.articles(.saved).count, 1)
     }
 
-    func testACaptureOutsideABrowserIsANote() throws {
+    func testACaptureOutsideABrowserIsANote() async throws {
         let (notes, feeds) = try makeStores()
-        guard case .note(let note) = try CaptureService.save(CapturedSelection(text: "a plain selection", sourceURL: nil), notes: notes, feeds: feeds) else {
+        guard case .note(let note) = try await CaptureService.save(CapturedSelection(text: "a plain selection", sourceURL: nil), notes: notes, feeds: feeds) else {
             return XCTFail("Expected a plain note")
         }
         XCTAssertEqual(notes.note(id: note.id)?.body, "a plain selection")
-        XCTAssertThrowsError(try CaptureService.save(CapturedSelection(text: "", sourceURL: nil), notes: notes, feeds: feeds))
+        XCTAssertEqual(notes.note(id: note.id)?.folder, "Notes")
+        do {
+            _ = try await CaptureService.save(CapturedSelection(text: "   ", sourceURL: nil), notes: notes, feeds: feeds)
+            XCTFail("Expected empty selection to throw")
+        } catch {
+            XCTAssertEqual(error.localizedDescription, "Select text in another app first")
+        }
+    }
+
+    func testSaveExternalLinkDeduplicatesAndPreservesFavStatus() async throws {
+        let model = AppModel(databaseURL: folder.appendingPathComponent("model.sqlite"))
+        let first = await model.saveExternalLink(url: page, title: "WAL")
+        let saved = try XCTUnwrap(first)
+        XCTAssertTrue(saved.isNew)
+        XCTAssertEqual(model.messages.last?.text, "Saved")
+
+        model.feeds.setArticleState(.fav, ids: [saved.article.id])
+
+        let samePage = URL(string: "http://example.dev/notes/wal/#section")!
+        let secondResult = await model.saveExternalLink(url: samePage, title: "WAL Updated")
+        let second = try XCTUnwrap(secondResult)
+        XCTAssertFalse(second.isNew)
+        XCTAssertEqual(second.article.id, saved.article.id)
+        XCTAssertEqual(second.article.state, .fav)
+        XCTAssertEqual(model.feeds.articles(.saved).count, 1)
+        XCTAssertEqual(model.feeds.article(saved.article.id)?.state, .fav)
+        XCTAssertEqual(model.messages.last?.text, "Already saved")
+    }
+
+    func testWebCapturePrefersSelectedTextOverPageTextAndCapsLength() async throws {
+        let (notes, feeds) = try makeStores()
+        let selected = String(repeating: "a", count: CaptureService.pageTextLimit + 50)
+        _ = try await CaptureService.save(
+            CapturedSelection(text: selected, sourceURL: page.absoluteString, title: "WAL", pageText: "full page"),
+            notes: notes,
+            feeds: feeds
+        )
+        let cached = try XCTUnwrap(try notes.pageText(for: page))
+        XCTAssertEqual(cached.count, CaptureService.pageTextLimit)
+
+        _ = try await CaptureService.save(
+            CapturedSelection(text: "   ", sourceURL: otherPage.absoluteString, title: "Other", pageText: "full page body"),
+            notes: notes,
+            feeds: feeds
+        )
+        XCTAssertEqual(try notes.pageText(for: otherPage), "full page body")
+    }
+
+    func testSaveExternalLinkFetchesTweetOEmbedAndFallsBackToLink() async throws {
+        let model = AppModel(databaseURL: folder.appendingPathComponent("tweets.sqlite"))
+        let tweetURL = URL(string: "https://x.com/alice/status/123456789")!
+        let embed = TweetOEmbed(
+            authorName: "Alice",
+            authorURL: "https://twitter.com/alice",
+            html: "<blockquote><p>Hello world</p></blockquote>",
+            text: "Hello world"
+        )
+        let savedResult = await model.saveExternalLink(url: tweetURL) { _ in embed }
+        let saved = try XCTUnwrap(savedResult)
+        XCTAssertTrue(saved.isNew)
+        XCTAssertTrue(saved.isTweet)
+        XCTAssertEqual(saved.article.title, "Alice")
+        XCTAssertEqual(saved.article.contentText, "Hello world")
+        XCTAssertEqual(saved.article.contentHTML, embed.html)
+        XCTAssertEqual(saved.article.authors, embed.authorsJSON)
+        XCTAssertEqual(try model.notes.pageText(for: tweetURL), "Hello world")
+        XCTAssertEqual(model.messages.last?.text, "Saved tweet")
+
+        let secondTweet = URL(string: "https://x.com/bob/status/987654321")!
+        let fallbackResult = await model.saveExternalLink(url: secondTweet) { _ in nil }
+        let fallback = try XCTUnwrap(fallbackResult)
+        XCTAssertTrue(fallback.isNew)
+        XCTAssertTrue(fallback.isTweet)
+        XCTAssertEqual(fallback.article.url, secondTweet.absoluteString)
+        XCTAssertNil(try model.notes.pageText(for: secondTweet))
     }
 
     func testAStoredShortcutReadsAsAShortcutOfSettings() {

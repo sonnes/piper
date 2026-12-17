@@ -143,7 +143,7 @@ private struct GeneralSettings: View {
     }
 }
 
-/// The selection shortcut, Accessibility access, and clipboard fallback.
+/// The selection shortcut, Accessibility access, and browser bookmarklet.
 private struct CaptureSettings: View {
     @Bindable var model: AppModel
     let capture: CaptureService
@@ -164,6 +164,16 @@ private struct CaptureSettings: View {
                 } label: {
                     Text("Accessibility")
                     Text(capture.isAccessibilityEnabled ? "Enabled. Piper can read a selection." : "Not enabled. Piper cannot read a selection.")
+                }
+            }
+            Section("Other Browsers") {
+                LabeledContent {
+                    Button("Copy Bookmarklet") {
+                        model.messages.copy(PiperBookmarklet.script)
+                    }
+                } label: {
+                    Text("Bookmarklet")
+                    Text("Paste into a bookmark in any browser to save the current page and selection to Piper.")
                 }
             }
         }

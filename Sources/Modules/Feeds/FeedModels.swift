@@ -80,13 +80,16 @@ public struct Article: Equatable, Hashable, Identifiable, Sendable {
     public let title: String
     /// Plain text, at most `summaryLimit` characters.
     public let summary: String
+    public let contentHTML: String?
     public let contentText: String?
+    public let authors: String?
     public let published: Date?
     public let arrived: Date
     public var state: ArticleState
 
     public init(id: String, feedID: String, uniqueID: String? = nil, url: String, title: String,
-                summary: String, contentText: String? = nil, published: Date?, arrived: Date,
+                summary: String, contentHTML: String? = nil, contentText: String? = nil,
+                authors: String? = nil, published: Date?, arrived: Date,
                 state: ArticleState = .unread) {
         self.id = id
         self.feedID = feedID
@@ -94,7 +97,9 @@ public struct Article: Equatable, Hashable, Identifiable, Sendable {
         self.url = url
         self.title = title
         self.summary = summary
+        self.contentHTML = contentHTML
         self.contentText = contentText
+        self.authors = authors
         self.published = published
         self.arrived = arrived
         self.state = state
@@ -104,15 +109,16 @@ public struct Article: Equatable, Hashable, Identifiable, Sendable {
         let article = entry.article
         self.init(id: article.articleID, feedID: article.feedID, uniqueID: article.uniqueID,
                   url: article.url ?? "", title: article.title ?? article.url ?? "",
-                  summary: article.summary ?? "", contentText: article.contentText,
+                  summary: article.summary ?? "", contentHTML: article.contentHTML,
+                  contentText: article.contentText, authors: article.authors,
                   published: article.datePublished, arrived: entry.status.dateArrived,
                   state: entry.status.state)
     }
 
     public var record: ArticleRecord {
         ArticleRecord(articleID: id, feedID: feedID, uniqueID: uniqueID, title: title,
-                      summary: String(summary.prefix(Self.summaryLimit)), contentText: contentText,
-                      url: url, datePublished: published)
+                      summary: String(summary.prefix(Self.summaryLimit)), contentHTML: contentHTML,
+                      contentText: contentText, url: url, authors: authors, datePublished: published)
     }
 
     /// True once the article is read or favorited.

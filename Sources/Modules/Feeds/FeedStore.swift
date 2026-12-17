@@ -131,6 +131,7 @@ public final class FeedStore {
     /// Existing saved articles keep their current `state`.
     @discardableResult
     public func saveLink(url: String, uniqueID: String, title: String? = nil, contentText: String? = nil,
+                         contentHTML: String? = nil, authors: String? = nil,
                          summary: String = "", now: Date = Date()) -> (article: Article, isNew: Bool)? {
         var result: (Article, Bool)?
         write { database in
@@ -138,6 +139,8 @@ public final class FeedStore {
                 var record = existing.article
                 if let title = title?.nilIfEmptyOrWhitespace { record.title = title }
                 if let contentText = contentText?.nilIfEmptyOrWhitespace { record.contentText = contentText }
+                if let contentHTML = contentHTML?.nilIfEmptyOrWhitespace { record.contentHTML = contentHTML }
+                if let authors = authors?.nilIfEmptyOrWhitespace { record.authors = authors }
                 if !summary.isEmpty { record.summary = String(summary.prefix(Article.summaryLimit)) }
                 record.dateModified = now
                 try database.saveArticle(record, initialState: existing.status.state, dateArrived: existing.status.dateArrived)
@@ -148,7 +151,11 @@ public final class FeedStore {
             let record = ArticleRecord(articleID: articleID, feedID: Feed.savedID, uniqueID: uniqueID,
                                        title: title?.nilIfEmptyOrWhitespace ?? url,
                                        summary: String(summary.prefix(Article.summaryLimit)),
-                                       contentText: contentText, url: url, datePublished: now)
+                                       contentHTML: contentHTML?.nilIfEmptyOrWhitespace,
+                                       contentText: contentText?.nilIfEmptyOrWhitespace,
+                                       url: url,
+                                       authors: authors?.nilIfEmptyOrWhitespace,
+                                       datePublished: now)
             try database.saveArticle(record, initialState: .unread, dateArrived: now)
             let status = ArticleStatus(articleID: articleID, state: .unread, dateArrived: now)
             result = (Article(ArticleWithStatus(article: record, status: status)), true)

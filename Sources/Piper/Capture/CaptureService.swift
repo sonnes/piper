@@ -190,9 +190,9 @@ final class CaptureService {
             let result = Self.selection(pid: pid)
             Task { @MainActor [weak self] in
                 guard let self else { return }
-                self.busy = false
+                defer { self.busy = false }
                 do {
-                    let outcome = try Self.save(result.get(), notes: self.notes, feeds: self.feeds)
+                    let outcome = try await Self.save(result.get(), notes: self.notes, feeds: self.feeds)
                     self.didCapture?(outcome)
                 } catch {
                     self.messages.report(error)
@@ -201,21 +201,88 @@ final class CaptureService {
         }
     }
 
-    /// Saves a capture. On a web page, saves the page to the built-in `saved` feed.
+    /// The result of saving a web link to the built-in `saved` feed.
+    struct SavedLink: Equatable {
+        let article: Article
+        let isNew: Bool
+        let isTweet: Bool
+    }
+
+    /// Saves a web link into the built-in `saved` feed, deduplicating by canonical URL.
+    ///
+    /// When `text` is non-empty, caches it in `pages` (capped at `pageTextLimit`) and
+    /// stores it on the saved article. When `text` is empty on a tweet URL, tries
+    /// `fetchOEmbed` and saves the returned author, text, and HTML; if oEmbed fails,
+    /// the link is still saved.
+    static func saveExternalLink(
+        url: URL,
+        title: String? = nil,
+        text: String? = nil,
+        notes: NotesStore,
+        feeds: FeedStore,
+        fetchOEmbed: (URL) async -> TweetOEmbed? = { await TweetCapture.fetchOEmbed(for: $0) }
+    ) async throws -> SavedLink {
+        guard url.isWeb else {
+            throw PiperError("Only web pages can be saved.")
+        }
+        let canonical = CaptureLinks.canonical(url)
+        var resolvedTitle = trimmed(title)
+        var resolvedText = trimmed(text).map { String($0.prefix(pageTextLimit)) }
+        var resolvedHTML: String?
+        var resolvedAuthors: String?
+        let isTweet = TweetCapture.isTweetURL(url)
+
+        if let resolvedText {
+            try notes.savePage(url: url, text: resolvedText)
+        } else if isTweet, let oEmbed = await fetchOEmbed(url) {
+            let capped = String(oEmbed.text.prefix(pageTextLimit))
+            if !capped.isEmpty {
+                try notes.savePage(url: url, text: capped)
+                resolvedText = capped
+            }
+            resolvedHTML = oEmbed.html
+            resolvedAuthors = oEmbed.authorsJSON
+            if resolvedTitle == nil { resolvedTitle = oEmbed.authorName }
+        }
+
+        let summary = resolvedText.map { String(CaptureText.normalized($0).prefix(Article.summaryLimit)) } ?? ""
+        guard let saved = feeds.saveLink(
+            url: url.absoluteString,
+            uniqueID: canonical,
+            title: resolvedTitle,
+            contentText: resolvedText,
+            contentHTML: resolvedHTML,
+            authors: resolvedAuthors,
+            summary: summary
+        ) else {
+            throw PiperError("Cannot save the web page.")
+        }
+        return SavedLink(article: saved.article, isNew: saved.isNew, isTweet: isTweet)
+    }
+
+    /// Saves a capture. On a web page, saves the page to the built-in `saved` feed,
+    /// using the selected text when non-empty or else the web area text.
     /// Otherwise, saves the selected text as a note in `Notes`.
-    static func save(_ selection: CapturedSelection, notes: NotesStore, feeds: FeedStore) throws -> CaptureOutcome {
+    static func save(
+        _ selection: CapturedSelection,
+        notes: NotesStore,
+        feeds: FeedStore,
+        fetchOEmbed: (URL) async -> TweetOEmbed? = { await TweetCapture.fetchOEmbed(for: $0) }
+    ) async throws -> CaptureOutcome {
         if let url = selection.sourceURL.flatMap(URL.init(string:)), url.isWeb {
-            if let text = selection.pageText {
-                try notes.savePage(url: url, text: text)
-            }
-            guard let saved = feeds.saveLink(url: url.absoluteString, uniqueID: CaptureLinks.canonical(url),
-                                             title: selection.title, contentText: selection.pageText) else {
-                throw PiperError("Cannot save the web page.")
-            }
-            return .article(saved.article.id, isNew: saved.isNew)
+            let text = trimmed(selection.text) ?? selection.pageText
+            let saved = try await saveExternalLink(
+                url: url,
+                title: selection.title,
+                text: text,
+                notes: notes,
+                feeds: feeds,
+                fetchOEmbed: fetchOEmbed
+            )
+            return .article(saved.article.id, isNew: saved.isNew, isTweet: saved.isTweet)
         }
         guard !CaptureText.normalized(selection.text).isEmpty else {
-            throw PiperError("No readable selection.")
+            throw PiperError("Select text in another app first")
         }
         return .note(try notes.add(body: selection.text))
     }
@@ -245,9 +312,7 @@ final class CaptureService {
                 return url.absoluteString
             }.first
         guard sourceURL != nil || !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
-            return .failure(PiperError(element == nil
-                ? "Selection unavailable."
-                : "No readable selection."))
+            return .failure(PiperError("Select text in another app first"))
         }
         let title = window.flatMap { attribute(kAXTitleAttribute, on: $0) as? String }
         let page = sourceURL == nil ? nil : area.flatMap(pageText)
@@ -307,7 +372,14 @@ final class CaptureService {
 
     nonisolated private static let webAreaRole = "AXWebArea"
     /// The most page text that Piper keeps for one page.
-    nonisolated private static let pageTextLimit = 400_000
+    nonisolated static let pageTextLimit = 400_000
+
+    private static func trimmed(_ value: String?) -> String? {
+        guard let value = value?.trimmingCharacters(in: .whitespacesAndNewlines), !value.isEmpty else {
+            return nil
+        }
+        return value
+    }
 
     nonisolated private static func attribute(_ name: String, on element: AXUIElement) -> CFTypeRef? {
         var value: CFTypeRef?
@@ -325,7 +397,7 @@ enum CaptureOutcome: Equatable {
     /// A plain note.
     case note(Note)
     /// A web page saved to the built-in `saved` feed.
-    case article(String, isNew: Bool)
+    case article(String, isNew: Bool, isTweet: Bool = false)
 }
 
 struct CapturedSelection {

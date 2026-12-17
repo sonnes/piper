@@ -165,4 +165,31 @@ final class AppModel {
             return false
         }
     }
+
+    /// Saves a web link into the built-in `saved` feed, deduplicating by canonical URL,
+    /// and shows a concise non-activating toast confirmation.
+    @discardableResult
+    func saveExternalLink(
+        url: URL,
+        title: String? = nil,
+        text: String? = nil,
+        fetchOEmbed: (URL) async -> TweetOEmbed? = { await TweetCapture.fetchOEmbed(for: $0) }
+    ) async -> CaptureService.SavedLink? {
+        do {
+            let saved = try await CaptureService.saveExternalLink(
+                url: url,
+                title: title,
+                text: text,
+                notes: notes,
+                feeds: feeds,
+                fetchOEmbed: fetchOEmbed
+            )
+            let message = saved.isNew ? (saved.isTweet ? "Saved tweet" : "Saved") : "Already saved"
+            messages.show(message)
+            return saved
+        } catch {
+            messages.report(error)
+            return nil
+        }
+    }
 }

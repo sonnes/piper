@@ -127,22 +127,7 @@ final class CommandRunner: NSObject {
             return
         }
         let metadata = await page.extractPageMetadata()
-        do {
-            if let text = metadata.text {
-                try model.notes.savePage(url: url, text: text)
-            }
-            guard let saved = model.feeds.saveLink(
-                url: url.absoluteString,
-                uniqueID: CaptureLinks.canonical(url),
-                title: metadata.title,
-                contentText: metadata.text
-            ) else {
-                throw PiperError("Cannot save the web page.")
-            }
-            model.messages.show(saved.isNew ? "Saved to Saved" : "Updated in Saved")
-        } catch {
-            model.messages.report(error)
-        }
+        await model.saveExternalLink(url: url, title: metadata.title, text: metadata.text)
     }
 
     /// Shows the draft of a session, with a button that opens the session.
