@@ -1,12 +1,10 @@
-import Stream
 import SwiftUI
 
-/// One searchable list of the places that File puts items: the capture
-/// sections, the folders, where an item becomes a new file, and the Markdown
-/// files of the active folder, where it goes at the end.
+/// One searchable list of the places that File puts items: note folders,
+/// disk folders (new file), and Markdown files of the active folder (append).
 struct FilePicker: View {
     let today: TodayModel
-    let items: [StreamItem]
+    let items: [TodayItem]
 
     @State private var query = ""
     @State private var cursor = 0
@@ -69,7 +67,7 @@ struct FilePicker: View {
 
     private func header(of target: FileTarget) -> String {
         switch target {
-        case .section: return "Sections"
+        case .noteFolder: return "Note Folders"
         case .folder: return "Folders · save as a file"
         case .file: return "Files · add to the end"
         }

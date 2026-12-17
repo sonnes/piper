@@ -1,6 +1,7 @@
 import AppKit
 import ApplicationServices
-import Captures
+import Feeds
+import Notes
 import Observation
 import PiperCore
 
@@ -79,7 +80,8 @@ final class CaptureService {
     var waitsForAccessibility: Bool { accessibilityPoll != nil }
     private var monitoredShortcut: CaptureShortcut?
     private var gesture = ShiftGesture()
-    private let store: CaptureStore
+    private let notes: NotesStore
+    private let feeds: FeedStore
     private let messages: Messages
     private let shortcut: () -> CaptureShortcut
     private let isTrusted: () -> Bool
@@ -87,16 +89,14 @@ final class CaptureService {
     private var busy = false
     /// Reports what a capture saved.
     var didCapture: ((CaptureOutcome) -> Void)?
-    /// The highlight that the toast shows, while the toast is on the screen. A
-    /// second capture of the same text then asks for a note on it.
-    var shownHighlight: (() -> (id: UUID, quote: String)?)?
 
     /// - Parameters:
     ///   - shortcut: The capture shortcut that Settings shows.
     ///   - isTrusted: Reads the Accessibility access of Piper.
-    init(store: CaptureStore, messages: Messages, shortcut: @escaping () -> CaptureShortcut,
+    init(notes: NotesStore, feeds: FeedStore, messages: Messages, shortcut: @escaping () -> CaptureShortcut,
          isTrusted: @escaping () -> Bool = { AXIsProcessTrusted() }) {
-        self.store = store
+        self.notes = notes
+        self.feeds = feeds
         self.messages = messages
         self.shortcut = shortcut
         self.isTrusted = isTrusted
@@ -186,16 +186,13 @@ final class CaptureService {
         }
         busy = true
         let pid = app.processIdentifier
-        let source = app.localizedName ?? app.bundleIdentifier ?? "Application"
-        let section = store.activeSection
         queue.async { [weak self] in
             let result = Self.selection(pid: pid)
             Task { @MainActor [weak self] in
                 guard let self else { return }
                 self.busy = false
                 do {
-                    let outcome = try Self.save(result.get(), source: source, section: section,
-                                                store: self.store, shown: self.shownHighlight?())
+                    let outcome = try Self.save(result.get(), notes: self.notes, feeds: self.feeds)
                     self.didCapture?(outcome)
                 } catch {
                     self.messages.report(error)
@@ -204,44 +201,23 @@ final class CaptureService {
         }
     }
 
-    /// Saves a selection. On a web page, the selection is a highlight under the
-    /// article, and a capture with no selection saves the page to Reading.
-    ///
-    /// While the toast shows a highlight, a second capture on the page of that
-    /// highlight asks for a note on it. The capture has no selection or the
-    /// same text. A capture on another page saves as usual.
-    static func save(_ selection: CapturedSelection, source: String, section: String,
-                     store: CaptureStore, shown: (id: UUID, quote: String)?) throws -> CaptureOutcome {
-        let quote = NoteAnchor.normalized(selection.text)
-        if let shown, quote.isEmpty || quote == shown.quote,
-           isOnPage(of: shown.id, selection.sourceURL, in: store) {
-            return .comment(shown.id)
-        }
-        guard let url = selection.sourceURL.flatMap(URL.init(string:)) else {
-            guard !quote.isEmpty else {
-                throw PiperError("No readable selection. Copy the text, then choose Capture Clipboard.")
+    /// Saves a capture. On a web page, saves the page to the built-in `saved` feed.
+    /// Otherwise, saves the selected text as a note in `Notes`.
+    static func save(_ selection: CapturedSelection, notes: NotesStore, feeds: FeedStore) throws -> CaptureOutcome {
+        if let url = selection.sourceURL.flatMap(URL.init(string:)), url.isWeb {
+            if let text = selection.pageText {
+                try notes.savePage(url: url, text: text)
             }
-            return .note(try store.add(selection.text, section: section, source: source))
+            guard let saved = feeds.saveLink(url: url.absoluteString, uniqueID: CaptureLinks.canonical(url),
+                                             title: selection.title, contentText: selection.pageText) else {
+                throw PiperError("Cannot save the web page.")
+            }
+            return .article(saved.article.id, isNew: saved.isNew)
         }
-        if let text = selection.pageText { try store.savePageText(text, for: url) }
-        if quote.isEmpty {
-            let isNew = store.article(for: url) == nil
-            let article = try store.saveArticle(url, title: selection.title, source: source, to: section)
-            if let minutes = selection.minutes { try store.updateReading(article.id) { if $0.minutes == nil { $0.minutes = minutes } } }
-            return .article(article.id, isNew: isNew)
+        guard !CaptureText.normalized(selection.text).isEmpty else {
+            throw PiperError("No readable selection.")
         }
-        let saved = try store.saveHighlight(selection.text, in: url, title: selection.title, source: source, to: section,
-                                            tags: [NoteTag.highlight.rawValue, ReaderAssistant.colors[0]])
-        if let minutes = selection.minutes { try store.updateReading(saved.article.id) { if $0.minutes == nil { $0.minutes = minutes } } }
-        return .highlight(article: saved.article.id, highlight: saved.highlight.id)
-    }
-
-    /// True when the link is the page of the article that holds the highlight.
-    private static func isOnPage(of highlight: UUID, _ link: String?, in store: CaptureStore) -> Bool {
-        guard let url = link.flatMap(URL.init(string:)),
-              let parent = store.notes.first(where: { $0.id == highlight })?.parent,
-              let page = store.notes.first(where: { $0.id == parent })?.articleURL else { return false }
-        return CaptureLinks.canonical(url) == CaptureLinks.canonical(page)
+        return .note(try notes.add(body: selection.text))
     }
 
     /// Reads the selection of an application, and the web page that holds it.
@@ -270,8 +246,8 @@ final class CaptureService {
             }.first
         guard sourceURL != nil || !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
             return .failure(PiperError(element == nil
-                ? "Selection unavailable. Use Capture Clipboard."
-                : "No readable selection. Copy the text, then choose Capture Clipboard."))
+                ? "Selection unavailable."
+                : "No readable selection."))
         }
         let title = window.flatMap { attribute(kAXTitleAttribute, on: $0) as? String }
         let page = sourceURL == nil ? nil : area.flatMap(pageText)
@@ -348,13 +324,8 @@ final class CaptureService {
 enum CaptureOutcome: Equatable {
     /// A plain note.
     case note(Note)
-    /// A highlight under the link capture of a web page.
-    case highlight(article: UUID, highlight: UUID)
-    /// A web page that the capture saved to Reading. A page that Reading
-    /// already held is not new.
-    case article(UUID, isNew: Bool)
-    /// A second capture of the highlight on the toast: the reader wants to add a note.
-    case comment(UUID)
+    /// A web page saved to the built-in `saved` feed.
+    case article(String, isNew: Bool)
 }
 
 struct CapturedSelection {

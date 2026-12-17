@@ -134,8 +134,8 @@ private struct GeneralSettings: View {
                         NSWorkspace.shared.open(DataFolder.url)
                     }
                 } label: {
-                    Text("Notes database")
-                    Text("~/Library/Application Support/Piper")
+                    Text("Database")
+                    Text("~/Library/Application Support/Piper/piper.sqlite")
                 }
             }
         }
@@ -166,21 +166,12 @@ private struct CaptureSettings: View {
                     Text(capture.isAccessibilityEnabled ? "Enabled. Piper can read a selection." : "Not enabled. Piper cannot read a selection.")
                 }
             }
-            Section("Clipboard") {
-                LabeledContent {
-                    Button("Capture Now") { model.captureClipboard() }
-                } label: {
-                    Text("Capture Clipboard")
-                    Text("Use it when an app does not expose its selection.")
-                }
-            }
         }
         .formStyle(.grouped)
     }
 }
 
-/// The agents, their health, the defaults of a new session and of a margin
-/// answer, and the folders whose skills Send runs.
+/// The agents, their health, the default of a new session, and the folders whose skills Send runs.
 private struct AISettings: View {
     @Bindable var model: AppModel
     @State private var adding: AgentDefinition?
@@ -235,18 +226,6 @@ private struct AISettings: View {
             Section {
                 Picker("New sessions", selection: Binding(get: { agents.sessionAgentID }, set: { agents.sessionAgentID = $0 })) {
                     ForEach(agents.allAgents) { Text($0.name).tag($0.id) }
-                }
-                Picker(selection: Binding(get: { agents.marginAgentID }, set: { agents.setMarginAgent($0) })) {
-                    ForEach(agents.marginAgents) { Text($0.name).tag($0.id) }
-                } label: {
-                    Text("Margin answers")
-                    Text("Answers in the reader margin can read files and the web, and change nothing. An ACP agent must offer a read-only mode, such as Plan.")
-                }
-                let marginModels = agents.kind(of: agents.marginAgentID).connectionType.models
-                if !marginModels.isEmpty {
-                    Picker("Margin model", selection: Binding(get: { agents.marginModel }, set: { agents.marginModel = $0 })) {
-                        ForEach(marginModels) { Text($0.name).tag($0.id) }
-                    }
                 }
             } header: {
                 Text("Defaults")

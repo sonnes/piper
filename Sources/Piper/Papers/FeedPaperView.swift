@@ -1,6 +1,6 @@
 import AppKit
-import Captures
 import Feeds
+import Notes
 import SwiftUI
 
 /// The feed paper: the column of tabs on its left edge, and the sheet with
@@ -29,18 +29,14 @@ struct FeedPaperView: View {
         .ignoresSafeArea(.container, edges: .top)
         .environment(paper.marks)
         .sheet(isPresented: $namingSection) {
-            NewSectionSheet(sections: model.store.sections) { name in
-                do { try model.store.chooseSection(name) } catch { return model.messages.report(error) }
+            NewSectionSheet(sections: model.notes.folders()) { name in
                 namingSection = false
-                paper.pick(.today(section: model.store.activeSection))
+                paper.pick(.today(section: name))
             }
         }
         .onChange(of: model.library.wikiPaths) { paper.assignColors() }
         .onChange(of: model.library.loading) { paper.recordFileCount() }
         .onChange(of: model.library.files.count) { paper.recordFileCount() }
-        .onChange(of: model.store.sections) { _, sections in
-            if case .today(let section?) = paper.state.scope, !sections.contains(section) { paper.pick(.today(section: nil)) }
-        }
     }
 
     // MARK: - Parts
@@ -177,7 +173,7 @@ struct FeedPaperView: View {
 
     @ViewBuilder private var list: some View {
         switch paper.state.scope {
-        case .today, .done:
+        case .today:
             TodayView(today: paper.today, paper: paper, model: model, window: window)
         case .allUnread:
             AllUnreadList(model: model, selectedID: paper.selectedArticle,
@@ -194,8 +190,6 @@ struct FeedPaperView: View {
             FolderTreeView(paper: paper, library: model.library)
         case .sessions(let folder):
             SessionList(model: model, folder: folder, setKeys: { paper.listKeys = $0 })
-        case .hackerNews:
-            HackerNewsList(hackerNews: paper.hackerNews, model: model, setKeys: { paper.listKeys = $0 })
         }
     }
 

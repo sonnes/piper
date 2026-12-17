@@ -1,5 +1,5 @@
-import CSQLite
 import Foundation
+import PiperDatabase
 import Testing
 @testable import Feeds
 
@@ -90,124 +90,115 @@ private let rss = """
 """
 
 private func temporaryDatabase() -> URL {
-    FileManager.default.temporaryDirectory.appendingPathComponent("FeedsTests-\(UUID().uuidString)/Feeds.sqlite")
+    FileManager.default.temporaryDirectory.appendingPathComponent("FeedsTests-\(UUID().uuidString)/piper.sqlite")
 }
 
-@Suite(.serialized) struct FeedDatabaseTests {
+@Suite(.serialized) @MainActor struct PiperDatabaseBackedStoreTests {
 
-    @Test func insertKeepsReadMarksOfKnownArticles() throws {
-        let database = try FeedDatabase(url: temporaryDatabase())
-        try database.save(Feed(id: "https://a.example/feed", title: "A"))
+    private func makeStore() throws -> (FeedStore, PiperDatabase) {
+        let database = try PiperDatabase(url: temporaryDatabase())
+        let store = FeedStore(database: database, session: StubProtocol.session()) { Issue.record("\($0)") }
+        return (store, database)
+    }
+
+    @Test func insertKeepsStateOfKnownArticles() throws {
+        let (store, database) = try makeStore()
+        try database.saveFeed(Feed(id: "https://a.example/feed", title: "A").record)
         let article = Article(id: "1", feedID: "https://a.example/feed", url: "https://a.example/1", title: "One",
                               summary: "", published: nil, arrived: Date())
-        #expect(try database.insert([article]) == 1)
-        try database.setRead(true, ids: ["1"])
-        #expect(try database.insert([article]) == 0)
-        #expect(try database.articles(.allUnread).isEmpty)
-        #expect(try database.articles(.feed("https://a.example/feed")).first?.read == true)
+        #expect(try database.insertOrUpdateArticles([article.record]) == 1)
+        store.setArticleState(.fav, ids: ["1"])
+        #expect(try database.insertOrUpdateArticles([article.record]) == 0)
+        #expect(store.articles(.allUnread).isEmpty)
+        #expect(store.articles(.feed("https://a.example/feed")).first?.state == .fav)
     }
 
     @Test func articlesWithTheSameDateKeepTheFeedOrder() throws {
-        let database = try FeedDatabase(url: temporaryDatabase())
-        try database.save(Feed(id: "f", title: "F"))
+        let (store, database) = try makeStore()
+        try database.saveFeed(Feed(id: "f", title: "F").record)
         let date = Date(timeIntervalSince1970: 1_000_000)
-        try database.insert(["c", "a", "b"].map {
-            Article(id: $0, feedID: "f", url: $0, title: $0, summary: "", published: date, arrived: date)
-        })
-        try database.setRead(true, ids: ["c"])
-        #expect(try database.articles(.feed("f")).map(\.id) == ["c", "a", "b"])
-        #expect(try database.articles(.allUnread, keeping: ["c"]).map(\.id) == ["c", "a", "b"])
+        try database.insertOrUpdateArticles(["c", "a", "b"].map {
+            Article(id: $0, feedID: "f", url: $0, title: $0, summary: "", published: date, arrived: date).record
+        }, dateArrived: date)
+        store.setRead(true, ids: ["c"])
+        #expect(store.articles(.feed("f")).map(\.id) == ["c", "a", "b"])
+        #expect(store.articles(.allUnread, keeping: ["c"]).map(\.id) == ["c", "a", "b"])
     }
 
     @Test func unreadCountsCountOnlyUnreadArticlesOfEachFeed() throws {
-        let database = try FeedDatabase(url: temporaryDatabase())
-        try database.save(Feed(id: "f", title: "F"))
-        try database.save(Feed(id: "g", title: "G"))
-        try database.insert([("1", "f"), ("2", "f"), ("3", "g")].map {
-            Article(id: $0.0, feedID: $0.1, url: $0.0, title: $0.0, summary: "", published: nil, arrived: Date())
+        let (store, database) = try makeStore()
+        try database.saveFeed(Feed(id: "f", title: "F").record)
+        try database.saveFeed(Feed(id: "g", title: "G").record)
+        try database.insertOrUpdateArticles([("1", "f"), ("2", "f"), ("3", "g")].map {
+            Article(id: $0.0, feedID: $0.1, url: $0.0, title: $0.0, summary: "", published: nil, arrived: Date()).record
         })
-        try database.setRead(true, ids: ["3"])
-        #expect(try database.unreadCounts() == ["f": 2])
+        store.setRead(true, ids: ["3"])
+        #expect(store.unreadCounts() == ["f": 2])
     }
 
     @Test func deleteFeedRemovesItsArticles() throws {
-        let database = try FeedDatabase(url: temporaryDatabase())
-        try database.save(Feed(id: "f", title: "F"))
-        try database.insert([Article(id: "1", feedID: "f", url: "u", title: "t", summary: "", published: nil, arrived: Date())])
-        try database.delete(feed: "f")
-        #expect(try database.articles(.feed("f")).isEmpty)
+        let (store, database) = try makeStore()
+        try database.saveFeed(Feed(id: "f", title: "F").record)
+        try database.insertOrUpdateArticles([Article(id: "1", feedID: "f", url: "u", title: "t", summary: "", published: nil, arrived: Date()).record])
+        store.unsubscribe("f")
+        #expect(store.articles(.feed("f")).isEmpty)
     }
 
-    @Test func pruneRemovesOnlyOldReadArticles() throws {
-        let database = try FeedDatabase(url: temporaryDatabase())
-        try database.save(Feed(id: "f", title: "F"))
+    @Test func pruneRemovesOnlyOldReadNonSavedNonFavArticles() throws {
+        let (store, database) = try makeStore()
+        try database.saveFeed(Feed(id: "f", title: "F").record)
         let now = Date()
         let old = now.addingTimeInterval(-31 * 86_400)
         let recent = now.addingTimeInterval(-29 * 86_400)
-        try database.insert([("old-read", old), ("old-unread", old), ("recent-read", recent)].map {
-            Article(id: $0.0, feedID: "f", url: $0.0, title: $0.0, summary: "", published: nil, arrived: $0.1)
-        })
-        try database.setRead(true, ids: ["old-read", "recent-read"])
-        try database.prune(before: now.addingTimeInterval(-Double(FeedStore.keepDays) * 86_400))
-        #expect(Set(try database.articles(.feed("f")).map(\.id)) == ["old-unread", "recent-read"])
+        try database.saveArticle(Article(id: "old-read", feedID: "f", url: "u1", title: "1", summary: "", published: nil, arrived: old).record, initialState: .read, dateArrived: old)
+        try database.saveArticle(Article(id: "old-unread", feedID: "f", url: "u2", title: "2", summary: "", published: nil, arrived: old).record, initialState: .unread, dateArrived: old)
+        try database.saveArticle(Article(id: "old-fav", feedID: "f", url: "u3", title: "3", summary: "", published: nil, arrived: old).record, initialState: .fav, dateArrived: old)
+        try database.saveArticle(Article(id: "recent-read", feedID: "f", url: "u4", title: "4", summary: "", published: nil, arrived: recent).record, initialState: .read, dateArrived: recent)
+        try database.saveArticle(Article(id: "old-saved", feedID: Feed.savedID, url: "u5", title: "5", summary: "", published: nil, arrived: old).record, initialState: .read, dateArrived: old)
+
+        store.prune(now: now)
+        #expect(Set(store.articles(.feed("f")).map(\.id)) == ["old-unread", "old-fav", "recent-read"])
+        #expect(store.articles(.saved).map(\.id) == ["old-saved"])
     }
 
-    @Test func feedModeSavesAndAnOldDatabaseGetsTheColumn() throws {
-        let url = temporaryDatabase()
-        #expect(Feed(id: "n", title: "N").mode == .on)
-        do {
-            let database = try FeedDatabase(url: url)
-            try database.save(Feed(id: "f", title: "F", mode: .off))
-            #expect(try database.feeds().first?.mode == .off)
-        }
-        #expect(try FeedDatabase(url: url).feeds().first?.mode == .off)
-
-        // A database of an older version has no mode column. Each feed takes On.
-        // A mode that this version does not know also reads as On.
-        let old = temporaryDatabase()
-        try FileManager.default.createDirectory(at: old.deletingLastPathComponent(), withIntermediateDirectories: true)
-        var handle: OpaquePointer?
-        #expect(sqlite3_open(old.path, &handle) == SQLITE_OK)
-        sqlite3_exec(handle, """
-        CREATE TABLE feeds (id TEXT PRIMARY KEY, title TEXT NOT NULL, home TEXT, etag TEXT, last_modified TEXT,
-          failures INTEGER NOT NULL DEFAULT 0, next_fetch REAL NOT NULL, error TEXT);
-        INSERT INTO feeds (id, title, next_fetch) VALUES ('g', 'G', 0);
-        """, nil, nil, nil)
-        sqlite3_close(handle)
-        #expect(try FeedDatabase(url: old).feeds().map(\.mode) == [.on])
-        #expect(sqlite3_open(old.path, &handle) == SQLITE_OK)
-        sqlite3_exec(handle, "UPDATE feeds SET mode = 'weekly'", nil, nil, nil)
-        sqlite3_close(handle)
-        #expect(try FeedDatabase(url: old).feeds().map(\.mode) == [.on])
+    @Test func savedFeedIsSeededAndExcludedFromRefresh() async throws {
+        let (store, _) = try makeStore()
+        #expect(store.savedFeed?.id == Feed.savedID)
+        #expect(store.feeds.isEmpty)
+        store.saveLink(url: "https://example.com/post", uniqueID: "https://example.com/post", title: "Saved Post")
+        #expect(store.articles(.saved).count == 1)
+        await store.refreshAll().value
+        #expect(store.savedFeed?.failures == 0)
+        #expect(store.savedFeed?.error == nil)
+        store.unsubscribe(Feed.savedID)
+        #expect(store.savedFeed != nil)
     }
 
-    /// All Unread reads every unread article. The list of one feed stops at `feedLimit`.
-    @Test func allUnreadHasNoLimit() throws {
-        let database = try FeedDatabase(url: temporaryDatabase())
-        try database.save(Feed(id: "f", title: "F"))
-        let count = FeedDatabase.feedLimit + 100
+    @Test func allUnreadHasNoLimitAndFeedStopsAtFeedLimit() throws {
+        let (store, database) = try makeStore()
+        try database.saveFeed(Feed(id: "f", title: "F").record)
+        let count = Article.feedLimit + 100
         let now = Date()
-        try database.insert((0..<count).map {
+        try database.insertOrUpdateArticles((0..<count).map {
             let date = now.addingTimeInterval(-Double($0) * 3_600)
             return Article(id: "a\($0)", feedID: "f", url: "https://f.example/\($0)", title: "A \($0)", summary: "",
-                           published: date, arrived: date)
-        })
-        #expect(try database.articles(.allUnread).count == count)
-        #expect(try database.articles(.feed("f")).count == FeedDatabase.feedLimit)
+                           published: date, arrived: date).record
+        }, dateArrived: now)
+        #expect(store.articles(.allUnread).count == count)
+        #expect(store.articles(.feed("f")).count == Article.feedLimit)
     }
 
-    /// The line under Today counts the unread articles of On feeds that are older than the days of Today.
-    @Test func olderUnreadCountSkipsReadRecentAndOffArticles() throws {
-        let database = try FeedDatabase(url: temporaryDatabase())
-        try database.save(Feed(id: "on", title: "On"))
-        try database.save(Feed(id: "off", title: "Off", mode: .off))
+    @Test func olderUnreadCountSkipsReadRecentOffAndSavedArticles() throws {
+        let (store, database) = try makeStore()
+        try database.saveFeed(Feed(id: "on", title: "On").record)
+        try database.saveFeed(Feed(id: "off", title: "Off", mode: .off).record)
         let now = Date()
         let old = now.addingTimeInterval(-10 * 86_400)
-        try database.insert([("a", "on", old), ("b", "on", old), ("c", "on", now), ("d", "off", old)].map {
-            Article(id: $0.0, feedID: $0.1, url: $0.0, title: $0.0, summary: "", published: $0.2, arrived: now)
-        })
-        try database.setRead(true, ids: ["b"])
-        #expect(try database.olderUnreadCount(before: now.addingTimeInterval(-7 * 86_400)) == 1)
+        try database.insertOrUpdateArticles([("a", "on", old), ("b", "on", old), ("c", "on", now), ("d", "off", old), ("e", Feed.savedID, old)].map {
+            Article(id: $0.0, feedID: $0.1, url: $0.0, title: $0.0, summary: "", published: $0.2, arrived: now).record
+        }, dateArrived: now)
+        store.setRead(true, ids: ["b"])
+        #expect(store.olderUnreadCount(days: 7, now: now) == 1)
     }
 
     @Test func feedStatsGivePostsPerWeek() {
@@ -217,22 +208,22 @@ private func temporaryDatabase() -> URL {
     }
 
     @Test func articleCountsCountRecentArticlesOfEachFeed() throws {
-        let database = try FeedDatabase(url: temporaryDatabase())
-        try database.save(Feed(id: "f", title: "F"))
+        let (store, database) = try makeStore()
+        try database.saveFeed(Feed(id: "f", title: "F").record)
         let now = Date()
-        try database.insert([("a", now), ("b", now.addingTimeInterval(-3 * 86_400)), ("c", now.addingTimeInterval(-40 * 86_400))].map {
-            Article(id: $0.0, feedID: "f", url: $0.0, title: $0.0, summary: "", published: $0.1, arrived: now)
-        })
-        #expect(try database.articleCounts(since: now.addingTimeInterval(-28 * 86_400)) == ["f": 2])
+        try database.insertOrUpdateArticles([("a", now), ("b", now.addingTimeInterval(-3 * 86_400)), ("c", now.addingTimeInterval(-40 * 86_400))].map {
+            Article(id: $0.0, feedID: "f", url: $0.0, title: $0.0, summary: "", published: $0.1, arrived: now).record
+        }, dateArrived: now)
+        #expect(store.articleCounts(days: 28, now: now) == ["f": 2])
     }
 
     @Test func replaceSuggestionsKeepsIgnoredHosts() throws {
-        let database = try FeedDatabase(url: temporaryDatabase())
-        try database.replaceSuggestions([Suggestion(host: "a.example", feedURL: nil, title: nil, visits: 3, score: 1)])
-        try database.ignore(host: "a.example")
-        try database.replaceSuggestions([Suggestion(host: "a.example", feedURL: "x", title: nil, visits: 9, score: 9),
-                                         Suggestion(host: "b.example", feedURL: nil, title: nil, visits: 1, score: 2)])
-        let suggestions = try database.suggestions()
+        let (store, _) = try makeStore()
+        store.replaceSuggestions([Suggestion(host: "a.example", feedURL: nil, title: nil, visits: 3, score: 1)])
+        store.ignore(Suggestion(host: "a.example", feedURL: nil, title: nil, visits: 3, score: 1))
+        store.replaceSuggestions([Suggestion(host: "a.example", feedURL: "x", title: nil, visits: 9, score: 9),
+                                  Suggestion(host: "b.example", feedURL: nil, title: nil, visits: 1, score: 2)])
+        let suggestions = store.suggestions
         #expect(suggestions.map(\.host) == ["b.example", "a.example"])
         #expect(suggestions.last?.ignored == true)
         #expect(suggestions.last?.visits == 3)

@@ -1,5 +1,5 @@
 import AppKit
-import Captures
+import Notes
 import Observation
 import PiperCore
 

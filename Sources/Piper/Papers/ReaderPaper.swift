@@ -1,7 +1,7 @@
 import Agents
 import AppKit
-import Captures
 import Feeds
+import Notes
 import PiperCore
 import SwiftUI
 import Vault
@@ -27,37 +27,24 @@ struct ReaderPaper: View {
             content
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
                 .opacity(layout.focused ? 1 : Metrics.restOpacity)
-            if let note = shortNote { noteFoot(note) }
+            if shortNote != nil { noteFoot }
         }
         .background(PiperTheme.paper)
         // The title bar is hidden, so the header starts at the top edge.
         .ignoresSafeArea(.container, edges: .top)
     }
 
-    /// The note of a note paper. A link capture is an article and has no foot.
     private var shortNote: Note? {
-        guard case .note = item, !item.isArticle(in: model) else { return nil }
+        guard case .note = item else { return nil }
         return item.note(in: model)
     }
 
-    /// The foot of a note paper: the save state, and Mark as Done.
-    private func noteFoot(_ note: Note) -> some View {
+    private var noteFoot: some View {
         HStack(spacing: Metrics.footSpacing) {
             Label("Saved as you type", systemImage: "checkmark.icloud")
                 .labelStyle(.titleAndIcon)
                 .foregroundStyle(PiperTheme.paperFaint)
             Spacer(minLength: Metrics.footSpacing)
-            Button { toggleDone(note) } label: {
-                Label(note.isDone ? "Open Again" : "Mark as Done",
-                      systemImage: note.isDone ? "arrow.uturn.backward" : "checkmark")
-                    .font(PiperTheme.paperUI(.body, weight: .semibold))
-                    .foregroundStyle(PiperTheme.onAccent)
-                    .padding(.horizontal, Metrics.doneButtonPadding).frame(height: Metrics.toolbarHeight)
-                    .background(PiperTheme.indigo, in: Capsule())
-                    .contentShape(Capsule())
-            }
-            .buttonStyle(PressStyle())
-            .help(note.isDone ? "Open the note again" : "Mark the note as done")
         }
         .font(PiperTheme.paperUI(.body))
         .padding(Metrics.noteFootPadding)
@@ -75,10 +62,8 @@ struct ReaderPaper: View {
     @ViewBuilder private var header: some View {
         HStack(spacing: Metrics.headerSpacing) {
             switch item {
-            case .note(let id, _): noteHeader(model.store.notes.first { $0.id == id })
+            case .note(let id): noteHeader(model.notes.note(id: id))
             case .article(let id): articleHeader(model.feeds.article(id))
-            case .story(let story): articleHeader(story.article, story: story)
-            case .comments(let story): commentsHeader(story)
             case .file: fileHeader
             case .session(let id): sessionHeader(model.agents.runner.session(id))
             case .newSession(let folder):
@@ -89,67 +74,39 @@ struct ReaderPaper: View {
         .font(PiperTheme.paperUI(.body, weight: .medium))
     }
 
-    private func toggleDone(_ note: Note) {
-        do { try model.store.toggleDone(note.id) } catch { model.messages.report(error) }
-    }
-
     private var closeButton: some View {
         PaperButton(title: "Put Back", symbol: "xmark", help: "Put the paper back · Escape", action: close)
     }
 
     @ViewBuilder private func noteHeader(_ note: Note?) -> some View {
-        if let note, note.isArticle {
-            let host = note.articleURL.flatMap(Site.init)?.key ?? note.section
-            label(([host] + (note.reading?.minutes.map { ["\($0) min"] } ?? [])).joined(separator: " · "))
-            PaperToolbar {
-                PaperButton(title: note.isDone ? "Open Again" : "Mark as Done",
-                            symbol: note.isDone ? "checkmark.circle.fill" : "checkmark.circle", active: note.isDone,
-                            help: note.isDone ? "Open the link again" : "Mark the link as done") { toggleDone(note) }
-                closeButton
-            }
-        } else if let note {
-            label(([note.section] + note.sources.prefix(1) + [RowTime.text(note.modifiedAt)]).joined(separator: " · "))
-            PaperToolbar { closeButton }
+        if let note {
+            label([note.folder, RowTime.text(note.modifiedAt)].joined(separator: " · "))
         } else {
             label("")
-            PaperToolbar { closeButton }
         }
+        PaperToolbar { closeButton }
     }
 
-    /// The header of a comments paper: the count, and buttons that open the story.
-    @ViewBuilder private func commentsHeader(_ story: HackerNews.Story) -> some View {
-        label([HackerNews.title, "\(story.comments) comments"].joined(separator: " · "))
-        PaperToolbar {
-            if story.url != nil {
-                PaperButton(title: "Open Story", symbol: "doc.text", help: "Open the story on a paper") { desk?.open(.story(story)) }
-            }
-            PaperButton(title: "Open on Hacker News", symbol: "safari", help: "Open the page of the story in the browser · B") {
-                model.articleActions.openOnHackerNews(story)
-            }
-            PaperToolbarDivider()
-            closeButton
-        }
-    }
-
-    /// The header of a feed article. A story of the Hacker News tab also has a Comments button.
-    @ViewBuilder private func articleHeader(_ article: Article?, story: HackerNews.Story? = nil) -> some View {
+    @ViewBuilder private func articleHeader(_ article: Article?) -> some View {
         if let article {
             let feed = model.feeds.feed(article.feedID)
-            let kept = model.articleActions.isKept(article)
-            if let feed {
+            let favorite = article.isFavorite
+            let read = article.read
+            if let feed, !feed.isSaved {
                 SiteIcon(favicons: model.favicons, host: feed.host, title: feed.title)
             }
             label([model.articleActions.source(of: article), RowTime.text(article.date)].compactMap { $0 }.joined(separator: " · "))
             PaperToolbar {
-                if let story {
-                    PaperButton(title: "Comments", symbol: "bubble.left.and.bubble.right",
-                                help: "Show the \(story.comments) comments · C") { desk?.open(.comments(story)) }
+                PaperButton(title: read ? "Mark as Unread" : "Mark as Read",
+                            symbol: read ? "circle.fill" : "circle", active: !read,
+                            help: read ? "Mark as Unread · E" : "Mark as Read · E") {
+                    model.articleActions.setRead(!read, ids: [article.id], undoable: true)
                 }
-                PaperButton(title: kept ? "Kept" : "Keep", symbol: kept ? "star.fill" : "star", tint: PiperTheme.star,
-                            help: kept ? "Kept" : "Keep · K") {
-                    model.articleActions.keep([article])
+                PaperButton(title: favorite ? "Remove Favorite" : "Favorite",
+                            symbol: favorite ? "star.fill" : "star", active: favorite, tint: PiperTheme.star,
+                            help: favorite ? "Remove Favorite · K" : "Favorite · K") {
+                    model.articleActions.toggleFavorite(article)
                 }
-                .disabled(kept)
                 PaperToolbarDivider()
                 closeButton
             }
@@ -195,8 +152,8 @@ struct ReaderPaper: View {
 
     @ViewBuilder private var content: some View {
         switch item {
-        case .note(let id, _):
-            if let note = model.store.notes.first(where: { $0.id == id }) {
+        case .note(let id):
+            if let note = model.notes.note(id: id) {
                 NoteDetail(model: model, note: note).id(note.id)
             } else {
                 EmptyPane(title: "Note Deleted", detail: "This note was deleted.")
@@ -207,10 +164,6 @@ struct ReaderPaper: View {
             } else {
                 EmptyPane(title: "Article Removed", detail: "This article is no longer in its feed.")
             }
-        case .story(let story):
-            FeedArticleDetail(model: model, article: story.article).id(story.id)
-        case .comments(let story):
-            HackerNewsComments(story: story).id(story.id)
         case .file:
             FilePaperContent(files: model.files, cardPresented: model.sessionPresentation == .card)
         case .session(let id):
@@ -324,8 +277,7 @@ struct FilePaperContent: View {
                         EditorPane(page: files.editorPage,
                                    request: EditorPane.request(for: session, files: files, source: files.showsFileSource),
                                    session: session, theme: theme,
-                                   anchor: files.requestedAnchor, anchorRequest: files.anchorRequest,
-                                   notes: files.fileNotes(document))
+                                   anchor: files.requestedAnchor, anchorRequest: files.anchorRequest)
                     }
                     .background(paper)
                 } else if files.showsFileSource, let source = FilePresentation.sourceText(for: document) {

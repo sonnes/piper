@@ -1,6 +1,6 @@
-import AppKit
 import Agents
-import Captures
+import AppKit
+import Notes
 import SwiftUI
 
 /// Owns the feed paper, the open reader papers, and the detached session panel.
@@ -98,8 +98,6 @@ final class PaperDesk {
     /// The paper of a link capture shows the target of the item. A session
     /// goes to the detached panel while the reader keeps the session card there.
     func open(_ item: PaperItem) {
-        if let target = item.target, let note = item.note(in: model) { model.articleTabs.show(target, for: note) }
-        let item = item.withoutTarget
         if case .session(let id) = item {
             model.selectedSession = id
             if model.sessionPresentation == .detached { return showSessionPanel() }
@@ -170,12 +168,6 @@ final class PaperDesk {
     func showSources() {
         show()
         paper.showSources()
-    }
-
-    /// Shows the Hacker News tab.
-    func showHackerNews() {
-        show()
-        paper.showHackerNews()
     }
 
     /// Shows Sources with the cursor in its address field.
@@ -280,9 +272,8 @@ final class PaperDesk {
     /// a file take the size of the Write paper. A short note and a session take less.
     static func kind(of item: PaperItem, model: AppModel) -> PaperKind {
         switch item {
-        case .note, .article, .story: return item.isArticle(in: model) ? .reader : .note
-        case .comments: return .reader
-        case .file: return .reader
+        case .note: return .note
+        case .article, .file: return .reader
         case .session, .newSession: return .session
         }
     }
@@ -324,13 +315,14 @@ final class PaperDesk {
     /// What the session card takes as context for an item.
     private func actionTarget(for item: PaperItem) -> SkillTarget {
         switch item {
-        case .note, .article, .story:
-            guard let note = item.note(in: model) else { return .folder }
-            return .note(note.id)
+        case .note(let id):
+            return .note(id)
+        case .article(let id):
+            return .article(id)
         case .file:
             guard let document = model.files.currentDocument else { return .folder }
             return .page(model.library.vault.root.appendingPathComponent(document.relativePath).path)
-        case .comments, .session, .newSession:
+        case .session, .newSession:
             return .folder
         }
     }

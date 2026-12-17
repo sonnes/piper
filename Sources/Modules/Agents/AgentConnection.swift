@@ -82,7 +82,6 @@ public struct SessionConfig: Equatable, Sendable {
     public var resumeToken: String?
     public var model: String?
     public var mode: String?
-    public var purpose: AgentSession.Purpose
 }
 
 public struct TurnEnd: Equatable, Sendable {
@@ -139,12 +138,6 @@ public protocol AgentConnection: AnyObject {
     nonisolated static var models: [ACP.ConfigOption.Value] { get }
     /// The modes that Piper offers before the agent reports its own.
     nonisolated static var modes: [ACP.Mode] { get }
-    /// The model of a margin answer when the reader chose none. Empty leaves
-    /// the choice to the agent.
-    nonisolated static var defaultMarginModel: String { get }
-    /// True when a margin session of the agent can run read-only, given what
-    /// the agent offers when its session opens.
-    nonisolated static func hasReadOnlyMode(_ setup: ACP.SessionSetup) -> Bool
     /// The blocks of a stored session, with the fields that an older Piper did not store.
     nonisolated static func restored(_ blocks: [TranscriptBlock], in folder: URL) -> [TranscriptBlock]
 

@@ -1,17 +1,11 @@
 import AppKit
-import Captures
 import Feeds
+import Foundation
 import PiperCore
 import Vault
 
-/// The verbs of a feed article: mark as read, keep, open in the browser, copy
-/// the link, and open as a paper, and Save as File for a link capture. Today,
-/// the feed list, and the reader paper call them.
-///
-/// An article becomes a link capture only through `capture(_:to:)`. A read
-/// mark changes only through `setRead(_:ids:undoable:)`. A file gets text
-/// only through `saveAsFile` and `append`, which record the file of each
-/// link capture and scan the folders again.
+/// The actions of an article: read/unread/fav state changes, open in the browser,
+/// copy link, open as a paper, and export to a folder file.
 @MainActor
 final class ArticleActions {
 
@@ -20,33 +14,69 @@ final class ArticleActions {
     /// Opens a web link in the browser. A test replaces it, so that no browser opens.
     var openURL: (URL) -> Void = { NSWorkspace.shared.open($0) }
 
-    private let store: CaptureStore
     private let feeds: FeedStore
+    private let undoManager: UndoManager
     private let messages: Messages
     private let library: Library
     private let open: (PaperItem) -> Void
 
-    init(store: CaptureStore, feeds: FeedStore, messages: Messages, library: Library, open: @escaping (PaperItem) -> Void) {
-        self.store = store
+    init(feeds: FeedStore, undoManager: UndoManager, messages: Messages, library: Library, open: @escaping (PaperItem) -> Void) {
         self.feeds = feeds
+        self.undoManager = undoManager
         self.messages = messages
         self.library = library
         self.open = open
     }
 
-    // MARK: - Read
+    // MARK: - State
 
-    /// Marks the articles as read or unread. A mark that the reader chose,
-    /// such as Mark as Read or Done, is undoable. The read mark of an article
-    /// that the reader opens is not.
-    func setRead(_ read: Bool, ids: [String], undoable: Bool) {
+    /// Sets the state of the given articles, optionally recording an undo step
+    /// that restores each article's previous state.
+    func setState(_ state: ArticleState, ids: [String], undoable: Bool) {
         guard !ids.isEmpty else { return }
-        feeds.setRead(read, ids: ids)
-        guard undoable else { return }
-        let undoManager = store.undoManager
+        let previous: [(String, ArticleState)] = undoable
+            ? ids.compactMap { id in feeds.article(id).map { (id, $0.state) } }
+            : []
+        feeds.setArticleState(state, ids: ids)
+        guard undoable, !previous.isEmpty else { return }
         undoManager.beginUndoGrouping()
-        undoManager.registerUndo(withTarget: self) { actions in actions.setRead(!read, ids: ids, undoable: true) }
+        undoManager.registerUndo(withTarget: self) { actions in
+            actions.restoreStates(previous)
+        }
         undoManager.endUndoGrouping()
+    }
+
+    private func restoreStates(_ states: [(String, ArticleState)]) {
+        let current: [(String, ArticleState)] = states.compactMap { id, _ in feeds.article(id).map { (id, $0.state) } }
+        let grouped = Dictionary(grouping: states, by: \.1)
+        for (state, entries) in grouped {
+            feeds.setArticleState(state, ids: entries.map(\.0))
+        }
+        guard !current.isEmpty else { return }
+        undoManager.beginUndoGrouping()
+        undoManager.registerUndo(withTarget: self) { actions in
+            actions.restoreStates(current)
+        }
+        undoManager.endUndoGrouping()
+    }
+
+    /// Marks the articles as read or unread.
+    func setRead(_ read: Bool, ids: [String], undoable: Bool) {
+        setState(read ? .read : .unread, ids: ids, undoable: undoable)
+    }
+
+    /// Toggles an article between `fav` and `read`, with undo.
+    func toggleFavorite(_ article: Article) {
+        let next: ArticleState = article.state == .fav ? .read : .fav
+        setState(next, ids: [article.id], undoable: true)
+    }
+
+    /// Toggles favorite state for multiple articles: if all are `fav`, marks them `read`;
+    /// otherwise marks them all `fav`.
+    func toggleFavorite(_ articles: [Article]) {
+        guard !articles.isEmpty else { return }
+        let next: ArticleState = articles.allSatisfy { $0.state == .fav } ? .read : .fav
+        setState(next, ids: articles.map(\.id), undoable: true)
     }
 
     /// Marks every unread article of the feed as read, with an undo step.
@@ -55,46 +85,30 @@ final class ArticleActions {
     }
 
     /// Marks every unread article of All Unread as read, with one undo step.
-    /// All Unread holds the articles of the feeds that are not Off.
     func markAllUnreadRead() {
         let shown = Set(feeds.feeds.filter { $0.mode != .off }.map(\.id))
         setRead(true, ids: feeds.articles(.allUnread).filter { !$0.read && shown.contains($0.feedID) }.map(\.id), undoable: true)
     }
 
-    // MARK: - Keep
-
-    /// True when a kept capture holds the link of the article.
-    func isKept(_ article: Article) -> Bool {
-        PaperItem.keptNote(of: article, in: store)?.isKept == true
+    /// Deletes the given articles with undo.
+    func delete(_ articles: [Article]) {
+        guard !articles.isEmpty else { return }
+        feeds.deleteArticles(ids: articles.map(\.id))
+        undoManager.beginUndoGrouping()
+        undoManager.registerUndo(withTarget: self) { actions in
+            actions.feeds.restoreArticles(articles)
+        }
+        undoManager.endUndoGrouping()
     }
 
-    /// The title of the feed of the article: a saved feed, or Hacker News for a story of the Hacker News tab.
+    // MARK: - Metadata
+
+    /// The source label of the article: the feed title, or the host for manually saved links.
     func source(of article: Article) -> String? {
-        article.feedID == HackerNews.feedID ? HackerNews.title : feeds.feed(article.feedID)?.title
-    }
-
-    /// Adds a kept link capture for each article, with the title of its feed
-    /// as the source. Returns the captures, in the order of the articles.
-    @discardableResult
-    func capture(_ articles: [Article], to section: String? = nil) throws -> [Note] {
-        let links = articles.compactMap { article in
-            URL(string: article.url).map { KeptLink(url: $0, title: article.title, source: source(of: article)) }
+        if article.isSaved {
+            return URL(string: article.url).flatMap(Site.init)?.key ?? "Saved"
         }
-        return try store.keep(links: links, to: section)
-    }
-
-    /// Keeps the articles as link captures, and marks them as read.
-    /// Returns false after it reports an error.
-    @discardableResult
-    func keep(_ articles: [Article]) -> Bool {
-        do {
-            try capture(articles)
-        } catch {
-            messages.report(error)
-            return false
-        }
-        markRead(articles)
-        return true
+        return feeds.feed(article.feedID)?.title
     }
 
     // MARK: - Open
@@ -112,42 +126,25 @@ final class ArticleActions {
         markRead([article])
     }
 
-    /// Opens the page of a story and its comments on Hacker News in the browser.
-    func openOnHackerNews(_ story: HackerNews.Story) {
-        guard let url = URL(string: story.itemURL) else { return }
-        openURL(url)
-    }
-
     func copyLink(_ article: Article) {
         messages.copy(article.url)
     }
 
     // MARK: - Save as File
 
-    /// Writes the text as a new file in a folder of a root. A file with the
-    /// same name stays, and the new file gets a number. Returns the path of
-    /// the new file.
+    /// Writes the text as a new file in a folder of a root. Returns the path of the new file.
     @discardableResult
-    func saveAsFile(_ text: String, named name: String, root: String, folder: String, for notes: [Note]) throws -> String {
+    func saveAsFile(_ text: String, named name: String, root: String, folder: String) throws -> String {
         let vault = Vault(path: root)
         let path = vault.freeName((name as NSString).deletingPathExtension, ext: (name as NSString).pathExtension, in: folder)
         try vault.write(text, to: path)
-        let file = vault.root.appendingPathComponent(path).path
-        try recordFile(file, for: notes)
-        return file
+        library.reload()
+        return vault.root.appendingPathComponent(path).path
     }
 
-    /// Adds the text to the end of the file at a full path. See `Vault.append(_:to:)`.
-    func append(_ text: String, toFile file: String, for notes: [Note]) throws {
+    /// Adds the text to the end of the file at a full path.
+    func append(_ text: String, toFile file: String) throws {
         try Vault(path: (file as NSString).deletingLastPathComponent).append(text, to: (file as NSString).lastPathComponent)
-        try recordFile(file, for: notes)
-    }
-
-    private func recordFile(_ file: String, for notes: [Note]) throws {
-        let now = Date()
-        for note in notes where note.isArticle {
-            try store.updateReading(note.id) { $0.savedFile = file; $0.savedAt = now }
-        }
         library.reload()
     }
 

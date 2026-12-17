@@ -1,59 +1,65 @@
-import Captures
 import Feeds
+import Notes
 import PiperCore
 import SwiftUI
 
-/// A feed article in a reader paper, in the same reader as a link capture.
-///
-/// After Keep, the article is a link capture, and the pane shows that capture
-/// with its Reader, Web, and Notes tabs. Before Keep, the pane shows the
-/// Reader and Web tabs. A highlight or a question keeps the article first,
-/// because a note needs a link capture to hold it.
+/// An article in a reader paper, showing either the Reader or Web tab.
 struct FeedArticleDetail: View {
     @Bindable var model: AppModel
     let article: Article
 
     @State private var loader = ArticleLoader()
-    @State private var tab = ArticleTab.reader
-    @Environment(\.paperDesk) private var desk
 
     private var url: URL? { URL(string: article.url) }
-    private var kept: Note? { PaperItem.keptNote(of: article, in: model.store) }
 
     var body: some View {
-        if let kept {
-            NoteDetail(model: model, note: kept)
-                .id(kept.id)
-        } else if let url {
+        if let url {
+            let tab = model.articleTabs.tab(for: article.id, url: url)
             Group {
                 switch tab {
                 case .web:
-                    NoteWebReader(url: url, store: model.store)
-                case .reader, .notes:
+                    NoteWebReader(url: url, notes: model.notes)
+                case .reader:
                     ReaderTabPage(model: model, state: loader.state, url: url, title: article.title,
-                                  perform: perform, showWebPage: { tab = .web })
-                        .onAppear { loader.load(url, title: article.title, pageText: nil) }
+                                  perform: perform, showWebPage: { model.articleTabs.choose(.web, for: article.id, url: url) })
+                        .onAppear { load(url) }
+                        .onChange(of: url) { _, next in load(next) }
                 }
             }
             .background(PiperTheme.paper)
             .overlay(alignment: .bottom) {
-                TabIsland(selection: $tab, cardPresented: model.sessionPresentation == .card, showsNotes: false)
+                TabIsland(selection: Binding(
+                    get: { model.articleTabs.tab(for: article.id, url: url) },
+                    set: { model.articleTabs.choose($0, for: article.id, url: url) }
+                ), cardPresented: model.sessionPresentation == .card)
+            }
+            .onAppear {
+                model.articleTabs.keep(for: article.id, url: url)
             }
         } else {
             EmptyPane(title: "Cannot Read Article", detail: "The article has no valid link.")
         }
     }
 
-    /// Runs an action of the reader page. A highlight or a question keeps the
-    /// article first. The pane then shows the capture.
+    private func load(_ url: URL) {
+        let cached: String?
+        do {
+            cached = try model.notes.pageText(for: url) ?? article.contentText
+        } catch {
+            model.messages.report(error)
+            cached = article.contentText
+        }
+        loader.load(url, title: article.title, pageText: cached)
+    }
+
     private func perform(_ action: ReaderAction) {
-        guard case .loaded(let page) = loader.state else { return }
-        ReaderMarks.perform(action, store: model.store, reader: model.reader, messages: model.messages, article: page,
-                            open: { desk?.open($0) }) {
-            guard let note = try model.articleActions.capture([article]).first else {
-                throw PiperError("Piper can save only web pages.")
+        if case .capture(let text) = action {
+            do {
+                let note = try model.notes.add(body: text)
+                model.messages.show("Saved to \(note.folder)")
+            } catch {
+                model.messages.report(error)
             }
-            return note.id
         }
     }
 }

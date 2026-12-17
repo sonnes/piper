@@ -162,7 +162,7 @@ final class QAScripts: NSObject {
         let words = parts[1]
         switch parts[0] {
         case "note":
-            guard let note = model.store.notes.first(where: { $0.text.hasPrefix(words) || $0.reading?.title?.hasPrefix(words) == true }) else {
+            guard let note = model.notes.all().first(where: { $0.body.hasPrefix(words) || $0.title?.hasPrefix(words) == true }) else {
                 return "error\nNo note starts with \(words)."
             }
             desk.open(.note(note.id))

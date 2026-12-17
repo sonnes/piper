@@ -1,4 +1,3 @@
-import Captures
 import Feeds
 import SwiftUI
 
@@ -174,8 +173,8 @@ struct ArticleMenu: View {
 
     var body: some View {
         Button(article.read ? "Mark as Unread" : "Mark as Read") { actions.setRead(!article.read, ids: [article.id], undoable: true) }
+        Button(article.isFavorite ? "Remove Favorite" : "Favorite") { actions.toggleFavorite(article) }
         Divider()
-        Button("Keep") { actions.keep([article]) }.disabled(actions.isKept(article))
         Button("Open in Browser") { actions.openInBrowser(article) }
         Button("Copy Link") { actions.copyLink(article) }
     }

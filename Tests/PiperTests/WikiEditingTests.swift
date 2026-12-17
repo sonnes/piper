@@ -2,8 +2,6 @@ import AppKit
 import XCTest
 @testable import Piper
 import PiperCore
-import Captures
-import CapturesDatabase
 import Vault
 
 final class WikiEditingTests: XCTestCase {

@@ -1,10 +1,9 @@
 import XCTest
 import Yams
-import CSQLite
 @testable import Piper
 import PiperCore
-import Captures
-import CapturesDatabase
+import Notes
+import PiperDatabase
 import Vault
 
 final class PiperTests: XCTestCase {
@@ -29,33 +28,19 @@ final class PiperTests: XCTestCase {
         XCTAssertFalse(gesture.shift(down: true, time: 3.1, otherModifier: true))
     }
 
-    @MainActor func testPersistenceMergeUndoAndExactText() throws {
-        let url = folder.appendingPathComponent("notes.sqlite")
-        let store = CaptureStore(url: url)
+    @MainActor func testPersistenceUndoAndExactText() throws {
+        let url = folder.appendingPathComponent("piper.sqlite")
+        let database = try PiperDatabase(url: url)
+        let store = NotesStore(database: database)
         let text = "  αβ\n\t`code`\n"
-        XCTAssertNoThrow(try store.add(text, section: store.activeSection))
-        XCTAssertNoThrow(try store.add("second", section: store.activeSection, source: "TextEdit"))
-        try store.merge(store.notes.map(\.id))
-        XCTAssertEqual(store.notes.count, 1)
-        XCTAssertEqual(store.notes[0].text, text + "\n\nsecond")
-        store.undoManager.undo()
+        XCTAssertNoThrow(try store.add(body: text))
+        XCTAssertNoThrow(try store.add(body: "second"))
         XCTAssertEqual(store.notes.count, 2)
-        XCTAssertEqual(CaptureStore(url: url).notes[0].text, text)
-        XCTAssertNoThrow(try store.add("# literal heading", section: "Inbox"))
-        XCTAssertEqual(store.notes.last?.text, "# literal heading")
-    }
-
-    @MainActor func testUnsupportedDatabaseDoesNotOverwrite() throws {
-        let url = folder.appendingPathComponent("future.sqlite")
-        var db: OpaquePointer?
-        XCTAssertEqual(sqlite3_open(url.path, &db), SQLITE_OK)
-        sqlite3_exec(db, "CREATE TABLE state(id INTEGER PRIMARY KEY, version INTEGER, data BLOB); INSERT INTO state VALUES(1,99,'future');", nil, nil, nil)
-        sqlite3_close(db)
-        let before = try Data(contentsOf: url)
-        let store = CaptureStore(url: url)
-        XCTAssertNotNil(store.loadError)
-        XCTAssertThrowsError(try store.add("overwrite", section: store.activeSection))
-        XCTAssertEqual(try Data(contentsOf: url), before)
+        store.undoManager.undo()
+        XCTAssertEqual(store.notes.count, 1)
+        XCTAssertEqual(NotesStore(database: try PiperDatabase(url: url)).notes[0].body, text)
+        XCTAssertNoThrow(try store.add(body: "# literal heading"))
+        XCTAssertEqual(store.notes.map(\.body).contains("# literal heading"), true)
     }
 
     // MARK: Frontmatter is optional

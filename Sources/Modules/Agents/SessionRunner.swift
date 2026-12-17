@@ -17,9 +17,6 @@ public final class SessionRunner {
     public private(set) var sessions: [AgentSession] = []
     /// Every agent that a session can use: Claude Code and the ACP agents that the reader added.
     public var agents = [ClaudeCodeConnection.agent(executable: nil)]
-    /// The ACP agents that offer no read-only mode, by id. Such an agent
-    /// cannot answer in the margin. Piper learns this when a session opens.
-    public private(set) var agentsWithoutReadOnlyMode: Set<String> = []
     /// Processes start through `zsh -l`, so the child gets the reader's PATH. Tests turn it off.
     public var usesLoginShell = true
     /// The time a turn can run. The time a card waits for the reader does not count.
@@ -102,17 +99,14 @@ public final class SessionRunner {
 
     public func session(_ id: UUID) -> AgentSession? { sessions.first { $0.id == id } }
 
-    /// The newest session that a note started.
-    public func latestSession(for noteID: UUID) -> AgentSession? { sessions.first { $0.noteID == noteID } }
-
     /// The sessions of a folder that the Sessions list shows, the most recently changed first.
     public func sessions(in folder: String) -> [AgentSession] {
-        sessions.filter { $0.folder == folder && $0.purpose == .session }.sorted { $0.updatedAt > $1.updatedAt }
+        sessions.filter { $0.folder == folder }.sorted { $0.updatedAt > $1.updatedAt }
     }
 
     /// The folders that have sessions in the Sessions list, sorted by name.
     public func folders() -> [String] {
-        Array(Set(sessions.filter { $0.purpose == .session }.map(\.folder))).sorted {
+        Array(Set(sessions.map(\.folder))).sorted {
             URL(fileURLWithPath: $0).lastPathComponent.localizedStandardCompare(URL(fileURLWithPath: $1).lastPathComponent) == .orderedAscending
         }
     }
@@ -136,10 +130,9 @@ public final class SessionRunner {
 
     /// Makes an empty session. The storage keeps it after the first message.
     @discardableResult
-    public func newSession(in folder: String, noteID: UUID? = nil, command: SlashCommand? = nil,
-                           agentID: String = AgentDefinition.claudeCodeID,
-                           purpose: AgentSession.Purpose = .session) -> AgentSession {
-        let session = AgentSession(folder: folder, noteID: noteID, command: command, agentID: agentID, purpose: purpose)
+    public func newSession(in folder: String, command: SlashCommand? = nil,
+                           agentID: String = AgentDefinition.claudeCodeID) -> AgentSession {
+        let session = AgentSession(folder: folder, command: command, agentID: agentID)
         sessions.insert(session, at: 0)
         return session
     }
@@ -316,8 +309,7 @@ public final class SessionRunner {
     private func launch(_ session: AgentSession) -> Bool {
         let choice = config(for: session)
         let config = SessionConfig(folder: URL(fileURLWithPath: session.folder, isDirectory: true),
-                                   resumeToken: session.resumeToken, model: choice.model, mode: choice.mode,
-                                   purpose: session.purpose)
+                                   resumeToken: session.resumeToken, model: choice.model, mode: choice.mode)
         guard let agent = agent(of: session) else {
             endTurn(session, TurnResult(failure: "Piper cannot find the agent of this session. Add it in Settings > AI."),
                     state: .failed)
@@ -362,11 +354,6 @@ public final class SessionRunner {
         guard let session = session(id) else { return }
         switch event {
         case .ready(let setup):
-            if connectionType(of: session).hasReadOnlyMode(setup) {
-                agentsWithoutReadOnlyMode.remove(session.agentID)
-            } else {
-                agentsWithoutReadOnlyMode.insert(session.agentID)
-            }
             session.resumeToken = setup.sessionID
             session.modes = setup.modes
             session.configOptions = setup.configOptions
@@ -478,15 +465,8 @@ public final class SessionRunner {
         startWaitingSessions()
     }
 
-    /// Shows a card. A margin session shows none: it allows a call that only
-    /// reads, and denies any other.
+    /// Shows a permission or question card for the session.
     private func ask(_ request: PermissionRequest, in session: AgentSession) {
-        if session.purpose == .margin {
-            let readOnly = !request.isQuestion && request.kind.isReadOnly
-            let option = readOnly ? request.options.first { $0.kind == .allowOnce } : request.options.first { !$0.kind.allows }
-            if let option { live[session.id]?.connection?.respond(to: request, with: option, message: nil) }
-            return
-        }
         session.append(request.isQuestion ? .question(request, answers: nil) : .permission(request, decision: .pending))
         session.state = .needsYou
         session.unread = true

@@ -1,6 +1,6 @@
 import Agents
-import Captures
 import Foundation
+import Notes
 import PiperCore
 import SwiftUI
 
@@ -109,19 +109,10 @@ struct MentionOption: Identifiable, Equatable {
             if options.count(where: { $0.group == .files(folderName) }) == ContextMetrics.fileCompletionLimit { break }
         }
         var captures = 0
-        for note in notes where note.parent == nil && !note.isDone {
-            let item: ContextItem
-            let title: String
-            let detail: String
-            if note.isArticle, let url = note.articleURL {
-                item = .link(url)
-                title = note.reading?.title.map(CaptureText.firstLine) ?? item.label
-                detail = Site(url)?.key ?? ""
-            } else {
-                item = .note(note.text)
-                title = CaptureText.firstLine(note.text)
-                detail = note.section
-            }
+        for note in notes {
+            let item = ContextItem.note(note.body)
+            let title = note.displayTitle
+            let detail = note.folder
             guard matches(title, detail), !options.contains(where: { $0.item == item }) else { continue }
             options.append(MentionOption(item: item, title: title, detail: detail, group: .captures, token: token(title)))
             captures += 1

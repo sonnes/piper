@@ -1,28 +1,23 @@
-import AppKit
 import Agents
-import Captures
+import AppKit
 import Feeds
+import Notes
 import Observation
 import PiperCore
-import Stream
 import Vault
 
-/// A place that File puts an item: a capture section, a folder as a new
-/// file, or a Markdown file that the text goes to the end of.
+/// A place that File puts an item: a note folder, a disk folder as a new file,
+/// or a Markdown file to append to.
 enum FileTarget: Hashable, Identifiable {
-    case section(String)
-    /// The root of a folder of the folder list, and a folder under it. An
-    /// empty folder is the root.
+    case noteFolder(String)
     case folder(root: String, folder: String)
-    /// A Markdown file of the active folder, as a path from its root.
     case file(String)
 
     var id: Self { self }
 
-    /// The name in the picker, such as "Field Notes / Harbor".
     var title: String {
         switch self {
-        case .section(let name): return name
+        case .noteFolder(let name): return name
         case .folder(let root, let folder):
             let name = URL(fileURLWithPath: root).lastPathComponent
             return folder.isEmpty ? name : name + " / " + folder
@@ -30,20 +25,17 @@ enum FileTarget: Hashable, Identifiable {
         }
     }
 
-    /// The kind in the picker.
     var detail: String {
         switch self {
-        case .section: return "section"
+        case .noteFolder: return "notes"
         case .folder: return "folder"
         case .file: return "append"
         }
     }
 
-    /// The targets that match a search: the sections first, then the folders,
-    /// then the Markdown files of the active folder.
-    static func targets(sections: [String], roots: [String], active: String, folders: [String], files: [VaultFile],
+    static func targets(noteFolders: [String], roots: [String], active: String, folders: [String], files: [VaultFile],
                         query: String) -> [FileTarget] {
-        let all = sections.map(FileTarget.section)
+        let all = noteFolders.map(FileTarget.noteFolder)
             + roots.flatMap { root in
                 [FileTarget.folder(root: root, folder: "")]
                     + (root == active ? folders.sorted().map { .folder(root: root, folder: $0) } : [])
@@ -55,46 +47,33 @@ enum FileTarget: Hashable, Identifiable {
     }
 }
 
-/// An Undo button that shows for a few seconds after Done or Delete. It
-/// runs Edit > Undo.
+/// An Undo button that shows for a few seconds after Read or Delete.
 struct UndoOffer: Identifiable {
     let id = UUID()
     let message: String
 }
 
-/// What the list of Today shows: the stream of a scope, or the done captures.
+/// What the list of Today shows.
 struct TodayList {
-    /// The stream of the scope. Nil on Done, which shows the done captures by month.
-    let stream: UnifiedStream?
-    let groups: [UnifiedStream.Group]
-    /// The rows of the groups and then of the tray, in the order of the list.
-    let order: [StreamItem.Ref]
-    let items: [StreamItem.Ref: StreamItem]
+    let groups: [TodayGroup]
+    let counts: TodayCounts
+    let order: [TodayItem.Ref]
+    let items: [TodayItem.Ref: TodayItem]
 
-    var tray: [StreamItem] { stream?.tray ?? [] }
-    var doneToday: [StreamItem] { stream?.doneToday ?? [] }
-
-    init(stream: UnifiedStream?, groups: [UnifiedStream.Group]) {
-        self.stream = stream
+    init(groups: [TodayGroup], counts: TodayCounts) {
         self.groups = groups
-        let rows = groups.flatMap(\.items) + (stream?.tray ?? [])
+        self.counts = counts
+        let rows = groups.flatMap(\.items)
         order = rows.map(\.id)
         items = Dictionary(rows.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
     }
 
-    /// The rows of the references, in the order of the list.
-    func rows(_ refs: Set<StreamItem.Ref>) -> [StreamItem] {
+    func rows(_ refs: Set<TodayItem.Ref>) -> [TodayItem] {
         order.filter(refs.contains).compactMap { items[$0] }
     }
 }
 
-/// The state of Today and the verbs of its rows, such as Keep, Done, File, and Send.
-///
-/// The model holds the list and the counts. It builds them again only when
-/// an input changes: the feeds, the captures, the clipboard, the files, the
-/// read articles that stay, the lens, the scope, the search, or the day.
-/// The selection holds the rows of the list, of any kind. The verbs act on
-/// the selected rows, or on one row from its buttons and menus.
+/// The state of Today and the verbs of its rows.
 @MainActor @Observable
 final class TodayModel {
 
@@ -102,28 +81,22 @@ final class TodayModel {
 
     static let undoSeconds: TimeInterval = 5
     let model: AppModel
-    var selection: Set<StreamItem.Ref> = []
-    /// The row that Shift-click and Shift-arrow extend the selection from.
-    var anchor: StreamItem.Ref?
-    /// True while Command-click or Shift selects several rows. The floating bar shows.
+    var selection: Set<TodayItem.Ref> = []
+    var anchor: TodayItem.Ref?
     var multiple = false
-    /// The words of the search field.
     var query = ""
-    /// The read articles that stay in the list until the list shows again,
-    /// as in NetNewsWire.
+    /// Read articles kept visible until the list reloads on appear or scope change.
     private(set) var keeping: Set<String> = []
     var undo: UndoOffer?
-    /// The rows that the File picker files. The picker shows while it is not empty.
-    var filing: [StreamItem] = []
+    var filing: [TodayItem] = []
     @ObservationIgnored private var undoTimer: Timer?
-    /// The count of stream builds, for the tests.
     @ObservationIgnored private(set) var builds = 0
-    @ObservationIgnored private var inputCache: (key: InputKey, value: UnifiedStream.Input)?
+    @ObservationIgnored private var inputCache: (key: InputKey, value: TodayListBuilder.Input)?
     @ObservationIgnored private var listCache: (key: ListKey, value: TodayList)?
-    @ObservationIgnored private var countsCache: (key: CountsKey, value: UnifiedStream.Counts)?
+    @ObservationIgnored private var countsCache: (key: CountsKey, value: TodayCounts)?
     @ObservationIgnored private var olderCache: (key: OlderKey, value: Bool)?
 
-    private var store: CaptureStore { model.store }
+    private var notes: NotesStore { model.notes }
     private var feeds: FeedStore { model.feeds }
     private var messages: Messages { model.messages }
     private var undoManager: UndoManager { model.undoManager }
@@ -134,92 +107,84 @@ final class TodayModel {
         self.model = model
     }
 
-    // MARK: - Stream
+    // MARK: - List
 
-    func list(lens: UnifiedStream.Lens, scope: PaperScope, now: Date = Date()) -> TodayList {
+    func list(lens: TodayLens, scope: PaperScope, now: Date = Date()) -> TodayList {
         let key = ListKey(input: inputKey, lens: lens, scope: scope, query: query, day: Calendar.current.startOfDay(for: now))
         if let listCache, listCache.key == key { return listCache.value }
         let value: TodayList
         switch scope {
-        case .done:
-            value = TodayList(stream: nil, groups: UnifiedStream.done(notes: store.notes, query: query))
-        case .today(let section):
-            let stream = build(lens: lens, section: section, query: query, now: now)
-            value = TodayList(stream: stream, groups: stream.groups)
-        case .allUnread, .feed, .sources, .folder, .sessions, .hackerNews:
-            value = TodayList(stream: nil, groups: [])
+        case .today(let folder):
+            let built = build(lens: lens, folder: folder, query: query, now: now)
+            value = TodayList(groups: built.groups, counts: built.counts)
+        default:
+            value = TodayList(groups: [], counts: TodayCounts(lenses: [:], folders: [:], open: 0))
         }
         listCache = (key, value)
         return value
     }
 
-    /// The counts of everything, with no search: the Today tab and the Today index show them.
-    func counts(now: Date = Date()) -> UnifiedStream.Counts {
+    func counts(now: Date = Date()) -> TodayCounts {
         let key = CountsKey(input: inputKey, day: Calendar.current.startOfDay(for: now))
         if let countsCache, countsCache.key == key { return countsCache.value }
-        let counts: UnifiedStream.Counts
-        if let listCache, listCache.key.counts == key, listCache.key.scope == .today(section: nil), listCache.key.query.isEmpty,
-           let stream = listCache.value.stream {
-            counts = stream.counts
+        let counts: TodayCounts
+        if let listCache, listCache.key.counts == key, listCache.key.scope == .today(section: nil), listCache.key.query.isEmpty {
+            counts = listCache.value.counts
         } else {
-            counts = build(lens: .all, section: nil, query: "", now: now).counts
+            counts = build(lens: .all, folder: nil, query: "", now: now).counts
         }
         countsCache = (key, counts)
         return counts
     }
 
-    /// True while a feed that is On has unread articles older than the days
-    /// that Today shows. Feeds › All Unread shows them.
     func hasOlderUnread(now: Date = Date()) -> Bool {
         let key = OlderKey(feeds: feeds.revision, day: Calendar.current.startOfDay(for: now))
         if let olderCache, olderCache.key == key { return olderCache.value }
-        let value = feeds.olderUnreadCount(days: UnifiedStream.articleDays, now: now) > 0
+        let value = feeds.olderUnreadCount(days: TodayListBuilder.articleDays, now: now) > 0
         olderCache = (key, value)
         return value
     }
 
-    /// The reader opens an article row. The row stays in the list, read,
-    /// until the list shows again.
     func open(article id: String) {
         if !keeping.contains(id) { keeping.insert(id) }
     }
 
-    /// The list shows again, or shows another scope. The read articles leave it.
     func resetKeeping() {
         if !keeping.isEmpty { keeping.removeAll() }
     }
 
     private var inputKey: InputKey {
-        InputKey(feeds: feeds.revision, store: store.revision, clipboard: model.clipboard.revision,
-                 keeping: keeping)
+        InputKey(feeds: feeds.revision, notes: notes.revision, keeping: keeping)
     }
 
-    private func build(lens: UnifiedStream.Lens, section: String?, query: String, now: Date) -> UnifiedStream {
+    private func build(lens: TodayLens, folder: String?, query: String, now: Date) -> (groups: [TodayGroup], counts: TodayCounts) {
         builds += 1
-        return UnifiedStream(input(), lens: lens, section: section, query: query, now: now)
+        return TodayListBuilder.build(input(), lens: lens, folder: folder, query: query, now: now)
     }
 
-    private func input() -> UnifiedStream.Input {
+    private func input() -> TodayListBuilder.Input {
         let key = inputKey
         if let inputCache, inputCache.key == key { return inputCache.value }
-        let value = UnifiedStream.Input(notes: store.notes, clips: model.clipboard.entries,
-                                        articles: feeds.articles(.allUnread, keeping: keeping), feeds: feeds.feeds)
+        let value = TodayListBuilder.Input(
+            notes: notes.all(),
+            unreadArticles: feeds.articles(.allUnread, keeping: keeping),
+            savedArticles: feeds.articles(.saved),
+            favoriteArticles: feeds.articles(.favorites),
+            feeds: feeds.feeds
+        )
         inputCache = (key, value)
         return value
     }
 
     // MARK: - Selection
 
-    /// Selects one row and ends a selection of several.
-    func select(_ ref: StreamItem.Ref) {
+    func select(_ ref: TodayItem.Ref) {
         selection = [ref]
         anchor = ref
         multiple = false
     }
 
-    /// Command-click adds or removes a row. Shift-click selects the rows from
-    /// the anchor to the row.
-    func extend(to ref: StreamItem.Ref, range: Bool, in order: [StreamItem.Ref]) {
+    func extend(to ref: TodayItem.Ref, range: Bool, in order: [TodayItem.Ref]) {
         if range, let anchor, let start = order.firstIndex(of: anchor), let end = order.firstIndex(of: ref) {
             selection.formUnion(order[min(start, end)...max(start, end)])
         } else {
@@ -229,8 +194,7 @@ final class TodayModel {
         multiple = !selection.isEmpty
     }
 
-    /// Up Arrow and Down Arrow. Shift adds the next row to the selection.
-    func move(_ delta: Int, extending: Bool, in order: [StreamItem.Ref]) {
+    func move(_ delta: Int, extending: Bool, in order: [TodayItem.Ref]) {
         guard let ref = order.step(from: anchor, by: delta) else { return }
         if extending {
             selection.insert(ref)
@@ -248,68 +212,44 @@ final class TodayModel {
         multiple = false
     }
 
-    /// Drops the selected rows that the list does not show any more.
-    func keepSelection(in order: [StreamItem.Ref]) {
+    func keepSelection(in order: [TodayItem.Ref]) {
         selection.formIntersection(order)
         if selection.isEmpty { multiple = false }
     }
 
-    // MARK: - Keep
+    // MARK: - Favorite & Read
 
-    /// Keeps the items: a capture gets the kept tag, an article becomes a kept
-    /// link capture, and a clipboard text becomes a kept note. When every
-    /// capture is kept already, Keep takes the mark away.
-    func keep(_ items: [StreamItem]) {
-        let captures = items.compactMap(\.note)
-        do {
-            if !captures.isEmpty, captures.count == items.count, captures.allSatisfy(\.isKept) {
-                try store.setKept(false, Set(captures.map(\.id)))
-                return messages.show("Not kept")
-            }
-            if !captures.isEmpty { try store.setKept(true, Set(captures.map(\.id))) }
-            for clip in items.compactMap(\.clip) { try model.clipboard.save(clip.id) }
-        } catch {
-            return messages.report(error)
-        }
+    func toggleFavorite(_ items: [TodayItem]) {
         let articles = items.compactMap(\.article)
-        if !articles.isEmpty, !model.articleActions.keep(articles) { return }
-        messages.show("Kept")
+        guard !articles.isEmpty else { return }
+        let allFav = articles.allSatisfy(\.isFavorite)
+        model.articleActions.toggleFavorite(articles)
+        messages.show(allFav ? "Removed favorite" : "Favorited")
     }
 
-    // MARK: - Done
-
-    /// Marks the items as done: a capture goes to Done, an article is read,
-    /// and a clipboard text leaves the tray. Undo shows for a few seconds.
-    func done(_ items: [StreamItem]) {
-        let captures = items.compactMap(\.note)
-        let reopen = !captures.isEmpty && captures.allSatisfy(\.isDone)
-        undoManager.beginUndoGrouping()
-        defer { undoManager.endUndoGrouping() }
-        do { try store.setDone(!reopen, Set(captures.map(\.id))) } catch { return messages.report(error) }
-        markRead(items)
-        dismissClips(items.compactMap(\.clip).map(\.id))
-        selection.subtract(items.map(\.id))
-        offerUndo(reopen ? "Reopened \(Self.count(items.count))" : "Done · \(Self.count(items.count))")
+    func toggleRead(_ items: [TodayItem]) {
+        let articles = items.compactMap(\.article)
+        guard !articles.isEmpty else { return }
+        let markUnread = articles.allSatisfy(\.read)
+        model.articleActions.setRead(!markUnread, ids: articles.map(\.id), undoable: true)
+        selection.subtract(articles.map { .article($0.id) })
+        offerUndo(markUnread ? "Marked unread · \(Self.count(articles.count))" : "Marked read · \(Self.count(articles.count))")
     }
 
     // MARK: - File
 
-    /// The places that the File picker offers for a search.
     func fileTargets(query: String) -> [FileTarget] {
-        FileTarget.targets(sections: store.sections, roots: model.library.wikiPaths, active: model.library.wikiPath,
+        FileTarget.targets(noteFolders: notes.folders(), roots: model.library.wikiPaths, active: model.library.wikiPath,
                            folders: model.library.folders, files: model.library.files, query: query)
     }
 
-    /// Files the items. A section takes the captures, and keeps an article or
-    /// a clipboard text as a capture in it. A folder saves the items as a new
-    /// file, and a file takes them at its end. Then the items are done.
     @discardableResult
-    func file(_ items: [StreamItem], to target: FileTarget, now: Date = Date()) -> Bool {
+    func file(_ items: [TodayItem], to target: FileTarget, now: Date = Date()) -> Bool {
         guard !items.isEmpty else { return false }
         undoManager.beginUndoGrouping()
         defer { undoManager.endUndoGrouping() }
         do {
-            messages.show(try file(items, to: target, now: now))
+            messages.show(try fileItems(items, to: target, now: now))
         } catch {
             messages.report(error)
             return false
@@ -318,79 +258,51 @@ final class TodayModel {
         return true
     }
 
-    /// Files the items, and returns the message for the reader.
-    private func file(_ items: [StreamItem], to target: FileTarget, now: Date) throws -> String {
+    private func fileItems(_ items: [TodayItem], to target: FileTarget, now: Date) throws -> String {
         switch target {
-        case .section(let section):
-            try store.move(Set(items.compactMap(\.note).map(\.id)), to: section)
-            let articles = items.compactMap(\.article)
-            if !articles.isEmpty {
-                try model.articleActions.capture(articles, to: section)
-                markRead(items)
+        case .noteFolder(let folder):
+            for note in items.compactMap(\.note) {
+                try notes.move(id: note.id, to: folder)
             }
-            for clip in items.compactMap(\.clip) {
-                try store.add(clip.text, section: section, source: Note.clipboardSource)
-            }
-            return "Filed in \(section)"
+            return "Moved to \(folder)"
         case .folder(let root, let folder):
             let title = items.count == 1 ? Self.fileTitle(items[0]) : "Notes \(CaptureText.day(now))"
             let text = items.count == 1 ? fileText(items[0], now: now) : items.map { appendText($0) }.joined(separator: "\n")
-            try model.articleActions.saveAsFile(text, named: ArticleMarkdown.fileName(for: title), root: root, folder: folder,
-                                                for: items.compactMap(\.note))
-            try finishFiling(items)
+            try model.articleActions.saveAsFile(text, named: ArticleMarkdown.fileName(for: title), root: root, folder: folder)
+            markRead(items)
             return "Saved to " + target.title
         case .file(let path):
             let file = model.library.vault.root.appendingPathComponent(path).path
-            try model.articleActions.append(items.map { appendText($0) }.joined(separator: "\n"), toFile: file,
-                                            for: items.compactMap(\.note))
-            try finishFiling(items)
+            try model.articleActions.append(items.map { appendText($0) }.joined(separator: "\n"), toFile: file)
+            markRead(items)
             return "Added to " + path
         }
     }
 
     // MARK: - Send
 
-    /// Opens a draft with a skill of a folder for each item, or with the
-    /// default skill of each item. An article goes as its link. A clipboard
-    /// text goes to Inbox first.
-    func send(_ items: [StreamItem], action: SkillFolders.Action?) {
+    func send(_ items: [TodayItem], action: SkillFolders.Action?) {
         for item in items {
             do {
-                var session: AgentSession?
-                if let clip = item.clip {
-                    session = try model.send.clip(clip, from: model.clipboard, action: action)
-                } else if let note = sendable(item) {
-                    session = try model.send.note(note, action: action)
-                }
-                if let session { messages.show("Draft in \(session.folderName)") }
+                let body = Self.sendText(item)
+                guard !body.isEmpty else { continue }
+                let session = try model.send.text(body, action: action)
+                messages.show("Draft in \(session.folderName)")
             } catch {
                 messages.report(error)
             }
         }
     }
 
-    /// Opens a new session about the item, with the text of the item in the message field.
-    func ask(_ item: StreamItem) {
-        guard let note = sendable(item) else { return }
-        model.agents.openDraft(text: note.text + "\n\n", folder: model.library.agentFolder, noteID: note.id)
+    func ask(_ item: TodayItem) {
+        let body = Self.sendText(item)
+        guard !body.isEmpty else { return }
+        model.agents.openDraft(text: body + "\n\n", folder: model.library.agentFolder)
     }
 
-    // MARK: - Merge, Copy, and Delete
+    // MARK: - Copy and Delete
 
-    /// Joins the selected captures into the first one.
-    func merge(_ items: [StreamItem]) {
-        let ids = items.compactMap(\.note).map(\.id)
-        guard ids.count > 1 else { return }
-        do {
-            select(.note(try store.merge(ids).id))
-            messages.show("Notes merged")
-        } catch {
-            messages.report(error)
-        }
-    }
-
-    /// Copies the text of each item: the text of a note, and the link of a link or an article.
-    func copy(_ items: [StreamItem], asList: Bool = false, to pasteboard: NSPasteboard = .general) {
+    func copy(_ items: [TodayItem], asList: Bool = false, to pasteboard: NSPasteboard = .general) {
         let texts = items.map(Self.copyText)
         let text = asList
             ? texts.enumerated().map { "\($0.offset + 1). " + $0.element.replacingOccurrences(of: "\n", with: "\n   ") }.joined(separator: "\n\n")
@@ -398,38 +310,39 @@ final class TodayModel {
         messages.copy(text, to: pasteboard)
     }
 
-    /// True for a row that Delete removes: a capture or a clipboard text.
-    /// An article has no Delete.
-    static func canDelete(_ ref: StreamItem.Ref) -> Bool {
-        switch ref {
-        case .note, .clip: return true
-        case .article: return false
-        }
+    static func canDelete(_ item: TodayItem) -> Bool {
+        if item.note != nil { return true }
+        return item.article?.isSaved == true
     }
 
-    /// Deletes the captures, with Undo, and takes the clipboard texts out of
-    /// the tray. Articles stay as they are.
-    func delete(_ items: [StreamItem]) {
-        let items = items.filter { Self.canDelete($0.id) }
-        guard !items.isEmpty else { return }
+    func delete(_ items: [TodayItem]) {
+        let deletable = items.filter(Self.canDelete)
+        guard !deletable.isEmpty else { return }
         undoManager.beginUndoGrouping()
         defer { undoManager.endUndoGrouping() }
-        do { try store.delete(items.compactMap(\.note).map(\.id)) } catch { return messages.report(error) }
-        dismissClips(items.compactMap(\.clip).map(\.id))
-        selection.subtract(items.map(\.id))
-        offerUndo("Deleted \(Self.count(items.count))")
+        do {
+            for note in deletable.compactMap(\.note) {
+                try notes.delete(id: note.id)
+            }
+        } catch {
+            return messages.report(error)
+        }
+        let savedArticles = deletable.compactMap(\.article).filter(\.isSaved)
+        if !savedArticles.isEmpty {
+            model.articleActions.delete(savedArticles)
+        }
+        selection.subtract(deletable.map(\.id))
+        offerUndo("Deleted \(Self.count(deletable.count))")
     }
 
     // MARK: - Feeds
 
-    /// Turns a feed off, so that its articles leave Today, with Undo. Sources shows the same switch.
     func hideInToday(feed id: String) {
-        guard let feed = feeds.feed(id), feed.mode == .on else { return }
+        guard let feed = feeds.feed(id), !feed.isSaved, feed.mode == .on else { return }
         setMode(.off, of: id)
         offerUndo("Hid \(feed.title) in Today")
     }
 
-    /// Sets the mode of a feed, with an undo step that sets the mode before.
     private func setMode(_ mode: FeedMode, of id: String) {
         guard let old = feeds.feed(id)?.mode, old != mode else { return }
         feeds.setMode(mode, of: id)
@@ -440,7 +353,6 @@ final class TodayModel {
 
     // MARK: - Undo
 
-    /// Runs Edit > Undo from the Undo button, while it shows.
     func runUndo() {
         guard undo != nil else { return }
         undo = nil
@@ -461,78 +373,47 @@ final class TodayModel {
 
     // MARK: - Private
 
-    /// A note that a skill can take: the capture, or a note that is not
-    /// saved and holds the link of an article.
-    private func sendable(_ item: StreamItem) -> Note? {
-        if let note = item.note { return note }
-        if let clip = item.clip { return Note(text: clip.text, section: store.activeSection) }
-        let text = item.article?.url ?? ""
-        return text.isEmpty ? nil : Note(text: text, section: store.activeSection)
-    }
-
-    /// Marks the filed items as done.
-    private func finishFiling(_ items: [StreamItem]) throws {
-        try store.setDone(true, Set(items.compactMap(\.note).map(\.id)))
-        markRead(items)
-        dismissClips(items.compactMap(\.clip).map(\.id))
-    }
-
-    /// Marks the unread articles of the items as read, with an undo step.
-    private func markRead(_ items: [StreamItem]) {
+    private func markRead(_ items: [TodayItem]) {
         model.articleActions.setRead(true, ids: items.compactMap(\.article).filter { !$0.read }.map(\.id), undoable: true)
     }
 
-    /// Takes the texts out of the clipboard tray, with an undo step that puts them back.
-    private func dismissClips(_ ids: [UUID]) {
-        let entries = ids.compactMap { model.clipboard.dismiss($0) }
-        guard !entries.isEmpty else { return }
-        undoManager.registerUndo(withTarget: self) { today in today.restoreClips(entries) }
-    }
-
-    private func restoreClips(_ entries: [ClipboardEntry]) {
-        entries.forEach(model.clipboard.restore)
-        undoManager.registerUndo(withTarget: self) { today in today.dismissClips(entries.map(\.id)) }
-    }
-
-    private func fileText(_ item: StreamItem, now: Date) -> String {
+    private func fileText(_ item: TodayItem, now: Date) -> String {
         switch item.kind {
-        case .link:
-            guard let note = item.note, let url = note.articleURL else { return item.title }
-            return ArticleMarkdown.file(title: item.title, url: url, children: store.children(of: note.id),
-                                        parts: ArticleMarkdown.Parts(), date: now)
         case .article:
             guard let article = item.article, let url = URL(string: article.url) else { return item.title }
-            let summary = article.summary.trimmingCharacters(in: .whitespacesAndNewlines)
-            return ArticleMarkdown.file(title: article.title, url: url, children: [], parts: ArticleMarkdown.Parts(), date: now)
-                + (summary.isEmpty ? "" : "\n" + summary + "\n")
-        case .note, .clip:
-            let text = item.note?.text ?? item.clip?.text ?? item.title
+            return ArticleMarkdown.file(title: article.title, url: url, summary: article.summary, date: now)
+        case .note:
+            let text = item.note?.body ?? item.title
             return text.hasSuffix("\n") ? text : text + "\n"
         }
     }
 
-    private func appendText(_ item: StreamItem) -> String {
+    private func appendText(_ item: TodayItem) -> String {
         switch item.kind {
-        case .link, .article:
+        case .article:
             let url = item.url?.absoluteString ?? item.article?.url ?? ""
-            let quotes = item.note.map { ReadingList.highlights(in: store.children(of: $0.id)) } ?? []
             return "- [\(Self.linkTitle(item.title))](\(url))\n"
-                + quotes.map { "  > " + RowNotes.quote(of: $0).replacingOccurrences(of: "\n", with: " ") + "\n" }.joined()
-        case .note, .clip:
-            let text = item.note?.text ?? item.clip?.text ?? item.title
+        case .note:
+            let text = item.note?.body ?? item.title
             return text.hasSuffix("\n") ? text : text + "\n"
         }
     }
 
-    private static func copyText(_ item: StreamItem) -> String {
+    private static func copyText(_ item: TodayItem) -> String {
         switch item.kind {
-        case .note: return item.note?.text ?? item.title
-        case .clip: return item.clip?.text ?? item.title
-        case .link, .article: return item.url?.absoluteString ?? item.article?.url ?? item.title
+        case .note: return item.note?.body ?? item.title
+        case .article: return item.url?.absoluteString ?? item.article?.url ?? item.title
         }
     }
 
-    private static func fileTitle(_ item: StreamItem) -> String {
+    private static func sendText(_ item: TodayItem) -> String {
+        switch item.kind {
+        case .note: return item.note?.body ?? ""
+        case .article: return item.article?.url ?? ""
+        }
+    }
+
+    private static func fileTitle(_ item: TodayItem) -> String {
         CaptureText.firstLine(item.title)
     }
 
@@ -550,14 +431,13 @@ final class TodayModel {
 private extension TodayModel {
     struct InputKey: Equatable {
         let feeds: Int
-        let store: Int
-        let clipboard: Int
+        let notes: Int
         let keeping: Set<String>
     }
 
     struct ListKey: Equatable {
         let input: InputKey
-        let lens: UnifiedStream.Lens
+        let lens: TodayLens
         let scope: PaperScope
         let query: String
         let day: Date
@@ -570,7 +450,6 @@ private extension TodayModel {
         let day: Date
     }
 
-    /// The counts do not change with the lens, the scope, or the search.
     struct CountsKey: Equatable {
         let input: InputKey
         let day: Date

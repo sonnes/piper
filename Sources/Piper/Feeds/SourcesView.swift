@@ -1,5 +1,4 @@
 import AppKit
-import Captures
 import Feeds
 import History
 import PiperCore

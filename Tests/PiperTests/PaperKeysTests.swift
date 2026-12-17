@@ -1,5 +1,4 @@
 import AppKit
-import Captures
 import XCTest
 @testable import Piper
 
@@ -8,16 +7,16 @@ import XCTest
 final class PaperKeysTests: XCTestCase {
 
     private func entries(_ tab: PaperTab) -> [IndexEntry] {
-        IndexEntry.entries(tab: tab, sections: ["Inbox", "Work"], feeds: ["https://a.example/feed", "https://b.example/feed"],
+        IndexEntry.entries(tab: tab, sections: ["Notes", "Work"], feeds: ["https://a.example/feed", "https://b.example/feed"],
                            sessionFolders: ["/notes", "/talks"])
     }
 
     // MARK: - Index
 
-    func testTheTodayIndexListsTheLensesTheSectionsAndDone() {
+    func testTheTodayIndexListsTheLensesAndFolders() {
         XCTAssertEqual(entries(.today), [
-            .lens(.all), .lens(.notes), .lens(.reading), .lens(.kept),
-            .scope(.today(section: "Inbox")), .scope(.today(section: "Work")), .scope(.done)
+            .lens(.all), .lens(.notes), .lens(.saved), .lens(.favorites),
+            .scope(.today(section: "Notes")), .scope(.today(section: "Work"))
         ])
     }
 
@@ -46,34 +45,32 @@ final class PaperKeysTests: XCTestCase {
     }
 
     func testTheCurrentRowOfTodayIsItsLens() {
-        XCTAssertEqual(IndexEntry.current(scope: .today(section: nil), lens: .reading), .lens(.reading))
-        XCTAssertEqual(IndexEntry.current(scope: .today(section: "Work"), lens: .reading), .scope(.today(section: "Work")))
-        XCTAssertEqual(IndexEntry.current(scope: .done, lens: .notes), .scope(.done))
+        XCTAssertEqual(IndexEntry.current(scope: .today(section: nil), lens: .saved), .lens(.saved))
+        XCTAssertEqual(IndexEntry.current(scope: .today(section: "Work"), lens: .saved), .scope(.today(section: "Work")))
     }
 
     func testTheBracketKeysGoRoundTheRowsOfTheIndex() {
         let rows = entries(.today)
-        XCTAssertEqual(IndexEntry.cycle(.lens(.kept), by: 1, in: rows), .scope(.today(section: "Inbox")))
-        XCTAssertEqual(IndexEntry.cycle(.lens(.all), by: -1, in: rows), .scope(.done))
+        XCTAssertEqual(IndexEntry.cycle(.lens(.favorites), by: 1, in: rows), .scope(.today(section: "Notes")))
+        XCTAssertEqual(IndexEntry.cycle(.lens(.all), by: -1, in: rows), .scope(.today(section: "Work")))
         XCTAssertEqual(IndexEntry.cycle(.scope(.sessions("/notes")), by: 1, in: entries(.agents)), .scope(.sessions("/talks")))
         XCTAssertNil(IndexEntry.cycle(.scope(.folder), by: 1, in: entries(.folder("/notes/Talks"))))
     }
 
     // MARK: - Number Keys
 
-    /// Today is Command-1, Feeds is Command-2, and Hacker News is Command-3, so each folder tab comes after them.
+    /// Today is Command-1 and Feeds is Command-2, so each folder tab comes after them.
     func testFeedsIsTheSecondTabAndTheFolderNumbersFollowIt() {
         let tabs = PaperTab.column(folders: ["/notes", "/talks"], showsAgents: false)
-        XCTAssertEqual(tabs, [.today, .feeds, .hackerNews, .folder("/notes"), .folder("/talks")])
+        XCTAssertEqual(tabs, [.today, .feeds, .folder("/notes"), .folder("/talks")])
         XCTAssertEqual(PaperTab.number(of: .today, in: tabs), 1)
         XCTAssertEqual(PaperTab.number(of: .feeds, in: tabs), 2)
-        XCTAssertEqual(PaperTab.number(of: .hackerNews, in: tabs), 3)
-        XCTAssertEqual(PaperTab.number(of: .folder("/notes"), in: tabs), 4)
+        XCTAssertEqual(PaperTab.number(of: .folder("/notes"), in: tabs), 3)
         XCTAssertNil(PaperTab.number(of: .agents, in: tabs))
         let withAgents = PaperTab.column(folders: ["/notes"], showsAgents: true)
-        XCTAssertEqual(withAgents, [.today, .feeds, .hackerNews, .agents, .folder("/notes")])
+        XCTAssertEqual(withAgents, [.today, .feeds, .agents, .folder("/notes")])
         XCTAssertEqual(PaperTab.number(of: .feeds, in: withAgents), 2)
-        XCTAssertEqual(PaperTab.number(of: .folder("/notes"), in: withAgents), 5)
+        XCTAssertEqual(PaperTab.number(of: .folder("/notes"), in: withAgents), 4)
     }
 
     // MARK: - Scroll

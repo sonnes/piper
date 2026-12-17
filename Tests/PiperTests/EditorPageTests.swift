@@ -1,5 +1,5 @@
 import AppKit
-import Captures
+import Notes
 import Vault
 import WebKit
 import XCTest
@@ -49,8 +49,7 @@ final class EditorPageTests: XCTestCase {
         page.show(EditorPane.request(for: session, files: model.files, source: source), session: ObjectIdentifier(session),
                   revision: session.revision,
                   theme: EditorTheme(theme: .paper, font: .serif, size: 18, appearance: .light),
-                  anchor: model.files.requestedAnchor, anchorRequest: model.files.anchorRequest,
-                  notes: model.files.fileNotes(session.document))
+                  anchor: model.files.requestedAnchor, anchorRequest: model.files.anchorRequest)
     }
 
     private func evaluate(_ page: EditorPage, _ script: String) async throws -> Any? {
@@ -221,7 +220,7 @@ final class EditorPageTests: XCTestCase {
         XCTAssertTrue(saved.contains("[^1]: The source."), "The footnote stays: \(saved)")
     }
 
-    func testTheSelectionBarHighlightsAndAddsANote() async throws {
+    func testTheSelectionBarHighlightsInTheFile() async throws {
         let model = try makeModel([("Tea.md", "# Tea\n\nGreen tea has less caffeine than coffee.\n")])
         model.files.openDocument("Tea.md")
         let page = try await load(model)
@@ -239,56 +238,20 @@ final class EditorPageTests: XCTestCase {
             (try String(contentsOf: self.root.appendingPathComponent("Tea.md"), encoding: .utf8))
                 .contains("==less caffeine==")
         }
-
-        try await waitFor("The selection bar shows again.") {
-            try await self.select("less caffeine", in: page)
-            return try await self.evaluate(page, "!!document.querySelector('.piper-selbar')") as? Bool == true
-        }
-        _ = try await evaluate(page, "[...document.querySelectorAll('.piper-selbar button')].find(b => b.textContent === 'Note').click()")
-        try await waitFor("The note line shows.") {
-            try await self.evaluate(page, "!!document.querySelector('.piper-askline input')") as? Bool == true
-        }
-        _ = try await evaluate(page, """
-        (() => {
-          const input = document.querySelector('.piper-askline input');
-          Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(input, 'Check the source.');
-          input.dispatchEvent(new Event('input', { bubbles: true }));
-          input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
-        })()
-        """)
-        try await waitFor("Piper saves the note.") {
-            model.store.notes.contains { $0.text.contains("Check the source.") }
-        }
-        let note = try XCTUnwrap(model.store.notes.first { $0.text.contains("Check the source.") })
-        let parent = try XCTUnwrap(model.store.notes.first { $0.id == note.parent })
-        XCTAssertEqual(parent.sourceURLs, [model.files.fileLink("Tea.md")])
-        XCTAssertEqual(note.anchor?.quote, "less caffeine")
-
-        try show(page, model)
-        try await waitFor("The page shows the card.") {
-            (try await self.evaluate(page, "document.querySelector('.piper-card.mine')?.textContent") as? String)?
-                .contains("Check the source.") == true
-        }
     }
 
-    func testThePageShowsTheFileAndTheNotesAgainAfterACrash() async throws {
+    func testThePageShowsTheFileAgainAfterACrash() async throws {
         let model = try makeModel([("Tea.md", "# Tea\n\nGreen tea has less caffeine than coffee.\n")])
         model.files.openDocument("Tea.md")
-        let parent = try model.store.pageNote(for: model.files.fileLink("Tea.md"), title: "Tea", source: ReaderAssistant.source)
-        try model.reader.highlight(NoteAnchor(quote: "less caffeine", block: 1, offset: 14), color: ReaderAssistant.colors[0],
-                                   in: parent.id, comment: "Check the source.")
         let page = try await load(model)
         try show(page, model)
-        let card = "document.querySelector('.piper-card.mine')?.textContent"
-        try await waitFor("The page shows the card.") {
-            (try await self.evaluate(page, card) as? String)?.contains("Check the source.") == true
+        try await waitFor("The editor shows the file.") {
+            try await self.editorText(page)?.contains("less caffeine") == true
         }
 
         page.webView.navigationDelegate?.webViewWebContentProcessDidTerminate?(page.webView)
-        try await waitFor("The page loads again with the file and the card.") {
-            let text = try await self.editorText(page)
-            let shown = try await self.evaluate(page, card) as? String
-            return text?.contains("less caffeine") == true && shown?.contains("Check the source.") == true
+        try await waitFor("The page loads again with the file.") {
+            try await self.editorText(page)?.contains("less caffeine") == true
         }
     }
 

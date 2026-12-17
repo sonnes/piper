@@ -285,8 +285,7 @@ final class SessionRunnerTests: XCTestCase {
     func testSessionsSurviveARestartAndActiveOnesBecomeIdle() async throws {
         let storage = MemorySessionStorage()
         let runner = runner(try fakeClaude(turn: Self.result), storage: storage)
-        let note = UUID()
-        let done = runner.newSession(in: folder.path, noteID: note, command: SlashCommand(name: "capture", arguments: "x"))
+        let done = runner.newSession(in: folder.path, command: SlashCommand(name: "capture", arguments: "x"))
         runner.send("/capture x", to: done)
         try await wait { done.state == .idle }
         runner.agents = [ClaudeCodeConnection.agent(executable: try fakeClaude(turn: ""))]
@@ -296,7 +295,7 @@ final class SessionRunnerTests: XCTestCase {
         let reopened = SessionRunner(storage: storage)
 
         XCTAssertEqual(reopened.sessions.map(\.id), [active.id, done.id])
-        XCTAssertEqual(reopened.latestSession(for: note)?.state, .idle)
+        XCTAssertEqual(reopened.session(done.id)?.state, .idle)
         XCTAssertEqual(reopened.session(active.id)?.state, .idle)
         guard case .result(_, let result)? = reopened.session(active.id)?.blocks.last else { return XCTFail("No result") }
         XCTAssertEqual(result.failure, "Piper quit before the turn finished.")

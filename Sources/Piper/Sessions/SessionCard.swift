@@ -1,14 +1,14 @@
 import Agents
-import Captures
 import AppKit
+import Notes
 import SwiftUI
 
-/// What the reader paper with the focus shows: a file, a note, or nothing.
-/// The session card takes a file as context, and shows the sessions of a note.
+/// What the reader paper with the focus shows: a file, a note, an article, or nothing.
 enum SkillTarget: Equatable {
     /// A file in the folder. The argument is its path.
     case page(String)
-    case note(UUID)
+    case note(String)
+    case article(String)
     case folder
 }
 
@@ -37,45 +37,31 @@ struct SessionTarget {
         return nil
     }
 
-    /// The note on the screen, if any.
-    var noteID: UUID? {
-        if case .note(let id) = model.actionTarget { return id }
-        return nil
-    }
-
-    /// The sessions of the open note, the newest change first. The hidden
-    /// sessions of the Reader margin are not here.
-    var noteSessions: [AgentSession] {
-        guard let noteID else { return [] }
-        return runner.sessions.filter { $0.noteID == noteID && $0.purpose == .session }.sorted { $0.updatedAt > $1.updatedAt }
-    }
-
     /// The folder of the session, the page, or the default folder.
     var folder: String {
-        if noteID != nil, let session { return session.folder }
-        if let id = model.selectedSession, let session = runner.session(id), session.noteID != nil { return session.folder }
-        return page == nil ? model.library.agentFolder : model.library.vault.root.path
+        page == nil ? model.library.agentFolder : model.library.vault.root.path
     }
 
     var session: AgentSession? {
-        if let noteID {
-            if let id = model.selectedSession, let session = runner.session(id), session.noteID == noteID { return session }
-            if model.newSessionNote == noteID { return nil }
-            return noteSessions.first
-        }
         guard let id = model.selectedSession, let session = runner.session(id), session.folder == folder else { return nil }
         return session
     }
 
-    /// The open file, or the link or the text of the open note.
+    /// The open file, the open article link, or the text of the open note.
     var screenItem: ScreenItem? {
-        if let page { return ScreenItem(item: .file(page), title: URL(fileURLWithPath: page).lastPathComponent) }
-        guard let noteID, let note = model.store.notes.first(where: { $0.id == noteID }) else { return nil }
-        if note.isArticle, let url = note.articleURL {
+        switch model.actionTarget {
+        case .page(let path):
+            return ScreenItem(item: .file(path), title: URL(fileURLWithPath: path).lastPathComponent)
+        case .note(let id):
+            guard let note = model.notes.note(id: id) else { return nil }
+            return ScreenItem(item: .note(note.body), title: note.displayTitle)
+        case .article(let id):
+            guard let article = model.feeds.article(id), let url = URL(string: article.url) else { return nil }
             let item = ContextItem.link(url)
-            return ScreenItem(item: item, title: note.reading?.title.map(CaptureText.firstLine) ?? item.label)
+            return ScreenItem(item: item, title: article.title.isEmpty ? item.label : article.title)
+        case .folder:
+            return nil
         }
-        return ScreenItem(item: .note(note.text), title: CaptureText.firstLine(note.text))
     }
 }
 
@@ -116,11 +102,10 @@ struct SessionCard: View {
         VStack(spacing: 0) {
             header(session, folder: target.folder)
             Rule()
-            SessionPane(model: model, session: session, folder: target.folder, noteID: target.noteID,
+            SessionPane(model: model, session: session, folder: target.folder,
                         screenItem: target.screenItem,
                         started: { session in
                             model.selectedSession = session.id
-                            model.newSessionNote = nil
                         })
         }
         .background(detached ? AnyShapeStyle(PiperTheme.paper) : AnyShapeStyle(.regularMaterial))
@@ -154,7 +139,7 @@ struct SessionCard: View {
     private func sessionMenu(_ session: AgentSession?, folder: String) -> some View {
         Menu {
             Button("New Session") { newSession() }
-            let sessions = target.noteID == nil ? runner.sessions(in: folder) : target.noteSessions
+            let sessions = runner.sessions(in: folder)
             if !sessions.isEmpty { Divider() }
             ForEach(sessions.prefix(Metrics.menuSessionLimit)) { item in
                 Button {
@@ -175,7 +160,6 @@ struct SessionCard: View {
 
     private func newSession() {
         model.selectedSession = nil
-        model.newSessionNote = target.noteID
     }
 
     /// The top edge of the card. Drag it to change the height.

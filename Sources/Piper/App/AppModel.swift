@@ -1,35 +1,34 @@
-import AppKit
 import Agents
+import AppKit
+import Feeds
+import Notes
 import Observation
 import PiperCore
-import Captures
-import CapturesDatabase
-import Feeds
+import PiperDatabase
 import Vault
 
 @MainActor @Observable
 final class AppModel {
     /// The messages that the toast shows.
     let messages: Messages
-    let store: CaptureStore
+    /// The single SQLite database backing feeds, notes, cached pages, and sessions.
+    let database: PiperDatabase?
+    let notes: NotesStore
     /// The undo stack of the app. Edit > Undo, Command-Z, and the Undo button of Today use it.
-    var undoManager: UndoManager { store.undoManager }
-    let clipboard: ClipboardInbox
+    var undoManager: UndoManager { notes.undoManager }
     let agents: AgentSettings
     /// The folders with skills, which Send runs.
     let skills: SkillFolders
     let send: Send
-    /// The highlights and questions of link captures.
-    let reader: ReaderAssistant
-    /// The subscriptions and their articles.
+    /// The subscriptions, their articles, and the built-in `saved` feed.
     let feeds: FeedStore
-    /// Keep, open in the browser, copy the link, and open as a paper, for a feed article.
+    /// State changes, open in the browser, copy link, and save as file for articles.
     let articleActions: ArticleActions
     /// The icon of each site, for the rows of Today and Sources.
     let favicons: FaviconStore
     /// The sites of browser history and their feeds.
     let siteScan: SiteScan
-    /// The tab of each link capture and the place that its Reader tab scrolls to.
+    /// The tab (Reader or Web) of each open article.
     let articleTabs: ArticleTabs
     /// The one way for a part of the model to open a paper.
     let papers: PaperOpener
@@ -39,9 +38,9 @@ final class AppModel {
     let library: Library
     let files: FileEditor
 
-    // MARK: - Captures
+    // MARK: - Notes
 
-    var captureEdits: [UUID: CaptureEditSession] = [:]
+    var noteEdits: [UUID: NoteEditSession] = [:]
     var composerDraft: String {
         didSet { preferences.set(composerDraft, forKey: AppDefaults.Key.composerDraft) }
     }
@@ -59,9 +58,6 @@ final class AppModel {
     var actionTarget = SkillTarget.folder
     /// The session that the session card and the Sessions list show. Nil starts a new session.
     var selectedSession: UUID?
-    /// The note whose session card the reader cleared with New Session. The
-    /// card stays empty for that note until a message starts a session.
-    var newSessionNote: UUID?
     /// The pill, the card, or the detached panel. The choice survives a restart.
     var sessionPresentation: SessionPresentation {
         didSet {
@@ -76,10 +72,12 @@ final class AppModel {
     @ObservationIgnored let preferences: UserDefaults
 
     /// - Parameters:
-    ///   - databaseURL: The note database. Nil uses the one in the data folder.
-    ///   - feeds: The feed store. A test that gives a database and no feed
-    ///     store gets a feed store in a temporary folder.
-    init(databaseURL: URL? = nil, wikiPath: String? = nil, preferences: UserDefaults = .standard, feeds: FeedStore? = nil) {
+    ///   - database: A custom `PiperDatabase` instance (for tests). When nil, opens `databaseURL`
+    ///     or the default `DataFolder.databaseURL` after running legacy migration if needed.
+    ///   - databaseURL: A custom database file URL (for tests). Also isolates favicons into a temp directory.
+    ///   - feeds: A custom `FeedStore` (for tests). When nil, shares the opened `PiperDatabase`.
+    init(database: PiperDatabase? = nil, databaseURL: URL? = nil, wikiPath: String? = nil,
+         preferences: UserDefaults = .standard, feeds: FeedStore? = nil) {
         self.preferences = preferences
         let messages = Messages()
         self.messages = messages
@@ -89,62 +87,82 @@ final class AppModel {
         let papers = PaperOpener()
         self.papers = papers
         let open: (PaperItem) -> Void = { papers.open($0) }
-        self.feeds = feeds ?? FeedStore(url: databaseURL == nil ? nil : FileManager.default.temporaryDirectory
-            .appendingPathComponent("PiperFeeds-\(UUID().uuidString)/Feeds.sqlite")) { [weak messages] in messages?.report($0) }
-        favicons = FaviconStore(folder: databaseURL == nil ? nil : FileManager.default.temporaryDirectory
-            .appendingPathComponent("PiperFavicons-\(UUID().uuidString)"))
-        let database = Result { try Database(url: databaseURL ?? DataFolder.url.appendingPathComponent("notes.sqlite")) }
+
+        let isIsolated = database != nil || databaseURL != nil
+        let openedDatabase: PiperDatabase?
+        if let database {
+            openedDatabase = database
+        } else {
+            let targetURL = databaseURL ?? DataFolder.databaseURL
+            if !isIsolated {
+                do {
+                    try PiperMigration.migrateIfNeeded(
+                        to: targetURL,
+                        notesURL: DataFolder.legacyNotesURL,
+                        feedsURL: DataFolder.legacyFeedsURL
+                    )
+                } catch {
+                    messages.report(error)
+                }
+            }
+            do {
+                openedDatabase = try PiperDatabase(url: targetURL)
+            } catch {
+                openedDatabase = nil
+                messages.report(error)
+            }
+        }
+        self.database = openedDatabase
+
+        if let openedDatabase {
+            do {
+                try openedDatabase.prune()
+            } catch {
+                messages.report(error)
+            }
+        }
+
+        let feedStore = feeds ?? FeedStore(database: openedDatabase) { [weak messages] in messages?.report($0) }
+        self.feeds = feedStore
+        favicons = FaviconStore(folder: isIsolated ? FileManager.default.temporaryDirectory
+            .appendingPathComponent("PiperFavicons-\(UUID().uuidString)") : nil)
+
         // A test store makes each change its own undo step, because a test runs no events.
-        let store = CaptureStore(database: database, undoManager: databaseURL == nil ? UndoManager() : nil)
-        self.store = store
-        store.reportUndoError = { [weak messages] in messages?.report($0) }
-        if let error = store.loadError { messages.report(error) }
-        clipboard = ClipboardInbox(store: store, database: try? database.get()) { [weak messages] in messages?.report($0) }
-        let agents = AgentSettings(storage: try? database.get(), messages: messages, preferences: preferences, open: open)
+        let notes = NotesStore(database: openedDatabase, undoManager: isIsolated ? nil : UndoManager()) { [weak messages] in
+            messages?.report($0)
+        }
+        self.notes = notes
+
+        let storage = openedDatabase.map(DatabaseSessionStorage.init)
+        let agents = AgentSettings(storage: storage, messages: messages, preferences: preferences, open: open)
         self.agents = agents
         let skills = SkillFolders(preferences: preferences)
         self.skills = skills
-        send = Send(store: store, agents: agents, skills: skills, open: open)
+        send = Send(notes: notes, agents: agents, skills: skills, open: open)
         captureShortcut = CaptureShortcut(stored: preferences.string(forKey: AppDefaults.Key.captureShortcut))
         let library = Library(wikiPath: wikiPath, preferences: preferences, skills: skills)
         self.library = library
-        articleActions = ArticleActions(store: store, feeds: self.feeds, messages: messages, library: library, open: open)
-        let reader = ReaderAssistant(store: store, agents: agents, messages: messages) { [library] in library.agentFolder }
-        self.reader = reader
-        files = FileEditor(library: library, store: store, reader: reader, agents: agents, messages: messages,
-                           preferences: preferences, open: open)
-        siteScan = SiteScan(feeds: self.feeds, messages: messages, preferences: preferences)
-        do { try store.archiveFinishedReading() } catch { messages.report(error) }
+        articleActions = ArticleActions(feeds: feedStore, undoManager: notes.undoManager, messages: messages,
+                                        library: library, open: open)
+        files = FileEditor(library: library, agents: agents, messages: messages, preferences: preferences, open: open)
+        siteScan = SiteScan(feeds: feedStore, messages: messages, preferences: preferences)
     }
 
-    /// Saves the text of the clipboard as a note in the active section.
-    @discardableResult func captureClipboard(from pasteboard: NSPasteboard = .general) -> Note? {
-        do {
-            let note = try store.add(pasteboard.text(), section: store.activeSection, source: Note.clipboardSource)
-            messages.show("Saved to \(note.section)")
-            return note
-        } catch {
-            messages.report(error)
-            return nil
-        }
-    }
-
-    func editCapture(_ note: Note) -> CaptureEditSession {
-        let session = CaptureEditSession(note: note)
-        captureEdits[session.id] = session
+    func editNote(_ note: Note) -> NoteEditSession {
+        let session = NoteEditSession(note: note)
+        noteEdits[session.id] = session
         return session
     }
 
-    @discardableResult func saveCaptureEdit(_ session: CaptureEditSession) -> Bool {
+    @discardableResult func saveNoteEdit(_ session: NoteEditSession) -> Bool {
         guard session.hasChanges else { return true }
         do {
-            try store.update(session.note.id, text: session.text, originalText: session.note.text)
+            let saved = try notes.update(id: session.note.id, title: session.note.title, body: session.text)
+            session.note = saved
+            return true
         } catch {
             messages.report(error)
             return false
         }
-        guard let saved = store.notes.first(where: { $0.id == session.note.id }) else { return false }
-        session.note = saved
-        return true
     }
 }

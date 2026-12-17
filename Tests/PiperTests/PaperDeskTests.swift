@@ -1,7 +1,7 @@
 import AppKit
-import Captures
 @testable import Feeds
-import Stream
+import Notes
+import PiperDatabase
 import Vault
 import XCTest
 @testable import Piper
@@ -22,7 +22,7 @@ final class PaperDeskStateTests: XCTestCase {
         var state = PaperDeskState()
         state.tab = .folder("/tmp/notes")
         state.scope = .folder
-        state.lens = .kept
+        state.lens = .saved
         state.expandedFolders = ["/tmp/notes/Field Notes", "/tmp/notes/Field Notes/Essays"]
         state.folderColors = ["/tmp/notes": .rose]
         state.folderCounts = ["/tmp/notes": 12]
@@ -33,7 +33,7 @@ final class PaperDeskStateTests: XCTestCase {
     }
 
     func testEveryScopeRestores() {
-        let scopes: [PaperScope] = [.today(section: nil), .today(section: "Work"), .done, .allUnread, .feed("a"),
+        let scopes: [PaperScope] = [.today(section: nil), .today(section: "Work"), .allUnread, .feed("a"),
                                     .folder, .sessions("/tmp/a")]
         for scope in scopes {
             var state = PaperDeskState()
@@ -72,11 +72,9 @@ final class PaperDeskStateTests: XCTestCase {
             (.feeds, .sources, .feeds, .allUnread),
             (.today, .feed("a"), .feeds, .feed("a")),
             (.folder("/n/a"), .feed("a"), .feeds, .feed("a")),
-            (.feeds, .done, .feeds, .allUnread),
+            (.feeds, .today(section: nil), .feeds, .allUnread),
             (.today, .allUnread, .feeds, .allUnread),
             (.feeds, .feed("a"), .feeds, .feed("a")),
-            (.today, .hackerNews, .hackerNews, .hackerNews),
-            (.hackerNews, .done, .hackerNews, .hackerNews),
         ]
         for (tab, scope, restoredTab, restoredScope) in saved {
             var state = PaperDeskState()
@@ -94,11 +92,11 @@ final class PaperDeskStateTests: XCTestCase {
     func testTheColumnHasTheFixedTabsThenOneTabForEachFolder() {
         let folders = ["/n/a", "/n/b", "/n/c"]
         XCTAssertEqual(PaperTab.column(folders: folders, showsAgents: true),
-                       [.today, .feeds, .hackerNews, .agents, .folder("/n/a"), .folder("/n/b"), .folder("/n/c")])
+                       [.today, .feeds, .agents, .folder("/n/a"), .folder("/n/b"), .folder("/n/c")])
         XCTAssertEqual(PaperTab.column(folders: folders, showsAgents: false),
-                       [.today, .feeds, .hackerNews, .folder("/n/a"), .folder("/n/b"), .folder("/n/c")])
+                       [.today, .feeds, .folder("/n/a"), .folder("/n/b"), .folder("/n/c")])
         let many = (1...12).map { "/n/\($0)" }
-        XCTAssertEqual(PaperTab.column(folders: many, showsAgents: false).count, 15, "The column has no limit.")
+        XCTAssertEqual(PaperTab.column(folders: many, showsAgents: false).count, 14, "The column has no limit.")
         XCTAssertEqual(PaperTab.folder("/n/Field Notes").title, "Field Notes")
     }
 
@@ -138,27 +136,24 @@ final class PaperDeskStateTests: XCTestCase {
     // MARK: - Scope Title
 
     func testTheTitleShowsTheScopeAfterADot() {
-        func title(_ tab: PaperTab, _ scope: PaperScope, lens: UnifiedStream.Lens = .all) -> String {
+        func title(_ tab: PaperTab, _ scope: PaperScope, lens: TodayLens = .all) -> String {
             PaperDeskState(tab: tab, scope: scope, lens: lens).title { $0 == "f" ? "Felix" : nil }.text
         }
         XCTAssertEqual(title(.today, .today(section: nil)), "Today")
-        XCTAssertEqual(title(.today, .today(section: nil), lens: .kept), "Today · Kept")
+        XCTAssertEqual(title(.today, .today(section: nil), lens: .saved), "Today · Saved")
         XCTAssertEqual(title(.today, .today(section: "Piper")), "Today · Piper")
-        XCTAssertEqual(title(.today, .done), "Today · Done")
         XCTAssertEqual(title(.feeds, .allUnread), "Feeds · All Unread")
         XCTAssertEqual(title(.feeds, .feed("f")), "Feeds · Felix")
         XCTAssertEqual(title(.feeds, .feed("g")), "Feeds · Feed")
         XCTAssertEqual(title(.feeds, .sources), "Feeds · Sources")
         XCTAssertEqual(title(.agents, .sessions("/n/Talks")), "Agents · Talks")
-        XCTAssertEqual(title(.hackerNews, .hackerNews), "Hacker News")
     }
 
     /// Escape goes back to All on Today and to All Unread on Feeds.
     func testTheFirstScopeOfATabIsAllOrAllUnread() {
         XCTAssertTrue(PaperDeskState(tab: .today, scope: .today(section: nil)).isAtBase)
-        XCTAssertFalse(PaperDeskState(tab: .today, scope: .today(section: nil), lens: .reading).isAtBase)
+        XCTAssertFalse(PaperDeskState(tab: .today, scope: .today(section: nil), lens: .saved).isAtBase)
         XCTAssertFalse(PaperDeskState(tab: .today, scope: .today(section: "Piper")).isAtBase)
-        XCTAssertFalse(PaperDeskState(tab: .today, scope: .done).isAtBase)
         XCTAssertTrue(PaperDeskState(tab: .feeds, scope: .allUnread).isAtBase)
         XCTAssertFalse(PaperDeskState(tab: .feeds, scope: .feed("f")).isAtBase)
         XCTAssertFalse(PaperDeskState(tab: .feeds, scope: .sources).isAtBase)
@@ -234,7 +229,7 @@ final class PaperDeskStateTests: XCTestCase {
     // MARK: - Saved Frames
 
     func testAReaderPaperFrameRestoresForItsItem() {
-        let note = UUID()
+        let note = UUID().uuidString
         var frames = PaperFrames()
         frames.set(NSRect(x: 10, y: 20, width: 500, height: 400), of: .note(note), kind: .note)
         frames.set(NSRect(x: 30, y: 40, width: 640, height: 700), of: .article("harbor-1"), kind: .reader)
@@ -253,7 +248,7 @@ final class PaperDeskStateTests: XCTestCase {
         XCTAssertNil(frames.lastSize(of: .reader))
         frames.set(NSRect(x: 10, y: 20, width: 640, height: 720), of: .article("harbor-1"), kind: .reader)
         frames.set(NSRect(x: 30, y: 40, width: 820, height: 900), of: .file, kind: .reader)
-        frames.set(NSRect(x: 50, y: 60, width: 480, height: 360), of: .note(UUID()), kind: .note)
+        frames.set(NSRect(x: 50, y: 60, width: 480, height: 360), of: .note(UUID().uuidString), kind: .note)
         frames.save(to: defaults)
 
         let restored = PaperFrames.restore(from: defaults)
@@ -562,55 +557,16 @@ final class PaperDeskTests: XCTestCase {
         XCTAssertTrue(desk.paper.marks.isOpenFile("notes/journal.md"))
     }
 
-    /// A kept feed article and its link capture are one paper: they share
-    /// the "on the desk" mark and the saved frame.
-    func testAKeptArticleAndItsCaptureAreOnePaper() throws {
-        let feedsURL = root.appendingPathComponent(".feeds/Feeds.sqlite")
-        let database = try FeedDatabase(url: feedsURL)
-        try database.save(Feed(id: "https://example.com/feed", title: "Example", nextFetch: .distantFuture))
-        try database.insert([Article(id: "a1", feedID: "https://example.com/feed", url: "https://example.com/harbor",
-                                     title: "Harbor", summary: "", published: Date(), arrived: Date())])
-        let model = AppModel(databaseURL: root.appendingPathComponent(".captures.sqlite"), wikiPath: root.path, preferences: temporaryDefaults(),
-                             feeds: FeedStore(url: feedsURL) { XCTFail("\($0)") })
+    /// A note and an article each have their own paper identity, and only articles report `isArticle`.
+    func testNoteAndArticleHaveDistinctPaperIdentities() throws {
+        let model = AppModel(databaseURL: root.appendingPathComponent(".piper.sqlite"), wikiPath: root.path, preferences: temporaryDefaults())
+        let note = try model.notes.add(body: "Field note")
         let article = PaperItem.article("a1")
-        XCTAssertEqual(article.identity(in: model), article, "An article that nobody kept is its own paper.")
-
-        model.articleActions.keep([try XCTUnwrap(model.feeds.article("a1"))])
-        let note = try XCTUnwrap(model.store.article(for: URL(string: "https://example.com/harbor")!))
-        XCTAssertEqual(article.identity(in: model), .note(note.id))
-        XCTAssertTrue(article.isArticle(in: model))
-        XCTAssertTrue(PaperItem.note(note.id).isArticle(in: model))
-
-        let marks = DeskMarks()
-        marks.identity = { $0.identity(in: model) }
-        marks.open = [article]
-        XCTAssertTrue(marks.isOpen(.note(note.id)))
-    }
-
-    /// An item carries the place where its link capture opens. A highlight
-    /// opens the Reader tab at the highlight. The opening tab of the site
-    /// replaces the tab that the reader chose. The desk keeps one paper.
-    func testAnItemOpensItsLinkCaptureAtItsTarget() throws {
-        let model = AppModel(databaseURL: root.appendingPathComponent(".captures.sqlite"), wikiPath: root.path, preferences: temporaryDefaults())
-        let suite = "piper-paper-desk-target-tests-" + UUID().uuidString
-        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
-        defer { defaults.removePersistentDomain(forName: suite) }
-        let desk = PaperDesk(model: model, defaults: defaults)
-        defer { desk.hide() }
-        let note = try model.store.add("https://example.com/harbor", section: model.store.activeSection)
-        model.articleTabs.choose(.notes, for: note)
-
-        let highlight = UUID()
-        model.papers.open(.note(note.id, show: .highlight(highlight)))
-        XCTAssertEqual(model.articleTabs.tab(for: note), .reader)
-        XCTAssertEqual(model.articleTabs.scroll?.note, highlight)
-        XCTAssertEqual(desk.paper.marks.open, [.note(note.id)])
-
-        model.articleTabs.clearScroll(try XCTUnwrap(model.articleTabs.scroll))
-        model.articleTabs.choose(.notes, for: note)
-        model.papers.open(.note(note.id, show: .openingTab))
-        XCTAssertEqual(model.articleTabs.tab(for: note), .web)
-        XCTAssertEqual(desk.paper.marks.open, [.note(note.id)])
+        let noteItem = PaperItem.note(note.id)
+        XCTAssertEqual(article.identity(in: model), article)
+        XCTAssertEqual(noteItem.identity(in: model), noteItem)
+        XCTAssertTrue(article.isArticle)
+        XCTAssertFalse(noteItem.isArticle)
     }
 
     /// Window > Feeds, the command palette, and a pasted feed address open
@@ -657,10 +613,10 @@ final class PaperDeskTests: XCTestCase {
         defer { defaults.removePersistentDomain(forName: suite) }
         let desk = PaperDesk(model: model, defaults: defaults)
         defer { desk.hide() }
-        XCTAssertNoThrow(try model.store.add("Fictional note", section: model.store.activeSection))
-        desk.paper.pick(.done)
+        XCTAssertNoThrow(try model.notes.add(body: "Fictional note"))
+        desk.paper.pickLens(.saved)
         desk.paper.today.query = "fictional"
-        desk.paper.today.selection = Set(model.store.notes.map { .note($0.id) })
+        desk.paper.today.selection = Set(model.notes.all().map { .note($0.id) })
         XCTAssertNil(desk.paper.composerRequest)
 
         desk.newCapture()
@@ -699,7 +655,7 @@ final class PaperDeskTests: XCTestCase {
         paper.choose(.today)
         XCTAssertEqual(paper.state.scope, .today(section: nil))
         XCTAssertFalse(paper.showsIndex)
-        paper.pickLens(.kept)
+        paper.pickLens(.saved)
         paper.choose(.today)
         XCTAssertEqual(paper.state.lens, .all, "A click on the active Today tab shows All.")
         XCTAssertFalse(paper.showsIndex)

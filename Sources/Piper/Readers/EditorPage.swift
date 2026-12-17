@@ -1,5 +1,5 @@
 import AppKit
-import Captures
+import Notes
 import PiperCore
 import SwiftUI
 import UniformTypeIdentifiers
@@ -62,7 +62,7 @@ enum EditorMessage: Decodable, Equatable {
     case lossy(path: String, reasons: [String])
     /// An uncaught error or an unhandled rejection of the page.
     case error(message: String)
-    case mark(ReaderAction)
+    case ignored
 
     private enum Key: String, CodingKey { case action, path, text, kind, target, type, data, reasons, message }
 
@@ -83,7 +83,7 @@ enum EditorMessage: Decodable, Equatable {
         case "error":
             self = .error(message: try values.decode(String.self, forKey: .message))
         default:
-            self = .mark(try ReaderAction(from: decoder))
+            self = .ignored
         }
     }
 }
@@ -109,7 +109,6 @@ final class EditorPage: NSObject, WKScriptMessageHandlerWithReply {
         let theme: EditorTheme
         let anchor: String?
         let anchorRequest: UUID
-        let notes: [ReaderPageNote]
     }
 
     let webView: EditorWebView
@@ -120,7 +119,6 @@ final class EditorPage: NSObject, WKScriptMessageHandlerWithReply {
     private var shownTheme: EditorTheme?
     private var shownHeader: [String?]?
     private var shownAnchorRequest: UUID?
-    private var shownNotes: [ReaderPageNote]?
     private var last: Show?
 
     init(files: FileEditor) {
@@ -147,9 +145,9 @@ final class EditorPage: NSObject, WKScriptMessageHandlerWithReply {
     /// file again. A new revision of the same file loads the disk text with no
     /// undo step. A new anchor request scrolls to the anchor.
     func show(_ request: EditorOpenRequest, session: ObjectIdentifier, revision: Int, theme: EditorTheme,
-              anchor: String?, anchorRequest: UUID, notes: [ReaderPageNote]) {
+              anchor: String?, anchorRequest: UUID) {
         last = Show(request: request, session: session, revision: revision, theme: theme,
-                    anchor: anchor, anchorRequest: anchorRequest, notes: notes)
+                    anchor: anchor, anchorRequest: anchorRequest)
         if theme != shownTheme {
             shownTheme = theme
             bridge.call("theme", theme)
@@ -173,10 +171,6 @@ final class EditorPage: NSObject, WKScriptMessageHandlerWithReply {
             shownAnchorRequest = anchorRequest
             if let anchor { bridge.call("scrollTo", anchor) }
         }
-        if notes != shownNotes {
-            shownNotes = notes
-            bridge.call("setNotes", notes)
-        }
     }
 
     /// Shows the last state again on a page that loaded again.
@@ -185,10 +179,9 @@ final class EditorPage: NSObject, WKScriptMessageHandlerWithReply {
         shownTheme = nil
         shownHeader = nil
         shownAnchorRequest = nil
-        shownNotes = nil
         if let last {
             show(last.request, session: last.session, revision: last.revision, theme: last.theme,
-                 anchor: last.anchor, anchorRequest: last.anchorRequest, notes: last.notes)
+                 anchor: last.anchor, anchorRequest: last.anchorRequest)
         }
     }
 
@@ -224,8 +217,8 @@ final class EditorPage: NSObject, WKScriptMessageHandlerWithReply {
             files.editors[path]?.lossy = reasons
         case .error(let message):
             bridge.report(PiperError("The editor page failed. \(message)"))
-        case .mark(let action):
-            if let path = shown?.path { files.performFileAction(action, path: path) }
+        case .ignored:
+            break
         }
         return (nil, nil)
     }
@@ -312,7 +305,6 @@ struct EditorPane: NSViewRepresentable {
     let theme: EditorTheme
     let anchor: String?
     let anchorRequest: UUID
-    let notes: [ReaderPageNote]
 
     func makeNSView(context: Context) -> NSView {
         let container = NSView()
@@ -323,7 +315,7 @@ struct EditorPane: NSViewRepresentable {
     func updateNSView(_ container: NSView, context: Context) {
         if page.webView.superview !== container { attach(to: container) }
         page.show(request, session: ObjectIdentifier(session), revision: session.revision, theme: theme,
-                  anchor: anchor, anchorRequest: anchorRequest, notes: notes)
+                  anchor: anchor, anchorRequest: anchorRequest)
     }
 
     private func attach(to container: NSView) {

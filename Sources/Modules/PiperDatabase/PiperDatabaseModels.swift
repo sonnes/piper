@@ -64,6 +64,17 @@ public struct ArticleStatus: Equatable, Hashable, Sendable {
     }
 }
 
+/// An article row paired with its status row.
+public struct ArticleWithStatus: Equatable, Hashable, Sendable {
+    public let article: ArticleRecord
+    public let status: ArticleStatus
+
+    public init(article: ArticleRecord, status: ArticleStatus) {
+        self.article = article
+        self.status = status
+    }
+}
+
 /// One row in the `articles` table.
 public struct ArticleRecord: Equatable, Hashable, Identifiable, Sendable {
     public let articleID: String

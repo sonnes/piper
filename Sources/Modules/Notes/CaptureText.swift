@@ -1,6 +1,6 @@
 import Foundation
 
-/// Facts about the text of a capture that decide how Piper shows it.
+/// Facts about text that decide how Piper formats and displays it.
 public enum CaptureText {
 
     private static let codeEndings: Set<Character> = ["{", "}", "(", "[", ";", "\\"]
@@ -14,15 +14,12 @@ public enum CaptureText {
         return formatter.string(from: date)
     }
 
+    /// Collapses runs of whitespace into single spaces and trims both ends.
+    public static func normalized(_ text: String) -> String {
+        text.split(whereSeparator: \.isWhitespace).joined(separator: " ")
+    }
+
     /// Returns true when the text is probably source code.
-    ///
-    /// The check looks only at the text, so a saved note gives the same
-    /// result as the clipboard entry it came from. The text must have at least
-    /// two lines. At least half of the lines must obey one of these rules:
-    /// the line is indented, the line starts with a closing bracket, or the
-    /// line ends with an opening bracket, a brace, a semicolon, or a
-    /// backslash. An indented list item does not count. The check reads only
-    /// the start of a long text.
     public static func looksLikeCode(_ text: String) -> Bool {
         let lines = text.prefix(4_000).split(whereSeparator: \.isNewline).filter { !$0.allSatisfy(\.isWhitespace) }
         guard lines.count >= 2 else { return false }

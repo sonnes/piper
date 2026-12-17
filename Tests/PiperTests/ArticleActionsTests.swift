@@ -1,5 +1,5 @@
-import Captures
 @testable import Feeds
+import PiperDatabase
 import XCTest
 @testable import Piper
 
@@ -15,22 +15,20 @@ final class ArticleActionsTests: XCTestCase {
     override func setUp() async throws {
         root = FileManager.default.temporaryDirectory.appendingPathComponent("piper-article-actions-" + UUID().uuidString)
         try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
-        let feedsURL = root.appendingPathComponent(".feeds/Feeds.sqlite")
-        let database = try FeedDatabase(url: feedsURL)
-        try database.save(Feed(id: feed, title: "Fieldstone Weekly", nextFetch: .distantFuture))
-        try database.insert(["one", "two", "three"].map {
+        let dbURL = root.appendingPathComponent("piper.sqlite")
+        let database = try PiperDatabase(url: dbURL)
+        try database.saveFeed(Feed(id: feed, title: "Fieldstone Weekly", nextFetch: .distantFuture).record)
+        try database.insertOrUpdateArticles(["one", "two", "three"].map {
             Article(id: $0, feedID: feed, url: "https://f.example/\($0)", title: "Post \($0)", summary: "",
-                    published: Date(), arrived: Date())
+                    published: Date(), arrived: Date()).record
         })
-        // A second feed that is On, and a feed that is Off, for All Unread.
-        try database.save(Feed(id: "https://o.example/feed", title: "Other", nextFetch: .distantFuture))
-        try database.save(Feed(id: "https://off.example/feed", title: "Hidden", nextFetch: .distantFuture, mode: .off))
-        try database.insert([("o1", "https://o.example/feed"), ("x1", "https://off.example/feed")].map {
+        try database.saveFeed(Feed(id: "https://o.example/feed", title: "Other", nextFetch: .distantFuture).record)
+        try database.saveFeed(Feed(id: "https://off.example/feed", title: "Hidden", nextFetch: .distantFuture, mode: .off).record)
+        try database.insertOrUpdateArticles([("o1", "https://o.example/feed"), ("x1", "https://off.example/feed")].map {
             Article(id: $0.0, feedID: $0.1, url: "https://example.com/\($0.0)", title: $0.0, summary: "",
-                    published: Date(), arrived: Date())
+                    published: Date(), arrived: Date()).record
         })
-        model = AppModel(databaseURL: root.appendingPathComponent(".captures.sqlite"), wikiPath: root.path,
-                         preferences: temporaryDefaults(), feeds: FeedStore(url: feedsURL) { XCTFail("\($0)") })
+        model = AppModel(database: database, wikiPath: root.path, preferences: temporaryDefaults())
     }
 
     override func tearDown() async throws {
@@ -79,7 +77,7 @@ final class ArticleActionsTests: XCTestCase {
         paper.today.select(.article("one"))
         paper.pickLens(.all)
         XCTAssertEqual(paper.today.selection, [.article("one")], "The same view keeps the selection.")
-        paper.pickLens(.kept)
+        paper.pickLens(.favorites)
         XCTAssertTrue(paper.today.selection.isEmpty)
     }
 
@@ -96,5 +94,15 @@ final class ArticleActionsTests: XCTestCase {
         model.articleActions.openInBrowser(try XCTUnwrap(model.feeds.article("one")))
         XCTAssertFalse(unread.contains("one"))
         XCTAssertFalse(model.undoManager.canUndo)
+    }
+
+    func testToggleFavoriteSwitchesBetweenFavAndReadWithUndo() throws {
+        let article = try XCTUnwrap(model.feeds.article("one"))
+        model.articleActions.toggleFavorite(article)
+        XCTAssertEqual(model.feeds.article("one")?.state, .fav)
+        model.articleActions.toggleFavorite(try XCTUnwrap(model.feeds.article("one")))
+        XCTAssertEqual(model.feeds.article("one")?.state, .read)
+        model.undoManager.undo()
+        XCTAssertEqual(model.feeds.article("one")?.state, .fav)
     }
 }

@@ -49,9 +49,9 @@ public enum FeedFetch {
             guard let url = (item.url ?? item.externalURL)?.nilIfEmptyOrWhitespace else { return nil }
             let summary = plainText(item.summary ?? item.contentText ?? item.contentHTML ?? "")
             let title = item.title.map(plainText)?.nilIfEmptyOrWhitespace ?? String(summary.prefix(80))
-            return Article(id: (feedID + "\n" + item.uniqueID).md5String, feedID: feedID, url: url, title: title,
-                           summary: String(summary.prefix(FeedDatabase.summaryLimit)),
-                           published: item.datePublished ?? item.dateModified, arrived: now)
+            return Article(id: (feedID + "\n" + item.uniqueID).md5String, feedID: feedID, uniqueID: item.uniqueID,
+                           url: url, title: title, summary: String(summary.prefix(Article.summaryLimit)),
+                           contentText: item.contentText, published: item.datePublished ?? item.dateModified, arrived: now)
         }
     }
 

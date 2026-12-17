@@ -1,5 +1,5 @@
-import Captures
-import CapturesDatabase
+import Notes
+import PiperDatabase
 import XCTest
 
 /// Checks the condition every 20 ms for up to 10 seconds. A condition that
@@ -24,12 +24,11 @@ extension XCTestCase {
         addTeardownBlock { UserDefaults().removePersistentDomain(forName: suite) }
         return UserDefaults(suiteName: suite)!
     }
-}
 
-extension CaptureStore {
-    /// A store on the database at a URL, as the app opens it.
-    convenience init(url: URL) {
-        self.init(database: Result { try Database(url: url) })
+    func temporaryDatabaseURL(name: String = "piper.sqlite") -> URL {
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent("PiperTests-" + UUID().uuidString)
+        addTeardownBlock { try? FileManager.default.removeItem(at: folder) }
+        return folder.appendingPathComponent(name)
     }
 }
 

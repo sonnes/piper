@@ -1,5 +1,5 @@
 import Foundation
-import Captures
+import Notes
 import PiperCore
 
 /// The clean text of a web page, as the Reader tab shows it.
@@ -51,7 +51,7 @@ struct ReaderArticle: Codable, Equatable {
     /// buttons. Nil when no line is long enough.
     init?(url: URL, title: String?, pageText: String) {
         let blocks = pageText.components(separatedBy: .newlines)
-            .map(NoteAnchor.normalized)
+            .map(CaptureText.normalized)
             .filter { $0.count >= Self.shortestParagraph && $0 != title }
             .map { Block(kind: "paragraph", text: $0) }
         guard !blocks.isEmpty else { return nil }

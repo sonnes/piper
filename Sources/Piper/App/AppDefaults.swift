@@ -27,8 +27,6 @@ enum AppDefaults {
         /// The agents that speak ACP, as JSON.
         static let acpAgents = "acpAgents"
         static let sessionAgent = "sessionAgent"
-        static let marginAgent = "marginAgent"
-        static let marginModel = "marginModel"
 
         static let readerSize = "wikiReaderSize"
         static let readerTheme = "wikiReaderTheme"
@@ -38,8 +36,6 @@ enum AppDefaults {
         static let sessionCardHeight = "sessionCardHeight"
         /// The pill, the card, or the detached panel.
         static let sessionPresentation = "sessionPresentation"
-        /// The folder that Save as File used last.
-        static let articleExportFolder = "articleExportFolder"
         static let siteTabs = "articleSiteTabs"
         static let blockedSites = "blockedSites"
         static let disabledHistorySources = "disabledHistorySources"

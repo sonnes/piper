@@ -1,24 +1,14 @@
 import AppKit
-import Captures
 import Feeds
-import Stream
+import Notes
 import SwiftUI
 
 /// The index of the active tab, in place of the list of the feed paper.
-///
-/// Today shows its lenses, its sections, and Done. Feeds shows All Unread,
-/// each feed, and Sources. Agents shows the folders that have sessions.
 struct FeedPaperIndex: View {
     @Bindable var paper: FeedPaperModel
     @Bindable var model: AppModel
 
-    @State private var editingSection: String?
-    @State private var sectionName = ""
-    @State private var deletingSection: String?
     @State private var namingSection = false
-
-    private var store: CaptureStore { model.store }
-    private var scope: PaperScope { paper.state.scope }
 
     var body: some View {
         ScrollView {
@@ -27,43 +17,16 @@ struct FeedPaperIndex: View {
                 case .today: todayRows
                 case .feeds: feedRows
                 case .agents: agentRows
-                case .folder, .hackerNews: EmptyView()
+                case .folder: EmptyView()
                 }
             }
             .padding(FeedPaperIndex.Metrics.indexPadding)
         }
         .sheet(isPresented: $namingSection) {
-            NewSectionSheet(sections: store.sections) { name in
-                do { try store.chooseSection(name) } catch { return model.messages.report(error) }
+            NewSectionSheet(sections: model.notes.folders()) { name in
                 namingSection = false
-                paper.pick(.today(section: store.activeSection))
+                paper.pick(.today(section: name))
             }
-        }
-        .alert("Edit Section", isPresented: Binding(
-            get: { editingSection != nil },
-            set: { if !$0 { editingSection = nil } }
-        ), presenting: editingSection) { section in
-            TextField("Name", text: $sectionName)
-            Button("Cancel", role: .cancel) {}
-            Button("Save") {
-                do { try store.renameSection(section, to: sectionName) } catch { return model.messages.report(error) }
-                if scope == .today(section: section) {
-                    paper.state.scope = .today(section: sectionName.trimmingCharacters(in: .whitespacesAndNewlines))
-                }
-            }
-            .disabled(sectionName.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
-        }
-        .alert("Delete Section?", isPresented: Binding(
-            get: { deletingSection != nil },
-            set: { if !$0 { deletingSection = nil } }
-        ), presenting: deletingSection) { section in
-            Button("Cancel", role: .cancel) {}
-            Button("Delete Section", role: .destructive) {
-                do { try store.deleteSection(section) } catch { return model.messages.report(error) }
-                if scope == .today(section: section) { paper.state.scope = .today(section: nil) }
-            }
-        } message: { section in
-            Text("Delete \"\(section)\" and move its notes to Inbox. You can undo this change.")
         }
     }
 
@@ -71,23 +34,14 @@ struct FeedPaperIndex: View {
 
     @ViewBuilder private var todayRows: some View {
         let counts = paper.today.counts()
-        ForEach(UnifiedStream.Lens.allCases, id: \.self) { lens in
+        ForEach(TodayLens.allCases, id: \.self) { lens in
             row(.lens(lens), title: lens.title, count: counts.lenses[lens] ?? 0)
         }
-        IndexHeader(title: "Sections")
-        ForEach(store.sections, id: \.self) { section in
-            row(.scope(.today(section: section)), title: section, count: counts.sections[section] ?? 0)
-                .contextMenu {
-                    Button("Edit Section…") {
-                        sectionName = section
-                        editingSection = section
-                    }
-                    Button("Delete Section…") { deletingSection = section }
-                }
+        IndexHeader(title: "Folders")
+        ForEach(model.notes.folders(), id: \.self) { folder in
+            row(.scope(.today(section: folder)), title: folder, count: counts.folders[folder] ?? 0)
         }
-        IndexHeader(title: "Finished")
-        row(.scope(.done), title: "Done", count: counts.done)
-        IndexAction(title: "New Section…") { namingSection = true }
+        IndexAction(title: "New Folder…") { namingSection = true }
     }
 
     /// A row that the keyboard can pick. It is current while the list shows its scope.

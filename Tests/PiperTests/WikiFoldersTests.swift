@@ -1,5 +1,4 @@
 import AppKit
-import Captures
 import XCTest
 @testable import Piper
 

@@ -1,8 +1,8 @@
-import AppKit
-import SwiftUI
 import Agents
-import Captures
+import AppKit
+import Notes
 import PiperCore
+import SwiftUI
 
 @main
 struct PiperApp {
@@ -42,7 +42,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenu
         self.model = model
         let desk = PaperDesk(model: model)
         self.desk = desk
-        let capture = CaptureService(store: model.store, messages: model.messages, shortcut: { [weak model] in model?.captureShortcut ?? .shiftShift })
+        let capture = CaptureService(notes: model.notes, feeds: model.feeds, messages: model.messages,
+                                     shortcut: { [weak model] in model?.captureShortcut ?? .shiftShift })
         self.capture = capture
         commands = CommandRunner(model: model, desk: desk, capture: capture)
         super.init()
@@ -55,13 +56,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenu
         if model.sessionPresentation == .detached { DispatchQueue.main.async { [weak self] in self?.desk.showSessionPanel() } }
         model.messages.present = { [toast] message in toast.show(message) }
         if let message = model.messages.last { toast.show(message) }
-        let readingToast = ReadingToast(store: model.store, toast: toast, messages: model.messages) { [weak model] in
-            model?.captureShortcut ?? .shiftShift
-        }
-        readingToast.open = { [weak self] id in self?.showArticle(id) }
+        let readingToast = ReadingToast(feeds: model.feeds, toast: toast)
+        readingToast.open = { [weak self] id in self?.desk.open(.article(id)) }
         self.readingToast = readingToast
         capture.didCapture = { [weak self] outcome in self?.captured(outcome) }
-        capture.shownHighlight = { [weak readingToast] in readingToast?.shownHighlight }
         let sendShortcut = SendShortcut { [weak self] in self?.commands.perform(.sendClipboard) }
         sendShortcut.failure = { [weak self] message in self?.model.messages.report(PiperError(message)) }
         sendShortcut.update(enabled: !model.skills.folders.isEmpty)
@@ -75,7 +73,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenu
         // user, so that no private text gets into a test or a screenshot.
         if !QA.isOn {
             capture.start()
-            model.clipboard.start()
         }
         #if DEBUG
         if QA.isOn { qaScripts = QAScripts(model: model, desk: desk) }
@@ -134,11 +131,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenu
         (menuItem.representedObject as? Command)?.isEnabled(in: commands.context) ?? true
     }
 
-    /// Shows a link capture of the reading toast in the opening tab of its site.
-    private func showArticle(_ id: UUID) {
-        desk.open(.note(id, show: .openingTab))
-    }
-
     func applicationDidBecomeActive(_ notification: Notification) {
         checkAccessibility()
     }
@@ -161,19 +153,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenu
         switch outcome {
         case .note(let note):
             captured(note)
-        case .highlight(let article, let highlight):
-            readingToast?.show(.highlight(article: article, highlight: highlight))
-        case .article(let article, let isNew):
-            readingToast?.show(.article(article, isNew: isNew))
-        case .comment(let highlight):
-            readingToast?.show(.comment(highlight: highlight))
+        case .article(let id, let isNew):
+            readingToast?.show(.article(id, isNew: isNew))
         }
     }
 
     /// Confirms a selection capture. A note that a folder can take gets a Send button.
     private func captured(_ note: Note) {
-        let text = "Saved to \(note.section)"
-        guard let action = model.skills.defaultAction(for: note.text) else { return model.messages.show(text) }
+        let text = "Saved to \(note.folder)"
+        guard let action = model.skills.defaultAction(for: note.body) else { return model.messages.show(text) }
         model.messages.show(text, action: Message.Action(title: "Send to " + action.folder.name) { [weak self] in
             guard let self else { return }
             do {
@@ -197,7 +185,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenu
         // close the sheet first.
         desk.dismissAttachedSheet()
         if !confirmStoppingRuns() { return .terminateCancel }
-        if !commands.resolveCaptureEdits() { return .terminateCancel }
+        if !commands.resolveNoteEdits() { return .terminateCancel }
         Task { @MainActor in
             await model.files.flushEditor()
             let settled = model.files.settleEditors()
@@ -242,7 +230,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenu
         capture.stop()
         sendShortcut?.unregister()
         model.agents.runner.stopAll()
-        model.clipboard.stop()
     }
 }
 

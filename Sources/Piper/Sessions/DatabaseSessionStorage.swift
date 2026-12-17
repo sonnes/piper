@@ -1,5 +1,52 @@
 import Agents
-import CapturesDatabase
+import Foundation
+import PiperDatabase
 
-/// The note database keeps the agent sessions in its `sessions` table.
-extension Database: SessionStorage {}
+/// Adapts `PiperDatabase`'s `sessions` table to `Agents.SessionStorage`.
+final class DatabaseSessionStorage: SessionStorage {
+
+    private let database: PiperDatabase
+
+    init(database: PiperDatabase) {
+        self.database = database
+    }
+
+    func loadSessions() throws -> [Data] {
+        try database.sessions().map { Data($0.data.utf8) }
+    }
+
+    func saveSession(id: UUID, folder: String, updatedAt: Date, data: Data) throws {
+        let header = try? JSONDecoder().decode(SessionHeader.self, from: data)
+        let record = SessionRecord(
+            id: id.uuidString,
+            folder: folder,
+            agentID: header?.agentID ?? AgentDefinition.claudeCodeID,
+            resumeID: header?.resumeToken,
+            state: header?.state ?? "idle",
+            unread: header?.unread ?? false,
+            data: String(decoding: data, as: UTF8.self),
+            updatedAt: updatedAt
+        )
+        try database.saveSession(record)
+    }
+
+    func deleteSession(id: UUID) throws {
+        try database.deleteSession(id: id.uuidString)
+    }
+
+    func keepNewestSessions(_ count: Int) throws {
+        _ = try database.keepNewestSessions(count)
+    }
+}
+
+private struct SessionHeader: Decodable {
+    let agentID: String?
+    let resumeToken: String?
+    let state: String?
+    let unread: Bool?
+
+    private enum CodingKeys: String, CodingKey {
+        case agentID, state, unread
+        case resumeToken = "claudeSessionID"
+    }
+}

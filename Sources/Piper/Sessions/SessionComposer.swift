@@ -65,7 +65,7 @@ struct SessionComposer: View {
         guard focused, let partial = SessionComposerText.partialMention(text) else { return [] }
         let files = folder == model.library.vault.root.path ? model.library.files.map(\.relativePath) : folderFiles
         return MentionOption.options(matching: partial, screen: screenItem, folder: folder, files: files,
-                                     notes: model.store.notes)
+                                     notes: model.notes.notes)
     }
 
     private var completionCount: Int { commands.isEmpty ? mentionOptions.count : commands.count }

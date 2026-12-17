@@ -1,5 +1,4 @@
 import AppKit
-import Stream
 import SwiftUI
 
 /// One entry of the scope menu: a row of the index of the tab, with its group, title, and count.
@@ -42,7 +41,7 @@ struct ScopeMenu: View {
         .menuIndicator(.hidden)
         .fixedSize(horizontal: false, vertical: true)
         .onHover { hovered = $0 }
-        .help(paper.state.tab == .feeds ? "Show All Unread, a feed, or Sources" : "Show a view, a section, or Done")
+        .help(paper.state.tab == .feeds ? "Show All Unread, a feed, or Sources" : "Show a view or a note folder")
         .accessibilityLabel(title.text)
     }
 
@@ -128,9 +127,7 @@ extension FeedPaperModel {
             case .lens(let lens):
                 return ScopeMenuItem(entry: entry, group: "Views", title: lens.title, count: counts?.lenses[lens] ?? 0)
             case .scope(.today(let section?)):
-                return ScopeMenuItem(entry: entry, group: "Sections", title: section, count: counts?.sections[section] ?? 0)
-            case .scope(.done):
-                return ScopeMenuItem(entry: entry, group: "Finished", title: "Done", count: counts?.done ?? 0)
+                return ScopeMenuItem(entry: entry, group: "Folders", title: section, count: counts?.folders[section] ?? 0)
             case .scope(.allUnread):
                 return ScopeMenuItem(entry: entry, group: nil, title: PaperScope.allUnreadTitle, count: allUnreadCount)
             case .scope(.feed(let id)):

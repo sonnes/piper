@@ -1,19 +1,11 @@
 import AppKit
-import Captures
 import Feeds
-import Stream
+import Notes
 
 /// One item that a reader paper shows.
 enum PaperItem: Hashable {
-    /// A capture, by its id. A link capture shows its Reader, Web, and Notes
-    /// tabs, and `show` picks the place where its paper opens.
-    case note(UUID, show: ReaderTarget? = nil)
-    /// A feed article, by its id.
+    case note(String)
     case article(String)
-    /// A story of the Hacker News tab. Piper saves no copy of it, so the item holds the story.
-    case story(HackerNews.Story)
-    /// The comments of a story of the Hacker News tab.
-    case comments(HackerNews.Story)
     /// The open file of `FileEditor`. Only one file paper exists, because the editor page is shared.
     case file
     case session(UUID)
@@ -23,58 +15,16 @@ enum PaperItem: Hashable {
 
 @MainActor
 extension PaperItem {
-    /// The link capture of a feed article, once the reader keeps the article
-    /// or marks it. The capture holds the link of the article.
-    static func keptNote(of article: Article, in store: CaptureStore) -> Note? {
-        URL(string: article.url).flatMap(store.article(for:))
-    }
-
-    /// The capture that the paper of the item shows: a capture, or the link
-    /// capture of a kept feed article.
     func note(in model: AppModel) -> Note? {
-        switch self {
-        case .note(let id, _):
-            return model.store.notes.first { $0.id == id }
-        case .article(let id):
-            return model.feeds.article(id).flatMap { Self.keptNote(of: $0, in: model.store) }
-        case .story(let story):
-            return Self.keptNote(of: story.article, in: model.store)
-        case .comments, .file, .session, .newSession:
-            return nil
-        }
+        guard case .note(let id) = self else { return nil }
+        return model.notes.note(id: id)
     }
 
-    /// The paper that the item opens. A kept feed article or Hacker News story and
-    /// its link capture are one paper.
-    func identity(in model: AppModel) -> PaperItem {
-        switch self {
-        case .article, .story:
-            guard let note = note(in: model) else { return self }
-            return .note(note.id)
-        default:
-            return withoutTarget
-        }
-    }
+    func identity(in model: AppModel) -> PaperItem { self }
 
-    /// The place where the paper of a link capture opens.
-    var target: ReaderTarget? {
-        guard case .note(_, let target) = self else { return nil }
-        return target
-    }
-
-    /// The item as the desk keeps it, without the place where its paper opens.
-    var withoutTarget: PaperItem {
-        guard case .note(let id, _) = self else { return self }
-        return .note(id)
-    }
-
-    /// True when the paper of the item shows an article, which takes H and N.
-    func isArticle(in model: AppModel) -> Bool {
-        switch self {
-        case .article, .story: return true
-        case .note: return note(in: model)?.isArticle == true
-        case .comments, .file, .session, .newSession: return false
-        }
+    var isArticle: Bool {
+        if case .article = self { return true }
+        return false
     }
 }
 
@@ -151,8 +101,6 @@ final class FeedPaperModel {
     var composerRequest: UUID?
     /// The selection, the search, and the verbs of Today.
     let today: TodayModel
-    /// The stories of the Hacker News tab. They stay while Piper runs, and Piper saves none of them.
-    let hackerNews: HackerNewsModel
     /// The address that Sources looks up when it opens, after a paste of a feed or site address.
     var sourcesAddress: String?
     /// A new value puts the cursor in the address field of Sources.
@@ -174,7 +122,6 @@ final class FeedPaperModel {
         self.model = model
         self.defaults = defaults
         today = TodayModel(model: model)
-        hackerNews = HackerNewsModel()
         savedState = PaperDeskState.restore(from: defaults)
         assignColors()
     }
@@ -196,7 +143,6 @@ final class FeedPaperModel {
         switch tab {
         case .today: return today.counts().open
         case .feeds: return allUnreadCount
-        case .hackerNews: return 0
         case .agents: return model.agents.runner.folders().reduce(0) { $0 + waitingSessions(in: $1) }
         case .folder(let path): return fileCount(of: path)
         }
@@ -228,7 +174,7 @@ final class FeedPaperModel {
 
     /// The name of the first scope of the active tab, for "esc back to All".
     var baseTitle: String {
-        state.tab == .feeds ? PaperScope.allUnreadTitle : UnifiedStream.Lens.all.title
+        state.tab == .feeds ? PaperScope.allUnreadTitle : TodayLens.all.title
     }
 
     func waitingSessions(in folder: String) -> Int {
@@ -286,19 +232,17 @@ final class FeedPaperModel {
     /// scope shows on Feeds.
     func pick(_ scope: PaperScope) {
         switch scope {
-        case .today, .done:
+        case .today:
             state.tab = .today
             state.lens = .all
         case .allUnread, .feed, .sources: state.tab = .feeds
-        case .hackerNews: state.tab = .hackerNews
         case .folder, .sessions: break
         }
         setScope(scope)
         showsIndex = false
     }
 
-    /// A pick of a lens row on the Today index: everything, with one lens.
-    func pickLens(_ lens: UnifiedStream.Lens) {
+    func pickLens(_ lens: TodayLens) {
         if state.tab != .today { state.tab = .today }
         setScope(.today(section: nil))
         if state.lens != lens { today.clearSelection() }
@@ -306,16 +250,9 @@ final class FeedPaperModel {
         showsIndex = false
     }
 
-    /// Shows Sources on the Feeds tab. An address, from a paste of a feed or
-    /// site address, goes in its add field.
     func showSources(address: String? = nil) {
         sourcesAddress = address
         pick(.sources)
-    }
-
-    /// Shows the Hacker News tab.
-    func showHackerNews() {
-        pick(.hackerNews)
     }
 
     /// Shows Sources with the cursor in its address field, for Add Feed.
@@ -328,7 +265,7 @@ final class FeedPaperModel {
 
     /// The rows of the index of the active tab that the keyboard can pick.
     var indexEntries: [IndexEntry] {
-        IndexEntry.entries(tab: state.tab, sections: model.store.sections, feeds: model.feeds.feeds.map(\.id),
+        IndexEntry.entries(tab: state.tab, sections: model.notes.folders(), feeds: model.feeds.feeds.map(\.id),
                            sessionFolders: model.agents.runner.folders())
     }
 
@@ -392,7 +329,7 @@ final class FeedPaperModel {
 
     /// Puts the cursor in the capture field of Today.
     func newCapture() {
-        if state.tab != .today || state.scope == .done || !state.scope.showsCaptures {
+        if state.tab != .today || !state.scope.showsCaptures {
             state.tab = .today
             setScope(.today(section: nil))
         }

@@ -8,9 +8,6 @@ import Foundation
 /// the agent offers it, and `session/new` otherwise. A prompt waits until the
 /// session is open. Piper offers no file system and no terminal, so the agent
 /// uses its own tools.
-///
-/// A margin session runs in a mode of the agent that changes no files. If the
-/// agent offers no such mode, the turn fails and no prompt goes to the agent.
 @MainActor
 public final class StdioAgentConnection: AgentConnection {
 
@@ -29,7 +26,7 @@ public final class StdioAgentConnection: AgentConnection {
     private var handlers: [Int: (Result<JSONValue, PromptFailure>) -> Void] = [:]
     /// The prompts that wait for the session to open.
     private var queued: [String] = []
-    /// True after the session opens, and after a margin session is in its read-only mode.
+    /// True after the session opens.
     private var isOpen = false
     /// The JSON-RPC ids of the permission requests that wait for the reader.
     private var requestIDs: [String: JSONValue] = [:]
@@ -60,11 +57,6 @@ public final class StdioAgentConnection: AgentConnection {
     public nonisolated static let keepsAlwaysAsRule = false
     public nonisolated static let models: [ACP.ConfigOption.Value] = []
     public nonisolated static let modes: [ACP.Mode] = []
-    public nonisolated static let defaultMarginModel = ""
-
-    public nonisolated static func hasReadOnlyMode(_ setup: ACP.SessionSetup) -> Bool {
-        ACP.Mode.readOnly(in: setup.modes) != nil
-    }
 
     public nonisolated static func restored(_ blocks: [TranscriptBlock], in folder: URL) -> [TranscriptBlock] { blocks }
 
@@ -111,10 +103,10 @@ public final class StdioAgentConnection: AgentConnection {
         write(.notification(method: "session/cancel", params: .object(["sessionId": .string(sessionID)])))
     }
 
-    /// Changes the model and the mode. A margin session keeps its read-only mode.
+    /// Changes the model and the mode.
     public func apply(model: String?, mode: String?) -> Bool {
         guard sessionID != nil else { return false }
-        if let mode, config.purpose != .margin { setMode(mode) }
+        if let mode { setMode(mode) }
         if let model { setModel(model) }
         return true
     }
@@ -172,32 +164,10 @@ public final class StdioAgentConnection: AgentConnection {
         if let model, let value = config.model, value != model.currentValue, model.values.contains(where: { $0.id == value }) {
             setModel(value)
         }
-        if config.purpose == .margin { return openReadOnly(setup) }
         if let mode = config.mode, mode != setup.currentMode, setup.modes.contains(where: { $0.id == mode }) {
             setMode(mode)
         }
         sendQueuedPrompts()
-    }
-
-    /// Puts a margin session in its read-only mode before the first prompt.
-    private func openReadOnly(_ setup: ACP.SessionSetup) {
-        guard let mode = ACP.Mode.readOnly(in: setup.modes) else {
-            return fail(Self.noReadOnlyMode(agentName))
-        }
-        guard mode.id != setup.currentMode else { return sendQueuedPrompts() }
-        setMode(mode.id) { [weak self] failure in
-            guard let self else { return }
-            if let failure {
-                fail("\(agentName) did not change to its \(mode.name) mode: \(failure)")
-            } else {
-                sendQueuedPrompts()
-            }
-        }
-    }
-
-    /// The failure of a margin turn on an agent that has no read-only mode.
-    static func noReadOnlyMode(_ name: String) -> String {
-        "\(name) has no read-only mode, so it cannot answer in the margin. The next answer uses Claude Code."
     }
 
     private func sendQueuedPrompts() {

@@ -65,8 +65,8 @@ enum Command: CaseIterable {
     case undo, redo, cut, copy, paste, selectAll, find
     case newCapture, addFeed, save, refresh, closeWindow
     case back, forward, goToFile
-    case today, feeds, hackerNews, feedPaper, nextPaper, sessionCard
-    case captureClipboard, sendClipboard, toggleFileSource
+    case today, feeds, feedPaper, nextPaper, sessionCard
+    case sendClipboard, toggleFileSource
     case markAllAsRead
 
     /// A menu of the main menu.
@@ -90,13 +90,13 @@ enum Command: CaseIterable {
             case .edit: return [[.undo, .redo, .cut, .copy, .paste, .selectAll], [.find]]
             case .file: return [[.newCapture, .addFeed, .markAllAsRead, .save, .refresh], [.closeWindow]]
             case .go: return [[.back, .forward], [.goToFile]]
-            case .window: return [[.today, .feeds, .hackerNews, .feedPaper, .nextPaper, .sessionCard]]
+            case .window: return [[.today, .feeds, .feedPaper, .nextPaper, .sessionCard]]
             }
         }
     }
 
     /// The commands of the menu bar item. A separator goes between two groups.
-    static let statusMenu: [[Command]] = [[.newCapture, .feedPaper, .captureClipboard, .sendClipboard, .settings], [.quit]]
+    static let statusMenu: [[Command]] = [[.newCapture, .feedPaper, .sendClipboard, .settings], [.quit]]
 
     var title: String {
         switch self {
@@ -120,11 +120,9 @@ enum Command: CaseIterable {
         case .goToFile: return "Go to File…"
         case .today: return "Today"
         case .feeds: return "Feeds"
-        case .hackerNews: return "Hacker News"
         case .feedPaper: return "Feed Paper"
         case .nextPaper: return "Next Paper"
         case .sessionCard: return "Session Card"
-        case .captureClipboard: return "Capture Clipboard"
         case .sendClipboard: return "Send Clipboard"
         case .toggleFileSource: return "Show Source"
         case .markAllAsRead: return "Mark All as Read"
@@ -133,7 +131,7 @@ enum Command: CaseIterable {
 
     var key: CommandKey? {
         switch self {
-        case .about, .captureClipboard, .toggleFileSource: return nil
+        case .about, .toggleFileSource: return nil
         case .settings: return CommandKey(",")
         case .quit: return CommandKey("q")
         case .undo: return CommandKey("z")
@@ -153,7 +151,6 @@ enum Command: CaseIterable {
         case .goToFile: return CommandKey("k")
         case .today: return Self.tabKey(.today)
         case .feeds: return Self.tabKey(.feeds)
-        case .hackerNews: return Self.tabKey(.hackerNews)
         case .feedPaper: return CommandKey("0")
         case .nextPaper: return CommandKey("`")
         case .sessionCard: return CommandKey("c", [.option, .command])
@@ -212,7 +209,7 @@ enum Command: CaseIterable {
         allCases.filter { $0.isInPalette && $0.isEnabled(in: context) }
     }
 
-    /// Today, Feeds, and Hacker News always lead the column of tabs, so their numbers do not change.
+    /// Today and Feeds always lead the column of tabs, so their numbers do not change.
     private static func tabKey(_ tab: PaperTab) -> CommandKey? {
         PaperTab.number(of: tab, in: PaperTab.column(folders: [], showsAgents: false)).map { CommandKey(String($0)) }
     }

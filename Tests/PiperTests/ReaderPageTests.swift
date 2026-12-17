@@ -1,5 +1,4 @@
 import AppKit
-import Captures
 import WebKit
 import XCTest
 @testable import Piper
@@ -38,64 +37,6 @@ final class ReaderPageTests: XCTestCase {
 
     override func tearDown() async throws {
         window.close()
-    }
-
-    /// Selects "twice a day" in the first block.
-    private func select() async throws {
-        _ = try await view.evaluateJavaScript("""
-        (() => {
-          const text = document.querySelector('[data-b="0"]').firstChild;
-          const range = document.createRange();
-          range.setStart(text, 15);
-          range.setEnd(text, 26);
-          getSelection().removeAllRanges();
-          getSelection().addRange(range);
-        })()
-        """)
-    }
-
-    private func highlights() -> [[String: Any]] {
-        messages.received.filter { $0["action"] as? String == "highlight" }
-    }
-
-    func testHHighlightsTheSelectedText() async throws {
-        try await select()
-        let used = try await view.evaluateJavaScript("window.piper.key('h')") as? Bool
-        XCTAssertEqual(used, true)
-        try await waitFor("The page sends the highlight.") { !self.highlights().isEmpty }
-        let message: ReaderPageMessage = try WebPageBridge.decode(try XCTUnwrap(highlights().first))
-        XCTAssertEqual(message, .mark(.highlight(NoteAnchor(quote: "twice a day", block: 0, offset: 15), color: "yellow")))
-    }
-
-    func testEscapeOnTheNoteSlipKeepsTheHighlight() async throws {
-        let hidden = try await view.evaluateJavaScript("getComputedStyle(document.querySelector('#noteline')).display") as? String
-        XCTAssertEqual(hidden, "none", "The note slip waits for N.")
-        try await select()
-        _ = try await view.evaluateJavaScript("window.piper.key('n')")
-        let slip = try await view.evaluateJavaScript("getComputedStyle(document.querySelector('#noteline')).display") as? String
-        XCTAssertEqual(slip, "block", "The note slip opens under the passage.")
-        let marked = try await view.evaluateJavaScript("document.querySelector('mark.pending')?.textContent") as? String
-        XCTAssertEqual(marked, "twice a day")
-        _ = try await view.evaluateJavaScript("""
-        document.querySelector('#noteinput').dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))
-        """)
-        try await waitFor("Escape keeps the highlight.") { !self.highlights().isEmpty }
-        XCTAssertFalse(messages.received.contains { $0["action"] as? String == "note" })
-    }
-
-    func testReturnOnTheNoteSlipSavesTheNote() async throws {
-        try await select()
-        _ = try await view.evaluateJavaScript("window.piper.key('n')")
-        _ = try await view.evaluateJavaScript("""
-        (() => {
-          const input = document.querySelector('#noteinput');
-          input.value = 'Check the almanac.';
-          input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
-        })()
-        """)
-        try await waitFor("Return saves the note.") { self.messages.received.contains { $0["action"] as? String == "note" } }
-        let note = try XCTUnwrap(messages.received.first { $0["action"] as? String == "note" })
-        XCTAssertEqual(note["text"] as? String, "Check the almanac.")
     }
 
     func testALetterThatThePageDoesNotUseGoesToThePaper() async throws {

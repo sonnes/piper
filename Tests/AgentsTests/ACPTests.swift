@@ -96,17 +96,12 @@ final class ACPMessageTests: XCTestCase {
         XCTAssertTrue(encoded.contains(#""claudeSessionID":"s-9""#))
     }
 
-    func testClaudeCodeMarginSessionGetsOnlyReadAndWebTools() {
+    func testClaudeCodeSessionArguments() {
         let folder = URL(fileURLWithPath: "/w")
-        let margin = ClaudeCodeConnection.arguments(for: SessionConfig(folder: folder, model: "haiku", mode: "auto", purpose: .margin))
-        let tools = "Read,Grep,Glob,WebSearch,WebFetch"
-        XCTAssertEqual(margin.split(separator: "--tools").count, 2)
-        XCTAssertTrue(margin.joined(separator: " ").contains("--tools \(tools) --allowedTools \(tools) --strict-mcp-config"))
-        XCTAssertTrue(margin.joined(separator: " ").contains("--model haiku"))
-        let session = ClaudeCodeConnection.arguments(for: SessionConfig(folder: folder, resumeToken: "s-1", mode: "plan",
-                                                                        purpose: .session))
+        let session = ClaudeCodeConnection.arguments(for: SessionConfig(folder: folder, resumeToken: "s-1", model: "haiku", mode: "plan"))
         XCTAssertFalse(session.contains("--tools"))
         XCTAssertFalse(session.contains("--strict-mcp-config"))
+        XCTAssertTrue(session.joined(separator: " ").contains("--model haiku"))
         XCTAssertTrue(session.joined(separator: " ").contains("--permission-mode plan"))
         XCTAssertTrue(session.joined(separator: " ").contains("--resume s-1"))
     }
@@ -402,48 +397,6 @@ final class ACPAgentTests: XCTestCase {
         try await wait { session.mode == nil }
         XCTAssertEqual(session.currentMode, "ask")
         XCTAssertEqual(errors, ["The agent did not change the mode: No such mode"])
-    }
-
-    func testMarginSessionAllowsReadsAndRejectsEdits() async throws {
-        let agent = try fakeAgent(turn: permission(kind: "read", id: 100) + "\n" + permission(kind: "edit", id: 101),
-                                  reply: #"case "$line" in *'"id":101'*) "# + Self.endTurn + ";; esac")
-        let runner = runner(agent)
-        defer { runner.stopAll() }
-        let session = runner.newSession(in: folder.path, agentID: agent.id, purpose: .margin)
-        runner.send("Explain", to: session)
-        try await wait { session.state == .idle }
-        XCTAssertTrue(received().contains { $0.contains(#""id":100"#) && $0.contains(#""optionId":"yes""#) })
-        XCTAssertTrue(received().contains { $0.contains(#""id":101"#) && $0.contains(#""optionId":"no""#) })
-        XCTAssertFalse(session.blocks.contains { if case .permission = $0 { return true } else { return false } })
-        XCTAssertTrue(runner.sessions(in: folder.path).isEmpty)
-    }
-
-    func testMarginSessionChangesToAReadOnlyModeBeforeThePrompt() async throws {
-        let agent = try fakeAgent(turn: Self.endTurn, newSession: #"{"sessionId":"acp-1","modes":{"currentModeId":"code","availableModes":[{"id":"code","name":"Code"},{"id":"plan","name":"Plan"}]}}"#)
-        let runner = runner(agent)
-        defer { runner.stopAll() }
-        let session = runner.newSession(in: folder.path, agentID: agent.id, purpose: .margin)
-        runner.setMode("code", for: session)
-        runner.send("Explain", to: session)
-        try await wait { session.state == .idle }
-        let setMode = try XCTUnwrap(index(of: "session/set_mode"))
-        XCTAssertTrue(received()[setMode].contains(#""modeId":"plan""#))
-        XCTAssertEqual(received("session/set_mode").count, 1)
-        XCTAssertLessThan(setMode, try XCTUnwrap(index(of: "session/prompt")))
-        XCTAssertEqual(session.currentMode, "plan")
-        XCTAssertTrue(runner.agentsWithoutReadOnlyMode.isEmpty)
-    }
-
-    func testMarginSessionFailsOnAnAgentWithoutAReadOnlyMode() async throws {
-        let agent = try fakeAgent(turn: Self.endTurn, newSession: #"{"sessionId":"acp-1","modes":{"currentModeId":"code","availableModes":[{"id":"code","name":"Code"}]}}"#)
-        let runner = runner(agent)
-        defer { runner.stopAll() }
-        let session = runner.newSession(in: folder.path, agentID: agent.id, purpose: .margin)
-        runner.send("Explain", to: session)
-        try await wait { session.state == .failed }
-        XCTAssertEqual(session.failure, StdioAgentConnection.noReadOnlyMode("Fake"))
-        XCTAssertNil(index(of: "session/prompt"))
-        XCTAssertEqual(runner.agentsWithoutReadOnlyMode, [agent.id])
     }
 
     func testPermissionRequestWithoutAToolCallGetsAnError() async throws {

@@ -21,24 +21,13 @@ public final class AgentSession: Identifiable {
         case failed
     }
 
-    /// Why a session exists.
-    public enum Purpose: String, Codable, Sendable {
-        /// A conversation that the Sessions list shows.
-        case session
-        /// The hidden session that answers the margin questions of one capture.
-        /// It reads files and the web, and it changes nothing.
-        case margin
-    }
-
     /// The stored form of a session.
     public struct Snapshot: Codable, Equatable, Sendable {
         public var id: UUID
         public var folder: String
-        public var noteID: UUID?
         public var command: SlashCommand?
         /// Nil in a session that an older Piper stored, which is a Claude Code session.
         public var agentID: String?
-        public var purpose: Purpose?
         public var model: String?
         public var mode: String?
         public var resumeToken: String?
@@ -51,7 +40,7 @@ public final class AgentSession: Identifiable {
 
         /// The resume token keeps the key of its first name, so a stored Claude Code session still resumes.
         private enum CodingKeys: String, CodingKey {
-            case id, folder, noteID, command, agentID, purpose, model, mode, slashCommands, state, createdAt, updatedAt
+            case id, folder, command, agentID, model, mode, slashCommands, state, createdAt, updatedAt
             case unread, blocks
             case resumeToken = "claudeSessionID"
         }
@@ -62,13 +51,10 @@ public final class AgentSession: Identifiable {
     public let id: UUID
     /// The folder the session works in, as an absolute path.
     public let folder: String
-    /// The note that started the session.
-    public let noteID: UUID?
     /// The skill of the first turn, for a session that a Send action started.
     public internal(set) var command: SlashCommand?
     /// The agent that runs the session. It cannot change after the first message.
     public internal(set) var agentID: String
-    public let purpose: Purpose
     /// The model, as a value of the model option of the agent. Nil leaves the choice to the agent.
     public internal(set) var model: String?
     /// The id of the mode of the agent. Nil uses the default mode.
@@ -146,7 +132,7 @@ public final class AgentSession: Identifiable {
     }
 
     public var snapshot: Snapshot {
-        Snapshot(id: id, folder: folder, noteID: noteID, command: command, agentID: agentID, purpose: purpose,
+        Snapshot(id: id, folder: folder, command: command, agentID: agentID,
                  model: model, mode: mode, resumeToken: resumeToken, slashCommands: slashCommands,
                  state: state, createdAt: createdAt, updatedAt: updatedAt, unread: unread, blocks: blocks)
     }
@@ -171,15 +157,13 @@ public final class AgentSession: Identifiable {
 
     // MARK: - Initialization
 
-    public init(id: UUID = UUID(), folder: String, noteID: UUID? = nil, command: SlashCommand? = nil,
-                agentID: String = AgentDefinition.claudeCodeID, purpose: Purpose = .session,
+    public init(id: UUID = UUID(), folder: String, command: SlashCommand? = nil,
+                agentID: String = AgentDefinition.claudeCodeID,
                 state: State = .idle, createdAt: Date = Date()) {
         self.id = id
         self.folder = folder
-        self.noteID = noteID
         self.command = command
         self.agentID = agentID
-        self.purpose = purpose
         self.state = state
         self.createdAt = createdAt
         updatedAt = createdAt
@@ -187,8 +171,8 @@ public final class AgentSession: Identifiable {
 
     /// A stored session. `SessionRunner` fills the fields of its blocks that an older Piper did not store.
     public convenience init(_ snapshot: Snapshot) {
-        self.init(id: snapshot.id, folder: snapshot.folder, noteID: snapshot.noteID, command: snapshot.command,
-                  agentID: snapshot.agentID ?? AgentDefinition.claudeCodeID, purpose: snapshot.purpose ?? .session,
+        self.init(id: snapshot.id, folder: snapshot.folder, command: snapshot.command,
+                  agentID: snapshot.agentID ?? AgentDefinition.claudeCodeID,
                   state: snapshot.state, createdAt: snapshot.createdAt)
         model = snapshot.model
         mode = snapshot.mode

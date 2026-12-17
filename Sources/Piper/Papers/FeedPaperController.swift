@@ -41,13 +41,8 @@ final class FeedPaperController: NSWindowController, NSWindowDelegate {
         window.setPaperFrame(frame, display: false)
         window.delegate = self
         window.keys = { [weak self] in self?.keys ?? [] }
-        window.focusChanged = { [weak self, weak paper, weak model] focused in
+        window.focusChanged = { [weak self, weak paper] focused in
             paper?.marks.feedFocused = focused
-            // An article that the reader finished a week ago leaves Reading
-            // when the reader comes back to the paper.
-            if focused, let model {
-                do { try model.store.archiveFinishedReading() } catch { model.messages.report(error) }
-            }
             self?.focusChanged()
         }
 

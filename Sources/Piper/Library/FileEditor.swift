@@ -1,6 +1,5 @@
-import AppKit
 import Agents
-import Captures
+import AppKit
 import CryptoKit
 import Observation
 import PiperCore
@@ -37,18 +36,14 @@ final class FileEditor {
     @ObservationIgnored private(set) var loadedEditorPage: EditorPage?
     /// A file to open when the next scan finds it, because a run just wrote it.
     @ObservationIgnored private var pendingDocument: String?
-    @ObservationIgnored let store: CaptureStore
-    @ObservationIgnored private let reader: ReaderAssistant
     @ObservationIgnored private let agents: AgentSettings
     @ObservationIgnored let messages: Messages
     @ObservationIgnored private let preferences: UserDefaults
     @ObservationIgnored private let open: (PaperItem) -> Void
 
-    init(library: Library, store: CaptureStore, reader: ReaderAssistant, agents: AgentSettings, messages: Messages,
+    init(library: Library, agents: AgentSettings, messages: Messages,
          preferences: UserDefaults, open: @escaping (PaperItem) -> Void) {
         self.library = library
-        self.store = store
-        self.reader = reader
         self.agents = agents
         self.messages = messages
         self.preferences = preferences
@@ -213,40 +208,6 @@ final class FileEditor {
         guard !session.hasChanges, session.status == .saved, let file = try? library.vault.file(session.path) else { return }
         session.document = file
         if let index = library.files.firstIndex(where: { $0.id == file.id }) { library.files[index] = file }
-    }
-
-    // MARK: - Margin notes of a file
-
-    /// The link of the page note that holds the margin notes of a file.
-    func fileLink(_ path: String) -> String {
-        let absolute = library.vault.root.appendingPathComponent(path).path
-        return "piper-file://" + (absolute.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed) ?? absolute)
-    }
-
-    /// A file as the margin agent reads it: its title and its blocks.
-    private func fileArticle(_ document: VaultFile) -> ReaderArticle {
-        let vault = library.vault
-        let blocks = WikiMarkdown.textBlocks(document.body)
-            .map { ReaderArticle.Block(kind: $0.kind == .heading ? "heading" : "paragraph", text: $0.text) }
-        return ReaderArticle(url: URL(string: fileLink(document.id)) ?? vault.root, site: vault.root.lastPathComponent,
-                             title: document.title, author: "", blocks: blocks)
-    }
-
-    /// The margin notes of a file, as the editor page draws them.
-    func fileNotes(_ document: VaultFile) -> [ReaderPageNote] {
-        let link = fileLink(document.id)
-        guard let parent = store.notes.first(where: { $0.parent == nil && $0.sourceURLs.contains(link) }) else { return [] }
-        return ReaderMarks.payload(store: store, reader: reader, parent: parent.id, article: fileArticle(document), places: NotePlaces())
-    }
-
-    /// Runs an action of the selection bar or a margin card of the editor page.
-    func performFileAction(_ action: ReaderAction, path: String) {
-        guard let document = editors[path]?.document ?? library.files.first(where: { $0.id == path }) else { return }
-        let link = fileLink(path)
-        ReaderMarks.perform(action, store: store, reader: reader, messages: messages, article: fileArticle(document),
-                            open: open) { [store] in
-            try store.pageNote(for: link, title: document.title, source: ReaderAssistant.source).id
-        }
     }
 
     // MARK: - Links and images

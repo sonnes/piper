@@ -1,7 +1,7 @@
+import Agents
+import Notes
 import XCTest
 @testable import Piper
-import Agents
-import Captures
 
 @MainActor
 final class SessionCardTests: XCTestCase {
@@ -29,11 +29,11 @@ final class SessionCardTests: XCTestCase {
         XCTAssertGreaterThanOrEqual(layout.width - layout.tabsTrailingInset, SessionCard.Metrics.tabsMinimumWidth)
     }
 
-    func testTheAtListShowsTheScreenTheFilesAndTheOpenCaptures() {
-        let article = Note(text: "https://www.exe.dev/blog", section: "Inbox")
-        var done = Note(text: "Deploy the old site", section: "Inbox")
-        done.isDone = true
-        let notes = [article, Note(text: "Deploy notes for Q4\nMore", section: "Projects"), done]
+    func testTheAtListShowsTheScreenTheFilesAndTheNotes() {
+        let notes = [
+            Note(folder: "Projects", body: "Deploy notes for Q4\nMore"),
+            Note(folder: "Notes", body: "Other topic")
+        ]
         let screen = ScreenItem(item: .file("/w/runbooks/deploy.md"), title: "deploy.md")
         let options = MentionOption.options(matching: "dep", screen: screen, folder: "/w",
                                             files: ["runbooks/deploy.md", "notes/deploys.md", "notes/other.md"], notes: notes)
@@ -43,38 +43,6 @@ final class SessionCardTests: XCTestCase {
         XCTAssertEqual(options[1].token, "notes/deploys.md")
         XCTAssertEqual(options[2].item, .note("Deploy notes for Q4\nMore"))
         XCTAssertEqual(options[2].detail, "Projects")
-
-        let links = MentionOption.options(matching: "exe", screen: nil, folder: "/w", files: [], notes: notes)
-        XCTAssertEqual(links.map(\.item), [.link(URL(string: "https://www.exe.dev/blog")!)])
-        XCTAssertEqual(links.first?.detail, "exe.dev")
         XCTAssertEqual(ContextItem.link(URL(string: "https://www.exe.dev/blog")!).label, "exe.dev/blog")
-    }
-
-    func testTheCardFollowsTheOpenNote() {
-        let model = AppModel(databaseURL: folder.appendingPathComponent("notes.sqlite"), wikiPath: folder.path, preferences: temporaryDefaults())
-        let runner = model.agents.runner
-        let first = UUID(), second = UUID()
-        let older = runner.newSession(in: folder.path, noteID: first)
-        let margin = runner.newSession(in: folder.path, noteID: first, purpose: .margin)
-        let newer = runner.newSession(in: folder.path, noteID: first)
-        XCTAssertNotNil(margin)
-
-        model.actionTarget = .note(first)
-        XCTAssertEqual(SessionTarget(model: model).session?.id, newer.id)
-        XCTAssertEqual(Set(SessionTarget(model: model).noteSessions.map(\.id)), [older.id, newer.id])
-
-        model.selectedSession = older.id
-        XCTAssertEqual(SessionTarget(model: model).session?.id, older.id)
-
-        // Another note without a session shows an empty card, even with a
-        // session of the first note still selected.
-        model.actionTarget = .note(second)
-        XCTAssertNil(SessionTarget(model: model).session)
-
-        // New Session clears the card of a note that has sessions.
-        model.actionTarget = .note(first)
-        model.selectedSession = nil
-        model.newSessionNote = first
-        XCTAssertNil(SessionTarget(model: model).session)
     }
 }

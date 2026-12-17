@@ -1,7 +1,7 @@
 import AppKit
 
 /// Scrolls the scroll view of a reader paper with the keyboard, for a paper
-/// without a reader page, such as the comments of a Hacker News story.
+/// without a reader page.
 enum PaperScroll {
 
     /// The scroll view that the keys move: the largest visible scroll view

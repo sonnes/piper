@@ -1,5 +1,5 @@
 import AppKit
-import Captures
+import Notes
 import Observation
 import PiperCore
 import SwiftUI
@@ -7,8 +7,8 @@ import WebKit
 
 struct NoteWebReader: View {
     let url: URL
-    /// The store that Capture saves the text of the page to, in Inbox.
-    let store: CaptureStore
+    /// The store that Capture saves selected or page text to.
+    let notes: NotesStore
     @State private var page = NoteWebPage()
     @State private var isCapturing = false
     @State private var captureMessage: String?
@@ -45,7 +45,7 @@ struct NoteWebReader: View {
                     Task { await capturePage() }
                 }
                 .disabled(isCapturing || page.isLoading || page.errorMessage != nil || page.url == nil)
-                .help("Save the selected text, or the page text, to Inbox")
+                .help("Save the selected text, or the page text, as a note")
                 .accessibilityLabel("Capture Web Page")
                 Button { NSWorkspace.shared.open(page.url ?? url) } label: { Image(systemName: "safari") }
                     .buttonStyle(.borderless)
@@ -121,10 +121,9 @@ struct NoteWebReader: View {
             guard !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
                 throw PiperError("This page has no text to capture.")
             }
-            let title = (values["title"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
-            let source = title.isEmpty ? (sourceURL.host ?? "Web Page") : title
-            let note = try store.add(text, section: Note.inbox, source: source, sourceURL: sourceURL.absoluteString)
-            captureMessage = "Saved to " + note.section
+            let title = (values["title"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines)
+            let note = try notes.add(title: title?.isEmpty == true ? nil : title, body: text)
+            captureMessage = "Saved to " + note.folder
         } catch {
             captureMessage = error.localizedDescription
         }

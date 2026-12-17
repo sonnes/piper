@@ -1,6 +1,6 @@
 import XCTest
 @testable import Piper
-import Captures
+import Notes
 import WebKit
 
 @MainActor
@@ -26,17 +26,6 @@ final class ArticleReaderTests: XCTestCase {
         ])
         XCTAssertEqual(article.byline, ["1 min read"])
         XCTAssertNil(ReaderArticle(url: url, title: nil, pageText: "Menu\nSign in"))
-    }
-
-    func testABrowserHighlightFindsItsPlaceInPageText() throws {
-        let article = try XCTUnwrap(ReaderArticle(url: url, title: nil, pageText: """
-        SQLite began with a rollback journal. Before it changed a page, it copied the old page.
-        Write-ahead logging turns this around. The database file stays as it was.
-        """))
-        let quote = NoteAnchor.normalized("copied the old page.\nWrite-ahead logging turns")
-        let place = try XCTUnwrap(NoteAnchor(quote: quote, block: -1, offset: 0).locate(in: article.texts))
-        XCTAssertEqual(place.block, 0)
-        XCTAssertEqual(place.quote, "copied the old page.")
     }
 
     func testPageTextGivesTheReadingTime() {

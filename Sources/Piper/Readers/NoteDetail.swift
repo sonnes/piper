@@ -1,82 +1,40 @@
 import AppKit
-import Captures
+import Notes
 import SwiftUI
 
-/// A capture in a reader paper: a link capture in the Reader, Web, and Notes tabs,
-/// or any other note in an editor.
-///
-/// The session of the note shows in the session card, not in this pane.
+/// A plain note in a reader paper, shown in an editor.
 struct NoteDetail: View {
 
     // MARK: Properties
 
     @Bindable var model: AppModel
     let note: Note
-    @State private var session: CaptureEditSession?
+    @State private var session: NoteEditSession?
     @State private var pendingSave: Task<Void, Never>?
-    /// True when the note was a link capture as the pane opened it. The pane
-    /// keeps this mode, so a note that the reader edits down to one link
-    /// stays in the editor while they type.
-    @State private var opensAsArticle: Bool
-
-    /// The page of a link capture. Nil for a note that is not a link capture.
-    private var articleURL: URL? { opensAsArticle ? note.articleURL : nil }
-
-    init(model: AppModel, note: Note) {
-        self.model = model
-        self.note = note
-        _opensAsArticle = State(initialValue: note.isArticle)
-    }
 
     var body: some View {
-        Group {
-            if let articleURL {
-                switch model.articleTabs.tab(for: note) {
-                case .reader:
-                    ArticleReader(model: model, note: note, url: articleURL, showWebPage: { model.articleTabs.choose(.web, for: note) })
-                case .web:
-                    NoteWebReader(url: articleURL, store: model.store)
-                case .notes:
-                    ArticleNotebook(model: model, note: note, url: articleURL)
-                }
-            } else {
-                page
+        page
+            .background(PiperTheme.paper)
+            .onAppear {
+                session = model.editNote(note)
             }
-        }
-        .background(PiperTheme.paper)
-        .overlay(alignment: .bottom) {
-            if articleURL != nil {
-                TabIsland(selection: Binding(get: { model.articleTabs.tab(for: note) }, set: { model.articleTabs.choose($0, for: note) }),
-                          cardPresented: model.sessionPresentation == .card)
+            .onDisappear(perform: finish)
+            .onChange(of: note.body) { _, body in
+                guard let session, !session.hasChanges, session.note.body != body else { return }
+                session.note = note
+                session.text = body
             }
-        }
-        .onAppear {
-            if articleURL == nil {
-                session = model.editCapture(note)
-            } else {
-                model.articleTabs.keep(for: note)
-            }
-        }
-        .onDisappear(perform: finish)
-        .onChange(of: note.text) { _, text in
-            // A change from Today or a merge replaces the text under the editor.
-            guard let session, !session.hasChanges, session.note.text != text else { return }
-            session.note = note
-            session.text = text
-        }
     }
 
     // MARK: Parts
 
-    /// The text of a note on its paper, in the sans serif of the text that
-    /// the reader wrote. The grip over it names the section and the source.
     private var page: some View {
         VStack(alignment: .leading, spacing: 0) {
             if let session {
                 NoteTextEditor(text: Binding(get: { session.text }, set: { text in
                     session.text = text
                     scheduleSave()
-                }), font: CaptureText.looksLikeCode(note.text)
+                }), font: CaptureText.looksLikeCode(note.body)
                     ? PiperTheme.manuscript(size: Metrics.codeFontSize)
                     : PiperTheme.paperUINS(.reading))
                 .padding(.horizontal, Metrics.editorInsetOffset)
@@ -95,7 +53,7 @@ struct NoteDetail: View {
         pendingSave = Task { @MainActor in
             try? await Task.sleep(for: ReaderMetrics.saveDelay)
             guard !Task.isCancelled, let session else { return }
-            model.saveCaptureEdit(session)
+            model.saveNoteEdit(session)
         }
     }
 
@@ -103,9 +61,9 @@ struct NoteDetail: View {
         pendingSave?.cancel()
         guard let session else { return }
         if session.hasChanges, !session.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-            model.saveCaptureEdit(session)
+            model.saveNoteEdit(session)
         }
-        model.captureEdits.removeValue(forKey: session.id)
+        model.noteEdits.removeValue(forKey: session.id)
     }
 }
 

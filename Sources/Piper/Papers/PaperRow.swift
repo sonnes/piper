@@ -1,5 +1,4 @@
 import AppKit
-import Captures
 import SwiftUI
 
 /// One row of a list on the feed paper: a mark, the text, and a time.
@@ -269,57 +268,6 @@ struct SheetMark: View {
     }
 }
 
-// MARK: - Notes
-
-/// The last notes of an article under its row: the quote in serif, and the
-/// note of the reader under it.
-struct RowNotes: View {
-    let notes: [Note]
-    let open: (Note) -> Void
-
-    private typealias Metrics = PaperRowMetrics
-
-    var body: some View {
-        let shown = notes.suffix(Metrics.rowNoteLimit)
-        VStack(alignment: .leading, spacing: Metrics.rowNotesSpacing) {
-            ForEach(Array(shown)) { note in
-                Button { open(note) } label: {
-                    VStack(alignment: .leading, spacing: Metrics.rowNoteSpacing) {
-                        Text(Self.quote(of: note))
-                            .font(PiperTheme.paperSerif(Metrics.quoteSize))
-                            .foregroundStyle(PiperTheme.paperMuted)
-                            .lineSpacing(Metrics.quoteLineSpacing).lineLimit(2)
-                        let comment = Self.comment(of: note)
-                        if !comment.isEmpty {
-                            Text(comment).font(PiperTheme.paperUI(.body)).foregroundStyle(PiperTheme.paperInk).lineLimit(2)
-                        }
-                    }
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .contentShape(Rectangle())
-                }
-                .buttonStyle(.plain)
-                .accessibilityHint("Shows the note in the article")
-            }
-            if notes.count > shown.count {
-                Text("and \(notes.count - shown.count) more").font(PiperTheme.paperUI(.body)).foregroundStyle(PiperTheme.paperFaint)
-            }
-        }
-        .padding(Metrics.rowNotesPadding)
-        .overlay(alignment: .leading) { Rectangle().fill(PiperTheme.quoteBar).frame(width: Metrics.quoteBarWidth) }
-    }
-
-    /// The quote of a highlight, or the first paragraph of another note.
-    static func quote(of note: Note) -> String {
-        note.anchor?.quote ?? (note.text.components(separatedBy: "\n\n").first ?? note.text)
-    }
-
-    /// The words of the reader after the quote of a highlight.
-    static func comment(of note: Note) -> String {
-        guard note.anchor?.quote != nil else { return "" }
-        return HighlightText.comment(of: note.text, quote: note.anchor?.quote)
-    }
-}
-
 /// A group header in a list of the feed paper, such as Today. In a list
 /// with pinned section headers, it sticks to the top while the list scrolls,
 /// on the color of the paper.
@@ -346,28 +294,6 @@ struct PaperGroupHeader: View {
 extension EnvironmentValues {
     /// True inside a row whose item is open as a reader paper. Its title turns faint.
     @Entry var rowLifted = false
-}
-
-/// The fold over the captures done today, at the end of a list of the feed paper.
-struct PaperDoneToday: View {
-    let count: Int
-    let shown: Bool
-    let toggle: () -> Void
-
-    var body: some View {
-        Button(action: toggle) {
-            HStack(spacing: PaperRowMetrics.doneTodaySpacing) {
-                Text(shown ? "Hide \(count) done today" : "\(count) done today")
-                Spacer(minLength: 0)
-            }
-            .font(PiperTheme.paperUI(.body, weight: .medium))
-            .foregroundStyle(PiperTheme.paperFaint)
-            .padding(PaperRowMetrics.groupHeaderPadding)
-            .contentShape(Rectangle())
-        }
-        .buttonStyle(.plain)
-        .accessibilityLabel(shown ? "Hide \(count) done today" : "Show \(count) done today")
-    }
 }
 
 /// The empty state of a list, as in the Apple apps: a symbol, a title, and one line.

@@ -1,159 +1,12 @@
 import AppKit
-import Captures
+import Notes
 import Observation
 import PiperCore
 import SwiftUI
 import WebKit
 
-/// The Reader tab of a link capture: the article as clean text, with the
-/// highlights and questions of the capture in place.
-struct ArticleReader: View {
-
-    // MARK: - Properties
-
-    @Bindable var model: AppModel
-    let note: Note
-    let url: URL
-    let showWebPage: () -> Void
-    @State private var loader = ArticleLoader()
-    /// The line over the article that says where it opened.
-    @State private var resume: String?
-    @State private var pendingPosition: Task<Void, Never>?
-    /// The place that waits for the save delay.
-    @State private var position: (block: Int, progress: Double)?
-    @State private var places = NotePlaces()
-    @Environment(\.paperDesk) private var desk
-
-    private var children: [Note] { model.store.children(of: note.id) }
-    private var reading: Reading { note.reading ?? Reading() }
-    /// The scroll request for this article. A request for another article waits.
-    private var scroll: ReaderScroll? { model.articleTabs.scroll.flatMap { $0.article == note.id ? $0 : nil } }
-
-    var body: some View {
-        VStack(spacing: 0) {
-            if let resume {
-                HStack(spacing: Metrics.resumeSpacing) {
-                    Text(resume).foregroundStyle(PiperTheme.paperMuted)
-                    Spacer(minLength: Metrics.resumeGap)
-                    Button("Start from the top") {
-                        model.articleTabs.scrollToBlock(0, in: note.id)
-                        self.resume = nil
-                    }
-                    .buttonStyle(.plain).fontWeight(.medium).foregroundStyle(PiperTheme.brand)
-                    Button { self.resume = nil } label: { Image(systemName: "xmark") }
-                        .buttonStyle(.plain).foregroundStyle(PiperTheme.paperFaint)
-                        .accessibilityLabel("Close")
-                }
-                .font(PiperTheme.paperUI(.body))
-                .padding(.horizontal, Metrics.horizontalInset)
-                .padding(.vertical, Metrics.resumeVerticalPadding)
-                .background(PiperTheme.paperTint, in: RoundedRectangle(cornerRadius: PaperRowMetrics.rowRadius, style: .continuous))
-                .padding(.horizontal, Metrics.resumeMargin)
-            }
-            ReaderTabPage(model: model, state: loader.state, url: url, title: reading.title, notes: payload, scroll: scroll,
-                          perform: perform, positioned: { savePosition(block: $0, progress: $1) }, scrolled: scrolled,
-                          showWebPage: showWebPage)
-        }
-        .background(PiperTheme.paper)
-        .onAppear { load(url) }
-        .onChange(of: url) { _, url in load(url) }
-        .onChange(of: loader.state) { _, state in
-            if case .loaded(let article) = state { opened(article) }
-        }
-        .onDisappear(perform: flushPosition)
-    }
-
-    // MARK: - Reading
-
-    private func load(_ url: URL) {
-        do {
-            loader.load(url, title: reading.title, pageText: try model.store.pageText(for: url))
-        } catch {
-            model.messages.report(error)
-            loader.load(url, title: reading.title, pageText: nil)
-        }
-    }
-
-    /// Records the article and picks the place where it opens: a requested
-    /// highlight, the place where the reader stopped, or the newest highlight
-    /// from a browser.
-    private func opened(_ article: ReaderArticle) {
-        let minutes = ReadingTime.minutes(words: article.words)
-        let start = reading
-        do {
-            try model.store.updateReading(note.id) { reading in
-                reading.title = article.title.isEmpty ? reading.title : article.title
-                reading.minutes = minutes
-                reading.openedAt = Date()
-            }
-        } catch { model.messages.report(error) }
-        let children = children
-        let highlights = ReadingList.highlights(in: children)
-        if let scroll, let id = scroll.note, let target = children.first(where: { $0.id == id }) {
-            resume = target.sources.first.flatMap { $0 == ReaderAssistant.source ? nil : "Continued from \($0), at your highlight" }
-        } else if let block = start.block, block > 0 {
-            model.articleTabs.scrollToBlock(block, in: note.id)
-            resume = "Continued where you stopped"
-        } else if start.block == nil, let last = highlights.max(by: { $0.createdAt < $1.createdAt }),
-                  let source = last.sources.first, source != ReaderAssistant.source {
-            model.articleTabs.scrollToNote(last.id, in: note.id)
-            resume = "Continued from \(source), at your latest highlight"
-        }
-    }
-
-    /// Ends a scroll request after the page ran it, so the next drawing of the
-    /// tab opens at the saved place and not at the old request.
-    private func scrolled(_ request: ReaderScroll) {
-        DispatchQueue.main.async {
-            model.articleTabs.clearScroll(request)
-        }
-    }
-
-    /// Saves the place in the article shortly after the scroll stops.
-    private func savePosition(block: Int, progress: Double) {
-        pendingPosition?.cancel()
-        position = (block, progress)
-        pendingPosition = Task { @MainActor in
-            try? await Task.sleep(for: Metrics.positionSaveDelay)
-            guard !Task.isCancelled else { return }
-            flushPosition()
-        }
-    }
-
-    /// Saves the place that waits, at once. A capture that the reader leaves
-    /// keeps its last place.
-    private func flushPosition() {
-        pendingPosition?.cancel()
-        guard let position else { return }
-        self.position = nil
-        do {
-            try model.store.updateReading(note.id) { reading in
-                reading.block = position.block
-                reading.progress = position.progress
-                if position.progress >= Metrics.finishedProgress, reading.finishedAt == nil { reading.finishedAt = Date() }
-            }
-        } catch { model.messages.report(error) }
-    }
-
-    // MARK: - Notes
-
-    /// The child notes, as the reader page draws them.
-    private var payload: [ReaderPageNote] {
-        guard case .loaded(let article) = loader.state else { return [] }
-        return ReaderMarks.payload(store: model.store, reader: model.reader, parent: note.id, article: article, places: places)
-    }
-
-    // MARK: - Actions
-
-    private func perform(_ action: ReaderAction) {
-        guard case .loaded(let article) = loader.state else { return }
-        ReaderMarks.perform(action, store: model.store, reader: model.reader, messages: model.messages, article: article,
-                            open: { desk?.open($0) }) { note.id }
-    }
-}
-
-/// The Reader tab of a link capture.
-extension ArticleReader {
+/// Metrics shared by the article loader and reader page.
+enum ArticleReader {
     enum Metrics {
         /// The distance that Up Arrow or Down Arrow scrolls the Reader tab.
         static let arrowScrollStep: CGFloat = 40
@@ -163,206 +16,30 @@ extension ArticleReader {
         static let settleMilliseconds = 300
         /// The size of the hidden web view that loads a page.
         static let loaderSize = NSSize(width: 1024, height: 768)
-        static let horizontalInset: CGFloat = 16
-        /// The line over the article that says where it opened.
-        static let resumeVerticalPadding: CGFloat = 10
-        static let resumeMargin: CGFloat = 40
-        static let resumeSpacing: CGFloat = 12
-        /// The least space between the text of the line and its buttons.
-        static let resumeGap: CGFloat = 8
-        /// The wait after the last scroll before Piper saves the position.
-        static let positionSaveDelay = Duration.milliseconds(800)
-        /// The part of the article above the screen that counts as finished.
-        static let finishedProgress = 0.97
     }
 }
 
-/// The marks and the actions of a reader page.
-@MainActor
-enum ReaderMarks {
-
-    /// The child notes of the parent, as the reader page draws them.
-    static func payload(store: CaptureStore, reader: ReaderAssistant, parent: UUID, article: ReaderArticle,
-                        places: NotePlaces) -> [ReaderPageNote] {
-        let children = store.children(of: parent)
-        let found = places.places(in: article, for: children)
-        return children.compactMap { child -> ReaderPageNote? in
-            let isQuestion = child.has(.question)
-            guard isQuestion || child.has(.highlight) else { return nil }
-            let place = found[child.id]
-            let quote = child.anchor?.quote ?? ""
-            let thread = NoteThread(child.text)
-            let label = thread.title.split(separator: ":", maxSplits: 1).first.map(String.init) ?? "Ask"
-            let comment = isQuestion ? "" : HighlightText.comment(of: child.text, quote: child.anchor?.quote)
-            let origin = [child.sources.first, child.createdAt.formatted(date: .omitted, time: .shortened)]
-                .compactMap { $0 }.joined(separator: " · ")
-            return ReaderPageNote(
-                id: child.id.uuidString,
-                kind: isQuestion ? .question : comment.isEmpty ? .highlight : .note,
-                color: child.tags.first(where: ReaderAssistant.colors.contains) ?? ReaderAssistant.colors[0],
-                block: place?.block ?? -1,
-                offset: place?.offset ?? 0,
-                length: ((place?.quote ?? quote) as NSString).length,
-                quote: quote,
-                comment: comment,
-                origin: origin,
-                label: label,
-                turns: thread.turns.map { ReaderPageNote.Turn(question: $0.question, answer: $0.answer) },
-                pending: reader.waitingNotes.contains(child.id),
-                failure: reader.failures[child.id],
-                agent: isQuestion ? reader.answererName(for: parent) : "",
-                tools: reader.toolLines[child.id] ?? ""
-            )
-        }
-    }
-
-    /// Runs an action of the reader, and shows its error. The open function
-    /// opens a paper. The parent function adds the parent note when a page has
-    /// none yet.
-    static func perform(_ action: ReaderAction, store: CaptureStore, reader: ReaderAssistant, messages: Messages,
-                        article: ReaderArticle, open: (PaperItem) -> Void, parent: () throws -> UUID) {
-        do {
-            switch action {
-            case .highlight(let anchor, let color):
-                guard !anchor.quote.isEmpty else { return }
-                try reader.highlight(anchor, color: color, in: parent())
-            case .note(let anchor, let text):
-                guard !anchor.quote.isEmpty, !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return }
-                try reader.highlight(anchor, color: ReaderAssistant.colors[0], in: parent(), comment: text)
-            case .explain(let anchor):
-                guard !anchor.quote.isEmpty else { return }
-                try reader.ask(.explain, about: anchor, in: parent(), article: article)
-            case .define(let anchor):
-                guard !anchor.quote.isEmpty else { return }
-                try reader.ask(.define, about: anchor, in: parent(), article: article)
-            case .ask(let anchor, let question):
-                guard !anchor.quote.isEmpty, !question.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return }
-                try reader.ask(.ask(question), about: anchor, in: parent(), article: article)
-            case .followup(let id, let question):
-                try reader.followUp(question, on: id, in: parent(), article: article)
-            case .continue(let id):
-                reader.continueInSession(id, article: article)
-            case .capture(let text):
-                let note = try store.add(text, section: Note.inbox, source: article.title, sourceURL: article.url.absoluteString)
-                messages.show("Saved to \(note.section)")
-            case .open(let id):
-                open(.note(id))
-            case .copy(let id):
-                guard let note = store.notes.first(where: { $0.id == id }) else { return }
-                messages.copy(note.text)
-            }
-        } catch {
-            messages.report(error)
-        }
-    }
-}
-
-/// An action of the selection bar or of a margin card. Both pages send these
-/// actions. See `MarkAction` in `web/src/bridge.ts`.
+/// An action sent from the reader page selection bar.
 enum ReaderAction: Decodable, Equatable {
-    case highlight(NoteAnchor, color: String)
-    case note(NoteAnchor, text: String)
-    case explain(NoteAnchor)
-    case define(NoteAnchor)
-    case ask(NoteAnchor, question: String)
-    case followup(id: UUID, question: String)
-    case `continue`(id: UUID)
     case capture(text: String)
-    case open(id: UUID)
-    case copy(id: UUID)
 
-    private enum Key: String, CodingKey { case action, anchor, color, text, question, id }
+    private enum Key: String, CodingKey { case action, text }
 
     init(from decoder: Decoder) throws {
         let values = try decoder.container(keyedBy: Key.self)
-        let anchor = { try values.decode(NoteAnchor.self, forKey: .anchor) }
-        let id = { try values.decode(UUID.self, forKey: .id) }
-        let string = { (key: Key) in try values.decode(String.self, forKey: key) }
-        let action = try string(.action)
+        let action = try values.decode(String.self, forKey: .action)
         switch action {
-        case "highlight": self = .highlight(try anchor(), color: try string(.color))
-        case "note": self = .note(try anchor(), text: try string(.text))
-        case "explain": self = .explain(try anchor())
-        case "define": self = .define(try anchor())
-        case "ask": self = .ask(try anchor(), question: try string(.question))
-        case "followup": self = .followup(id: try id(), question: try string(.question))
-        case "continue": self = .continue(id: try id())
-        case "capture": self = .capture(text: try string(.text))
-        case "open": self = .open(id: try id())
-        case "copy": self = .copy(id: try id())
+        case "capture": self = .capture(text: try values.decode(String.self, forKey: .text))
         default:
             throw DecodingError.dataCorruptedError(forKey: .action, in: values, debugDescription: "Unknown action \(action).")
         }
     }
 }
 
-/// The places of the child notes in an article.
-///
-/// Finding a place searches the article text. The places stay until the
-/// article or the anchor of a note changes.
-@MainActor
-final class NotePlaces {
-    private var article: ReaderArticle?
-    private var anchors: [UUID: NoteAnchor] = [:]
-    private var found: [UUID: NoteAnchor] = [:]
-    /// The number of times the places were found again. Tests read it.
-    private(set) var searches = 0
-
-    func places(in article: ReaderArticle, for children: [Note]) -> [UUID: NoteAnchor] {
-        var anchors: [UUID: NoteAnchor] = [:]
-        for child in children { anchors[child.id] = child.anchor }
-        guard article != self.article || anchors != self.anchors else { return found }
-        let texts = article.texts
-        found = anchors.compactMapValues { $0.locate(in: texts) }
-        self.article = article
-        self.anchors = anchors
-        searches += 1
-        return found
-    }
-}
-
-/// What the reader page shows while the article loads: the site, and the
-/// title when a browser capture already gave it.
+/// What the reader page shows while the article loads.
 struct ReaderPlaceholder: Codable, Equatable {
     let site: String
     let title: String?
-}
-
-/// One child note as the reader page draws it: a mark, and a card for a question.
-struct ReaderPageNote: Codable, Equatable {
-    struct Turn: Codable, Equatable {
-        let question: String?
-        let answer: String
-    }
-
-    /// The raw values match `PageNote.kind` in `web/src/bridge.ts`.
-    enum Kind: String, Codable {
-        case highlight
-        /// A highlight with a note of the reader.
-        case note
-        case question
-    }
-
-    let id: String
-    let kind: Kind
-    let color: String
-    /// The block of the mark. -1 means that the article no longer holds the quote.
-    let block: Int
-    let offset: Int
-    let length: Int
-    let quote: String
-    /// The note of the reader after the quote of a highlight.
-    let comment: String
-    /// Where and when the reader made the note, such as "Safari · 9:41 AM".
-    let origin: String
-    let label: String
-    let turns: [Turn]
-    let pending: Bool
-    let failure: String?
-    /// The model and the agent that answer a question, such as "Haiku · Claude Code".
-    let agent: String
-    /// The tools that the last answer used, in one line. Empty when it used none.
-    let tools: String
 }
 
 // MARK: - Loading
@@ -598,7 +275,7 @@ enum ReaderPageMessage: Decodable, Equatable {
     case ready
     /// A letter that the page does not use. The paper runs it.
     case key(String)
-    /// The first block on the screen, and the part of the page above it.
+    /// Ignored scroll position report from `reader.html`.
     case position(block: Int, progress: Double)
     case link(URL)
     /// An uncaught error or an unhandled rejection of the page.
@@ -626,19 +303,12 @@ enum ReaderPageMessage: Decodable, Equatable {
     }
 }
 
-/// The reader page in a web view. Piper draws the article and the notes, and
-/// the page reports each action of the reader.
+/// The reader page in a web view.
 struct ReaderPageView: NSViewRepresentable {
     let messages: Messages
     let state: ArticleLoader.State
     let placeholder: ReaderPlaceholder
-    let notes: [ReaderPageNote]
-    let scroll: ReaderScroll?
     let perform: (ReaderAction) -> Void
-    /// Receives the first block on the screen and the part of the page above it, after a scroll.
-    var positioned: (Int, Double) -> Void = { _, _ in }
-    /// Reports a scroll request that the page ran.
-    let scrolled: (ReaderScroll) -> Void
     /// Receives the bridge of the page, so that the reader paper can send keys to it and scroll it.
     let attach: (WebPageBridge) -> Void
 
@@ -661,10 +331,8 @@ struct ReaderPageView: NSViewRepresentable {
 
     func updateNSView(_ view: WKWebView, context: Context) {
         context.coordinator.perform = perform
-        context.coordinator.positioned = positioned
-        context.coordinator.scrolled = scrolled
         context.coordinator.placeholder = placeholder
-        context.coordinator.show(state, notes: notes, scroll: scroll)
+        context.coordinator.show(state)
     }
 
     static func dismantleNSView(_ view: WKWebView, coordinator: Coordinator) {
@@ -676,20 +344,15 @@ struct ReaderPageView: NSViewRepresentable {
     final class Coordinator: NSObject, WKScriptMessageHandler {
         var bridge: WebPageBridge?
         var perform: (ReaderAction) -> Void = { _ in }
-        var positioned: (Int, Double) -> Void = { _, _ in }
-        var scrolled: (ReaderScroll) -> Void = { _ in }
         var placeholder = ReaderPlaceholder(site: "", title: nil)
         private var shownState: ArticleLoader.State?
-        private var shownNotes: [ReaderPageNote]?
-        private var shownScroll: ReaderScroll?
-        private var last: (state: ArticleLoader.State, notes: [ReaderPageNote], scroll: ReaderScroll?)?
+        private var lastState: ArticleLoader.State?
 
-        func show(_ state: ArticleLoader.State, notes: [ReaderPageNote], scroll: ReaderScroll?) {
-            last = (state, notes, scroll)
+        func show(_ state: ArticleLoader.State) {
+            lastState = state
             guard let bridge else { return }
             if state != shownState {
                 shownState = state
-                shownNotes = nil
                 switch state {
                 case .loading:
                     bridge.call("loading", placeholder)
@@ -699,25 +362,12 @@ struct ReaderPageView: NSViewRepresentable {
                     bridge.call("render", article)
                 }
             }
-            guard case .loaded = state else { return }
-            if notes != shownNotes {
-                shownNotes = notes
-                bridge.call("setNotes", notes)
-            }
-            if let scroll, scroll != shownScroll {
-                shownScroll = scroll
-                if let note = scroll.note { bridge.call("scrollTo", note.uuidString) }
-                else { bridge.call("scrollToBlock", scroll.block ?? 0) }
-                scrolled(scroll)
-            }
         }
 
         /// Shows the last state again on a page that loaded again.
         func reload() {
             shownState = nil
-            shownNotes = nil
-            shownScroll = nil
-            if let last { show(last.state, notes: last.notes, scroll: last.scroll) }
+            if let lastState { show(lastState) }
         }
 
         func userContentController(_ controller: WKUserContentController, didReceive message: WKScriptMessage) {
@@ -727,8 +377,8 @@ struct ReaderPageView: NSViewRepresentable {
                 bridge.pageReady()
             case .key(let key):
                 (bridge.view?.window as? PaperWindow)?.perform(CommandKey(key, []))
-            case .position(let block, let progress):
-                positioned(block, progress)
+            case .position:
+                break
             case .link(let url):
                 if url.isWeb { NSWorkspace.shared.open(url) }
             case .error(let message):

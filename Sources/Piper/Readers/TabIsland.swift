@@ -64,15 +64,13 @@ struct TabIsland<Tab: Hashable>: View {
 }
 
 extension TabIsland where Tab == ArticleTab {
-    /// Reader, Web, and Notes. A feed article that is not in Inbox has no notes,
-    /// so it shows Reader and Web only.
-    init(selection: Binding<ArticleTab>, cardPresented: Bool, showsNotes: Bool = true) {
+    /// Reader and Web tabs for an article.
+    init(selection: Binding<ArticleTab>, cardPresented: Bool) {
         let items = [
             Item(tab: .reader, title: "Reader", help: "Show the article as clean text"),
-            Item(tab: .web, title: "Web", help: "Show the original page"),
-            Item(tab: .notes, title: "Notes", help: "Show the highlights, notes, and questions of the article")
+            Item(tab: .web, title: "Web", help: "Show the original page")
         ]
-        self.init(items: showsNotes ? items : items.filter { $0.tab != .notes }, selection: selection, cardPresented: cardPresented)
+        self.init(items: items, selection: selection, cardPresented: cardPresented)
     }
 }
 

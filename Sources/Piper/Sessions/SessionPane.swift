@@ -12,8 +12,6 @@ struct SessionPane: View {
     let session: AgentSession?
     /// The folder that a new session works in.
     let folder: String
-    /// The note that a new session belongs to.
-    var noteID: UUID?
     /// The item on the screen. The first message of a session takes it. A
     /// later message takes it again only if the reader asks.
     var screenItem: ScreenItem?
@@ -68,7 +66,7 @@ struct SessionPane: View {
     }
 
     private func send(_ text: String, context: [ContextItem], choice: AgentConfig) {
-        let target = session ?? model.agents.newSession(in: folder, noteID: noteID, agentID: choice.agentID, model: choice.model,
+        let target = session ?? model.agents.newSession(in: folder, agentID: choice.agentID, model: choice.model,
                                                          mode: choice.mode)
         runner.send(text, context: context, to: target)
         resentScreen = nil

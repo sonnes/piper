@@ -1,7 +1,7 @@
-import AppKit
 import Agents
-import Captures
-import CapturesDatabase
+import AppKit
+import Notes
+import PiperDatabase
 import Vault
 import XCTest
 @testable import Piper
@@ -11,8 +11,8 @@ final class AgentSettingsTests: XCTestCase {
     private var root: URL!
     private var preferences: UserDefaults!
     private var suite: String!
-    private var database: Database!
-    private var store: CaptureStore!
+    private var database: PiperDatabase!
+    private var store: NotesStore!
     private var wiki: URL!
     private var notes: URL!
 
@@ -21,8 +21,8 @@ final class AgentSettingsTests: XCTestCase {
         try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
         suite = "AgentSettingsTests." + UUID().uuidString
         preferences = UserDefaults(suiteName: suite)!
-        database = try Database(url: root.appendingPathComponent("notes.sqlite"))
-        store = CaptureStore(database: .success(database))
+        database = try PiperDatabase(url: root.appendingPathComponent("piper.sqlite"))
+        store = NotesStore(database: database)
         wiki = try folder("wiki", skills: ["capture": "<url> [note]", "new": "<type> <title>",
                                            "verify": "<path> [--stale-after DATE]", "stale": "[--within 14d]"])
         notes = try folder("notes", skills: ["capture": "<url>", "tidy": nil])
@@ -71,11 +71,11 @@ final class AgentSettingsTests: XCTestCase {
     }
 
     private func makeParts(open: @escaping (PaperItem) -> Void = { _ in }) throws -> Parts {
-        let agents = AgentSettings(storage: database, messages: Messages(), preferences: preferences, open: open)
+        let agents = AgentSettings(storage: DatabaseSessionStorage(database: database), messages: Messages(), preferences: preferences, open: open)
         agents.executable = try fakeClaude()
         agents.runner.usesLoginShell = false
         let skills = makeSkills()
-        return Parts(agents: agents, skills: skills, send: Send(store: store, agents: agents, skills: skills, open: open))
+        return Parts(agents: agents, skills: skills, send: Send(notes: store, agents: agents, skills: skills, open: open))
     }
 
     private func makeSkills() -> SkillFolders {
@@ -85,7 +85,7 @@ final class AgentSettingsTests: XCTestCase {
     }
 
     private func newAgents(_ messages: Messages? = nil) -> AgentSettings {
-        AgentSettings(storage: database, messages: messages ?? Messages(), preferences: preferences, open: { _ in })
+        AgentSettings(storage: DatabaseSessionStorage(database: database), messages: messages ?? Messages(), preferences: preferences, open: { _ in })
     }
 
     private func waitForRuns(_ agents: AgentSettings) async throws {
@@ -196,7 +196,7 @@ final class AgentSettingsTests: XCTestCase {
     func testSendPreparesAnEditableDraftAndRemembersTheFolder() async throws {
         var shown: [PaperItem] = []
         let parts = try makeParts { shown.append($0) }
-        let note = try store.add("https://example.com/page", section: store.activeSection)
+        let note = try store.add(body: "https://example.com/page")
         let notesAction = try XCTUnwrap(parts.skills.completions(for: "capture").last)
 
         let session = try parts.send.note(note, action: notesAction)
@@ -206,7 +206,6 @@ final class AgentSettingsTests: XCTestCase {
         XCTAssertEqual(session.agentID, AgentDefinition.claudeCodeID)
         XCTAssertEqual(parts.skills.defaultFolder?.name, "notes")
         XCTAssertEqual(session.folderName, "notes")
-        XCTAssertEqual(session.noteID, note.id)
         XCTAssertEqual(session.draft, "/capture https://example.com/page")
         XCTAssertTrue(session.blocks.isEmpty)
         XCTAssertEqual(parts.agents.runner.activeCount, 0)
@@ -217,23 +216,23 @@ final class AgentSettingsTests: XCTestCase {
         XCTAssertEqual(session.draft, "")
         try await waitForRuns(parts.agents)
 
-        XCTAssertEqual(parts.agents.runner.latestSession(for: note.id)?.state, .idle)
+        XCTAssertEqual(parts.agents.runner.session(session.id)?.state, .idle)
         XCTAssertEqual(try prompts(), ["/capture https://example.com/page Summarize the examples"])
         XCTAssertEqual(session.command?.arguments, "https://example.com/page Summarize the examples")
         XCTAssertEqual(store.notes.count, 1)
-        XCTAssertEqual(store.notes[0].text, "https://example.com/page")
+        XCTAssertEqual(store.notes[0].body, "https://example.com/page")
         XCTAssertEqual(SkillFolders(preferences: preferences).lastFolderPath, notes.standardizedFileURL.path)
     }
 
     func testSendPreparesEachNoteWithItsOwnSkill() async throws {
         let parts = try makeParts()
-        XCTAssertNoThrow(try store.add("https://example.com/a", section: store.activeSection))
-        XCTAssertNoThrow(try store.add("Decision keep runs", section: store.activeSection))
+        let first = try store.add(body: "https://example.com/a")
+        let second = try store.add(body: "Decision keep runs")
 
-        XCTAssertEqual(try store.notes.map { try parts.send.note($0) }.count, 2)
+        let sessions = try [first, second].map { try parts.send.note($0) }
         try await waitForRuns(parts.agents)
         XCTAssertEqual(try prompts(), [])
-        XCTAssertEqual(store.notes.compactMap { parts.agents.runner.latestSession(for: $0.id)?.draft }.sorted(),
+        XCTAssertEqual(sessions.map(\.draft).sorted(),
                        ["/capture https://example.com/a", "/new Decision keep runs"])
     }
 
@@ -248,25 +247,7 @@ final class AgentSettingsTests: XCTestCase {
         XCTAssertNil(session.command)
     }
 
-    func testSendingAClipboardTextSavesItFirst() async throws {
-        let parts = try makeParts()
-        let clipboard = ClipboardInbox(store: store, database: database, pasteboard: NSPasteboard(name: .init("com.piper.test." + UUID().uuidString))) {
-            XCTFail("\($0)")
-        }
-        clipboard.receive(["https://example.com/copied"])
-        let entry = try XCTUnwrap(clipboard.entries.first)
-
-        let session = try XCTUnwrap(try parts.send.clip(entry, from: clipboard))
-        XCTAssertEqual(store.notes.map(\.text), ["https://example.com/copied"])
-        XCTAssertEqual(store.notes.first?.section, "Inbox")
-        XCTAssertEqual(session.noteID, store.notes.first?.id)
-        XCTAssertTrue(clipboard.entries.isEmpty)
-        XCTAssertEqual(session.draft, "/capture https://example.com/copied")
-        XCTAssertTrue(session.blocks.isEmpty)
-        XCTAssertEqual(try prompts(), [])
-    }
-
-    func testSendingThePasteboardSkipsANoteThatWasSent() async throws {
+    func testSendingThePasteboardSavesItOnceAndOpensDraft() async throws {
         let parts = try makeParts()
         let pasteboard = NSPasteboard(name: .init("com.piper.test." + UUID().uuidString))
         defer { pasteboard.releaseGlobally() }
@@ -274,17 +255,9 @@ final class AgentSettingsTests: XCTestCase {
         pasteboard.setString("https://example.com/twice", forType: .string)
 
         let session = try parts.send.pasteboard(pasteboard)
-        session.draft += " Added instructions"
-        XCTAssertEqual(try parts.send.pasteboard(pasteboard).id, session.id)
-        XCTAssertTrue(session.draft.hasSuffix("Added instructions"))
-        XCTAssertEqual(try prompts(), [])
-        parts.agents.runner.send(session.draft, to: session)
-        try await waitForRuns(parts.agents)
-        XCTAssertThrowsError(try parts.send.pasteboard(pasteboard)) { error in
-            XCTAssertEqual(error.localizedDescription, "Already sent to wiki")
-        }
+        XCTAssertEqual(session.draft, "/capture https://example.com/twice")
         XCTAssertEqual(store.notes.count, 1)
-        XCTAssertEqual(try prompts().count, 1)
+        XCTAssertEqual(try prompts(), [])
 
         pasteboard.clearContents()
         XCTAssertThrowsError(try parts.send.pasteboard(pasteboard)) { error in
@@ -294,19 +267,15 @@ final class AgentSettingsTests: XCTestCase {
 
     func testComposerCommandSavesItsArgumentsAsANote() async throws {
         let parts = try makeParts()
-        XCTAssertNoThrow(try store.chooseSection("Research"))
 
         XCTAssertNotNil(try parts.send.run(SlashCommand("/capture https://example.com/x")!))
         XCTAssertNotNil(try parts.send.run(SlashCommand("/stale")!))
         let tidy = try XCTUnwrap(parts.skills.completions(for: "tidy").first)
         XCTAssertNotNil(try parts.send.run(SlashCommand(name: "tidy"), action: tidy))
-        // A chosen action for another skill is ignored, and the folder used last wins.
         XCTAssertEqual(try parts.send.run(SlashCommand(name: "capture"), action: tidy)?.folder, notes.standardizedFileURL.path)
         XCTAssertNil(try parts.send.run(SlashCommand("/missing text")!))
 
-        XCTAssertEqual(store.notes.map(\.text), ["https://example.com/x", "/stale", "/tidy", "/capture"])
-        XCTAssertTrue(store.notes.allSatisfy { $0.section == "Research" })
-        XCTAssertEqual(parts.agents.runner.latestSession(for: store.notes[2].id)?.folder, notes.standardizedFileURL.path)
+        XCTAssertEqual(Set(store.notes.map(\.body)), ["https://example.com/x", "/stale", "/tidy", "/capture"])
         try await waitForRuns(parts.agents)
         XCTAssertEqual(try prompts().sorted(), ["/capture", "/capture https://example.com/x", "/stale", "/tidy"])
     }
@@ -346,20 +315,10 @@ final class AgentSettingsTests: XCTestCase {
         let session = reloaded.newSession(in: wiki.path, mode: "plan")
         XCTAssertEqual(session.agentID, added.id)
         XCTAssertEqual(session.mode, "plan")
-        XCTAssertEqual(session.purpose, .session)
 
-        let margin = reloaded.newMarginSession(in: wiki.path, noteID: UUID())
-        XCTAssertEqual(margin.agentID, AgentDefinition.claudeCodeID)
-        XCTAssertEqual(margin.purpose, .margin)
-        XCTAssertEqual(margin.model, "haiku")
-
-        reloaded.setMarginAgent(added.id)
-        XCTAssertEqual(reloaded.marginModel, "")
         reloaded.removeAgent(added)
         XCTAssertTrue(reloaded.acpAgents.isEmpty)
         XCTAssertEqual(reloaded.sessionAgentID, AgentDefinition.claudeCodeID)
-        XCTAssertEqual(reloaded.marginAgentID, AgentDefinition.claudeCodeID)
-        XCTAssertEqual(reloaded.marginModel, ClaudeCodeConnection.defaultMarginModel)
     }
 
     func testAnUnreadableAgentListIsReportedAndNotOverwritten() throws {
@@ -393,39 +352,6 @@ final class AgentSettingsTests: XCTestCase {
         XCTAssertEqual(agents.kind(of: "a1"), .acp)
     }
 
-    func testAgentWithoutAReadOnlyModeCannotAnswerInTheMargin() async throws {
-        let script = root.appendingPathComponent("acp-agent")
-        try """
-        #!/bin/sh
-        while IFS= read -r line; do
-          id=$(printf '%s' "$line" | sed -n 's/.*"id":\\([0-9]*\\).*/\\1/p')
-          case "$line" in
-            *'"method":"initialize"'*) echo '{"jsonrpc":"2.0","id":'$id',"result":{"protocolVersion":1}}' ;;
-            *'"method":"session/new"'*) echo '{"jsonrpc":"2.0","id":'$id',"result":{"sessionId":"a","modes":{"currentModeId":"code","availableModes":[{"id":"code","name":"Code"}]}}}' ;;
-            *'"method":"session/prompt"'*) echo '{"jsonrpc":"2.0","id":'$id',"result":{"stopReason":"end_turn"}}' ;;
-          esac
-        done
-        """.write(to: script, atomically: true, encoding: .utf8)
-        try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: script.path)
-        let agents = try makeParts().agents
-        agents.addAgent(name: "Coder", command: script.path, arguments: [])
-        let coder = try XCTUnwrap(agents.acpAgents.first)
-        agents.setMarginAgent(coder.id)
-        XCTAssertEqual(agents.marginAgents.map(\.id), [AgentDefinition.claudeCodeID, coder.id])
-
-        let session = agents.newSession(in: wiki.path, agentID: coder.id)
-        agents.runner.send("Hello", to: session)
-        try await waitForRuns(agents)
-        XCTAssertEqual(agents.marginAgents.map(\.id), [AgentDefinition.claudeCodeID])
-        XCTAssertEqual(agents.marginChoice, AgentConfig(agentID: AgentDefinition.claudeCodeID,
-                                                        model: ClaudeCodeConnection.defaultMarginModel))
-
-        let margin = agents.newMarginSession(in: wiki.path, noteID: UUID())
-        XCTAssertEqual(margin.agentID, AgentDefinition.claudeCodeID)
-        XCTAssertEqual(agents.marginAgentID, AgentDefinition.claudeCodeID)
-        XCTAssertEqual(margin.model, ClaudeCodeConnection.defaultMarginModel)
-    }
-
     func testFindsClaudeInTheUsualPlaces() {
         let found = AgentSettings.executable(chosen: nil, home: "/Users/me") { $0 == "/opt/homebrew/bin/claude" }
         XCTAssertEqual(found?.path, "/opt/homebrew/bin/claude")
@@ -440,7 +366,7 @@ final class AgentSettingsTests: XCTestCase {
     func testOpeningARunFileWaitsForTheScanThatFindsIt() async throws {
         try "# Home".write(to: wiki.appendingPathComponent("index.md"), atomically: true, encoding: .utf8)
         preferences.set(notes.path, forKey: AppDefaults.Key.vaultPath)
-        let model = AppModel(databaseURL: root.appendingPathComponent("notes.sqlite"), preferences: preferences)
+        let model = AppModel(databaseURL: root.appendingPathComponent("piper.sqlite"), preferences: preferences)
         let desk = PaperDesk(model: model, defaults: preferences)
         defer { desk.hide() }
 

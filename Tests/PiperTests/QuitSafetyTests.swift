@@ -2,8 +2,7 @@ import AppKit
 import XCTest
 @testable import Piper
 import PiperCore
-import Captures
-import CapturesDatabase
+import Notes
 
 /// The quit path, which is the last chance for an edit to reach the disk.
 ///
@@ -14,7 +13,7 @@ import CapturesDatabase
 final class QuitSafetyTests: XCTestCase {
 
     private var folder: URL!
-    private var databaseURL: URL { folder.appendingPathComponent("notes.sqlite") }
+    private var databaseURL: URL { folder.appendingPathComponent("piper.sqlite") }
     private var wikiPath: String { folder.appendingPathComponent("Wiki").path }
 
     override func setUp() async throws {
@@ -30,8 +29,8 @@ final class QuitSafetyTests: XCTestCase {
     ///
     /// The real method also shows a window. The decision itself is what must not
     /// change, so the test drives the same two guards in the same order.
-    private func shouldTerminate(_ model: AppModel, resolveCapture: (CaptureEditSession) -> Bool) -> Bool {
-        for session in Array(model.captureEdits.values) where !resolveCapture(session) { return false }
+    private func shouldTerminate(_ model: AppModel, resolveNote: (NoteEditSession) -> Bool) -> Bool {
+        for session in Array(model.noteEdits.values) where !resolveNote(session) { return false }
         return model.files.settleEditors()
     }
 
@@ -49,38 +48,38 @@ final class QuitSafetyTests: XCTestCase {
         return model
     }
 
-    // MARK: Capture edits
+    // MARK: Note edits
 
-    func testAnUnresolvedCaptureEditBlocksQuit() {
+    func testAnUnresolvedNoteEditBlocksQuit() {
         let model = AppModel(databaseURL: databaseURL, wikiPath: wikiPath, preferences: temporaryDefaults())
-        let store = model.store
-        XCTAssertNoThrow(try store.add("original", section: store.activeSection))
-        let session = model.editCapture(store.notes[0])
+        let store = model.notes
+        XCTAssertNoThrow(try store.add(body: "original"))
+        let session = model.editNote(store.notes[0])
         session.text = "an unsaved change"
 
         XCTAssertFalse(shouldTerminate(model) { _ in false })
-        XCTAssertEqual(store.notes[0].text, "original", "A cancelled quit must not write the draft")
+        XCTAssertEqual(store.notes[0].body, "original", "A cancelled quit must not write the draft")
         XCTAssertTrue(session.hasChanges)
     }
 
-    func testEveryCaptureEditIsOfferedBeforeQuit() {
+    func testEveryNoteEditIsOfferedBeforeQuit() {
         let model = AppModel(databaseURL: databaseURL, wikiPath: wikiPath, preferences: temporaryDefaults())
-        let store = model.store
-        XCTAssertNoThrow(try store.add("first", section: store.activeSection))
-        XCTAssertNoThrow(try store.add("second", section: store.activeSection))
+        let store = model.notes
+        XCTAssertNoThrow(try store.add(body: "first"))
+        XCTAssertNoThrow(try store.add(body: "second"))
         for note in store.notes {
-            model.editCapture(note).text = note.text + " edited"
+            model.editNote(note).text = note.body + " edited"
         }
 
         var offered: Set<UUID> = []
         let result = shouldTerminate(model) { session in
             offered.insert(session.id)
-            return model.saveCaptureEdit(session)
+            return model.saveNoteEdit(session)
         }
 
         XCTAssertTrue(result)
-        XCTAssertEqual(offered.count, 2, "Quit must offer every open capture edit, not the first one only")
-        XCTAssertEqual(Set(store.notes.map(\.text)), ["first edited", "second edited"])
+        XCTAssertEqual(offered.count, 2, "Quit must offer every open note edit, not the first one only")
+        XCTAssertEqual(Set(store.notes.map(\.body)), ["first edited", "second edited"])
     }
 
     // MARK: The open wiki file

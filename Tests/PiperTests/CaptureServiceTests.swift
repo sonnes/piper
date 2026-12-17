@@ -1,17 +1,15 @@
+import Feeds
+import Notes
+import PiperDatabase
 import XCTest
 @testable import Piper
-import Captures
 
 @MainActor
 final class CaptureServiceTests: XCTestCase {
 
-    // MARK: - Properties
-
     private var folder: URL!
     private let page = URL(string: "https://www.example.dev/notes/wal?utm_source=feed")!
     private let otherPage = URL(string: "https://example.dev/notes/other")!
-
-    // MARK: - Setup
 
     override func setUpWithError() throws {
         folder = FileManager.default.temporaryDirectory.appendingPathComponent("capture-service-tests-" + UUID().uuidString)
@@ -20,47 +18,32 @@ final class CaptureServiceTests: XCTestCase {
 
     override func tearDownWithError() throws { try FileManager.default.removeItem(at: folder) }
 
-    /// A store with one highlight on the page, and the toast that shows it.
-    private func highlighted() throws -> (store: CaptureStore, shown: (id: UUID, quote: String)) {
-        let store = CaptureStore(url: folder.appendingPathComponent("notes.sqlite"))
-        let saved = try store.saveHighlight("one long read", in: page, tags: ["highlight", "yellow"])
-        return (store, (saved.highlight.id, "one long read"))
+    private func makeStores() throws -> (NotesStore, FeedStore) {
+        let database = try PiperDatabase(url: folder.appendingPathComponent("piper.sqlite"))
+        return (NotesStore(database: database), FeedStore(database: database) { XCTFail("\($0)") })
     }
 
-    private func save(_ text: String, on url: URL?, in store: CaptureStore, shown: (id: UUID, quote: String)?) throws -> CaptureOutcome {
-        try CaptureService.save(CapturedSelection(text: text, sourceURL: url?.absoluteString), source: "Safari", section: "Inbox",
-                            store: store, shown: shown)
-    }
+    func testACaptureOnAWebPageSavesToSavedFeedAndDeduplicates() throws {
+        let (notes, feeds) = try makeStores()
+        let first = try CaptureService.save(CapturedSelection(text: "", sourceURL: page.absoluteString, title: "WAL"), notes: notes, feeds: feeds)
+        guard case .article(let id, isNew: true) = first else {
+            return XCTFail("Expected new saved article")
+        }
+        XCTAssertEqual(feeds.articles(.saved).map(\.id), [id])
 
-    // MARK: - Tests
-
-    func testASecondCaptureOnTheSamePageAsksForANote() throws {
-        let (store, shown) = try highlighted()
         let samePage = URL(string: "https://example.dev/notes/wal#intro")!
-        XCTAssertEqual(try save("", on: samePage, in: store, shown: shown), .comment(shown.id))
-        XCTAssertEqual(try save("one  long\nread", on: samePage, in: store, shown: shown), .comment(shown.id))
-    }
-
-    func testACaptureOnAnotherPageSavesThatPage() throws {
-        let (store, shown) = try highlighted()
-        guard case .article(let id, isNew: true) = try save("", on: otherPage, in: store, shown: shown) else {
-            return XCTFail("A capture with no selection on another page saves the page")
-        }
-        XCTAssertEqual(store.notes.first { $0.id == id }?.articleURL, otherPage)
-
-        guard case .highlight(let article, _) = try save("one long read", on: otherPage, in: store, shown: shown) else {
-            return XCTFail("The same text on another page is a new highlight")
-        }
-        XCTAssertEqual(article, id)
+        let second = try CaptureService.save(CapturedSelection(text: "", sourceURL: samePage.absoluteString, title: "WAL"), notes: notes, feeds: feeds)
+        XCTAssertEqual(second, .article(id, isNew: false))
+        XCTAssertEqual(feeds.articles(.saved).count, 1)
     }
 
     func testACaptureOutsideABrowserIsANote() throws {
-        let (store, shown) = try highlighted()
-        guard case .note(let note) = try save("a plain selection", on: nil, in: store, shown: shown) else {
-            return XCTFail("A selection without a page is a note")
+        let (notes, feeds) = try makeStores()
+        guard case .note(let note) = try CaptureService.save(CapturedSelection(text: "a plain selection", sourceURL: nil), notes: notes, feeds: feeds) else {
+            return XCTFail("Expected a plain note")
         }
-        XCTAssertEqual(store.notes.first { $0.id == note.id }?.text, "a plain selection")
-        XCTAssertThrowsError(try save("", on: nil, in: store, shown: shown), "An empty selection without a page saves nothing")
+        XCTAssertEqual(notes.note(id: note.id)?.body, "a plain selection")
+        XCTAssertThrowsError(try CaptureService.save(CapturedSelection(text: "", sourceURL: nil), notes: notes, feeds: feeds))
     }
 
     func testAStoredShortcutReadsAsAShortcutOfSettings() {
@@ -71,34 +54,22 @@ final class CaptureServiceTests: XCTestCase {
         XCTAssertEqual(CaptureShortcut(stored: "Something Else"), .shiftShift)
     }
 
-    /// The highlight card asks for the shortcut again, so it shows the shortcut that the reader chose.
-    func testTheReadingToastShowsTheChosenShortcut() {
-        let store = CaptureStore(url: folder.appendingPathComponent("notes.sqlite"))
-        var shortcut = CaptureShortcut.controlOptionSpace
-        let toast = ReadingToast(store: store, toast: Toast(), messages: Messages()) { shortcut }
-        XCTAssertEqual(toast.noteKeys, "⌃⌥Space")
-        shortcut = .shiftShift
-        XCTAssertEqual(toast.noteKeys, "⇧⇧")
-    }
-
-    func testACaptureWithPiperInFrontAsksForAnotherApp() {
-        let store = CaptureStore(url: folder.appendingPathComponent("notes.sqlite"))
+    func testACaptureWithPiperInFrontAsksForAnotherApp() throws {
+        let (notes, feeds) = try makeStores()
         let messages = Messages()
-        let service = CaptureService(store: store, messages: messages, shortcut: { .shiftShift }, isTrusted: { true })
+        let service = CaptureService(notes: notes, feeds: feeds, messages: messages, shortcut: { .shiftShift }, isTrusted: { true })
         service.capture(frontmost: nil)
         XCTAssertEqual(messages.last?.text, "Select text in another app first")
         service.capture(frontmost: .current)
         XCTAssertEqual(messages.last?.text, "Select text in another app first")
-        XCTAssertTrue(store.notes.isEmpty)
+        XCTAssertTrue(notes.all().isEmpty)
     }
 
-    /// The user can take the Accessibility access away after Piper had it. A
-    /// capture then reports it, and the service checks again until Piper has it.
-    func testACaptureAfterARevokeChecksTheAccessAgain() {
-        let store = CaptureStore(url: folder.appendingPathComponent("notes.sqlite"))
+    func testACaptureAfterARevokeChecksTheAccessAgain() throws {
+        let (notes, feeds) = try makeStores()
         let messages = Messages()
         var trusted = true
-        let service = CaptureService(store: store, messages: messages, shortcut: { .shiftShift }, isTrusted: { trusted })
+        let service = CaptureService(notes: notes, feeds: feeds, messages: messages, shortcut: { .shiftShift }, isTrusted: { trusted })
         defer { service.stop() }
         service.start()
         XCTAssertTrue(service.isAccessibilityEnabled)
@@ -114,35 +85,5 @@ final class CaptureServiceTests: XCTestCase {
         service.start()
         XCTAssertTrue(service.isAccessibilityEnabled)
         XCTAssertFalse(service.waitsForAccessibility)
-        XCTAssertTrue(store.notes.isEmpty)
-    }
-
-    func testWithoutAToastANewSelectionIsAHighlight() throws {
-        let (store, _) = try highlighted()
-        guard case .highlight = try save("another passage", on: page, in: store, shown: nil) else {
-            return XCTFail("A selection on a web page is a highlight")
-        }
-        XCTAssertEqual(store.children(of: try XCTUnwrap(store.article(for: page)).id).count, 2)
-    }
-
-    // MARK: - Note Places
-
-    func testNotePlacesAreFoundAgainOnlyAfterAChange() throws {
-        let article = ReaderArticle(url: page, site: "example.dev", title: "WAL", byline: [], blocks: [
-            ReaderArticle.Block(kind: "paragraph", text: "A reader keeps one long read open."),
-            ReaderArticle.Block(kind: "paragraph", text: "The end.")
-        ])
-        let parent = UUID()
-        var highlight = Note(text: "one long read", section: "Inbox", parent: parent, tags: ["highlight"],
-                             anchor: NoteAnchor(quote: "one long read", block: -1, offset: 0))
-        let places = NotePlaces()
-
-        XCTAssertEqual(places.places(in: article, for: [highlight])[highlight.id], NoteAnchor(quote: "one long read", block: 0, offset: 15))
-        _ = places.places(in: article, for: [highlight])
-        XCTAssertEqual(places.searches, 1)
-
-        highlight.anchor = NoteAnchor(quote: "The end.", block: -1, offset: 0)
-        XCTAssertEqual(places.places(in: article, for: [highlight])[highlight.id], NoteAnchor(quote: "The end.", block: 1, offset: 0))
-        XCTAssertEqual(places.searches, 2)
     }
 }

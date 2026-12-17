@@ -1,12 +1,12 @@
 import AppKit
-import Captures
 @testable import Feeds
-import Stream
+import Notes
+import PiperDatabase
 import Vault
 import XCTest
 @testable import Piper
 
-/// The verbs of Today: Keep, Done with Undo, File, Send, and the selection of several rows.
+/// The verbs of Today: Favorite, Read with Undo, File, Delete, and the selection of several rows.
 @MainActor
 final class TodayModelTests: XCTestCase {
 
@@ -18,15 +18,13 @@ final class TodayModelTests: XCTestCase {
         root = FileManager.default.temporaryDirectory.appendingPathComponent("piper-today-tests-" + UUID().uuidString)
         try FileManager.default.createDirectory(at: root.appendingPathComponent("Talks"), withIntermediateDirectories: true)
         try "# Harbor talk\n".write(to: root.appendingPathComponent("Talks/harbor-talk.md"), atomically: true, encoding: .utf8)
-        let feedsURL = root.appendingPathComponent(".feeds/Feeds.sqlite")
-        let database = try FeedDatabase(url: feedsURL)
-        try database.save(Feed(id: "https://f.example/feed", title: "Fieldstone Weekly", nextFetch: .distantFuture))
-        try database.insert(["one", "two"].map {
+        let database = try PiperDatabase(url: root.appendingPathComponent("piper.sqlite"))
+        try database.saveFeed(Feed(id: "https://f.example/feed", title: "Fieldstone Weekly", nextFetch: .distantFuture).record)
+        try database.insertOrUpdateArticles(["one", "two"].map {
             Article(id: $0, feedID: "https://f.example/feed", url: "https://f.example/\($0)", title: "Post \($0)",
-                    summary: "", published: Date(), arrived: Date())
+                    summary: "", published: Date(), arrived: Date()).record
         })
-        model = AppModel(databaseURL: root.appendingPathComponent(".captures.sqlite"), wikiPath: root.path, preferences: temporaryDefaults(),
-                         feeds: FeedStore(url: feedsURL) { XCTFail("\($0)") })
+        model = AppModel(database: database, wikiPath: root.path, preferences: temporaryDefaults())
         model.library.reload()
         today = TodayModel(model: model)
     }
@@ -35,25 +33,20 @@ final class TodayModelTests: XCTestCase {
         try? FileManager.default.removeItem(at: root)
     }
 
-    private func note(_ text: String) throws -> StreamItem {
-        .capture(try model.store.add(text, section: "Inbox"), children: [])
+    private func note(_ text: String, folder: String = Note.defaultFolder) throws -> TodayItem {
+        .note(try model.notes.add(body: text, folder: folder))
     }
 
-    private func article(_ id: String) throws -> StreamItem {
+    private func article(_ id: String) throws -> TodayItem {
         let article = try XCTUnwrap(model.feeds.article(id))
         return .article(article, feed: model.feeds.feed(article.feedID))
     }
 
-    private func clip(_ text: String) throws -> StreamItem {
-        model.clipboard.receive([text])
-        return .clip(try XCTUnwrap(model.clipboard.entries.first { $0.text == text }))
+    private func stored(_ item: TodayItem) -> Note? {
+        item.note.flatMap { model.notes.note(id: $0.id) }
     }
 
-    private func stored(_ item: StreamItem) -> Note? {
-        model.store.notes.first { $0.id == item.note?.id }
-    }
-
-    // MARK: - Keep
+    // MARK: - Layout & Feeds
 
     /// The first line of the capture field sits at its vertical center: the
     /// middle of the lowercase letters is as far from the top as from the bottom.
@@ -95,32 +88,23 @@ final class TodayModelTests: XCTestCase {
         XCTAssertEqual(try text("2026-12-02T04:30:00Z"), "10:00")
     }
 
-    func testKeepMarksANoteAndASecondKeepTakesTheMarkAway() throws {
-        let item = try note("Ask Mira about the lift order")
-        today.keep([item])
-        XCTAssertEqual(stored(item)?.isKept, true)
-        today.keep([.capture(try XCTUnwrap(stored(item)), children: [])])
-        XCTAssertEqual(stored(item)?.isKept, false)
-    }
+    // MARK: - Favorite & Read
 
-    func testKeepTurnsAnArticleIntoAKeptLinkCaptureAndAClipIntoAKeptNote() throws {
-        today.keep([try article("one"), try clip("ssh harbor-staging-2")])
-        let link = try XCTUnwrap(model.store.notes.first { $0.text == "https://f.example/one" })
-        XCTAssertTrue(link.isKept)
-        XCTAssertEqual(link.sources, ["Fieldstone Weekly"])
+    func testToggleFavoriteTogglesAnArticleBetweenFavAndRead() throws {
+        today.toggleFavorite([try article("one")])
+        XCTAssertEqual(model.feeds.article("one")?.state, .fav)
         XCTAssertEqual(model.feeds.article("one")?.read, true)
-        XCTAssertTrue(model.store.notes.contains { $0.text == "ssh harbor-staging-2" && $0.isKept })
-        XCTAssertTrue(model.clipboard.entries.isEmpty)
+        today.toggleFavorite([try article("one")])
+        XCTAssertEqual(model.feeds.article("one")?.state, .read)
     }
 
-    func testKOnAnArticleKeepsItAndBIsTheOtherArticleKey() throws {
+    func testKOnAnArticleFavoritesItAndBIsTheOtherArticleKey() throws {
         let article = try XCTUnwrap(model.feeds.article("two"))
         let keys = PaperKey.articleKeys(actions: model.articleActions) { article }
         XCTAssertEqual(keys.map(\.key), [CommandKey("k", []), CommandKey("b", [])])
-        XCTAssertEqual(model.feeds.article("two")?.read, false)
+        XCTAssertEqual(model.feeds.article("two")?.state, .unread)
         keys[0].run()
-        XCTAssertTrue(model.articleActions.isKept(article))
-        XCTAssertEqual(model.feeds.article("two")?.read, true)
+        XCTAssertEqual(model.feeds.article("two")?.state, .fav)
         XCTAssertFalse(PaperKey.articleKeys(actions: model.articleActions) { nil }.contains { $0.isOn() })
     }
 
@@ -134,73 +118,60 @@ final class TodayModelTests: XCTestCase {
         XCTAssertEqual(model.feeds.article("one")?.read, true)
     }
 
-    // MARK: - Done
-
-    func testDoneOffersUndoForEachKind() throws {
-        let item = try note("Crane 3 is down until the 28th")
-        let entry = try clip("tail -f cranes.log")
-        today.done([item, try article("one"), entry])
-        XCTAssertEqual(stored(item)?.isDone, true)
+    func testToggleReadOffersUndo() throws {
+        today.toggleRead([try article("one")])
         XCTAssertEqual(model.feeds.article("one")?.read, true)
-        XCTAssertTrue(model.clipboard.entries.isEmpty)
-        XCTAssertEqual(today.undo?.message, "Done · 3 items")
+        XCTAssertEqual(today.undo?.message, "Marked read · 1 item")
 
         today.runUndo()
         XCTAssertNil(today.undo)
-        XCTAssertEqual(stored(item)?.isDone, false)
         XCTAssertEqual(model.feeds.article("one")?.read, false)
-        XCTAssertEqual(model.clipboard.entries.map(\.text), ["tail -f cranes.log"])
     }
 
-    /// An article has no Delete in its menu, so the Delete key does nothing on it.
-    func testDeleteDoesNothingOnAnArticle() throws {
-        let item = try article("one")
-        XCTAssertFalse(TodayModel.canDelete(item.id))
-        today.delete([item])
-        XCTAssertEqual(model.feeds.article("one")?.read, false)
+    /// A subscribed feed article cannot be deleted from Today, while a note and a saved link can.
+    func testDeleteIgnoresSubscribedArticleAndRemovesNoteAndSavedWithUndo() throws {
+        let feedArticle = try article("one")
+        XCTAssertFalse(TodayModel.canDelete(feedArticle))
+        today.delete([feedArticle])
+        XCTAssertNotNil(model.feeds.article("one"))
         XCTAssertNil(today.undo)
-    }
 
-    func testDeleteRemovesACaptureWithUndo() throws {
         let item = try note("Delete me")
-        today.delete([item])
+        let saved = try XCTUnwrap(model.feeds.saveLink(url: "https://example.com/saved", uniqueID: "https://example.com/saved", title: "Saved")).article
+        let savedItem = TodayItem.article(saved, feed: model.feeds.savedFeed)
+        XCTAssertTrue(TodayModel.canDelete(item))
+        XCTAssertTrue(TodayModel.canDelete(savedItem))
+
+        today.delete([item, savedItem])
         XCTAssertNil(stored(item))
+        XCTAssertNil(model.feeds.article(saved.id))
         today.runUndo()
         XCTAssertNotNil(stored(item))
+        XCTAssertNotNil(model.feeds.article(saved.id))
     }
 
     func testEditUndoAndRedoGoThroughTheSameStackAsTheUndoButton() throws {
         let item = try note("Crane 3 is down")
-        let entry = try clip("tail -f cranes.log")
-        today.done([item, try article("one"), entry])
+        today.delete([item])
         model.undoManager.undo()
-        XCTAssertEqual(stored(item)?.isDone, false)
-        XCTAssertEqual(model.feeds.article("one")?.read, false)
-        XCTAssertEqual(model.clipboard.entries.map(\.text), ["tail -f cranes.log"])
+        XCTAssertNotNil(stored(item))
         model.undoManager.redo()
-        XCTAssertEqual(stored(item)?.isDone, true)
-        XCTAssertEqual(model.feeds.article("one")?.read, true)
-        XCTAssertTrue(model.clipboard.entries.isEmpty)
+        XCTAssertNil(stored(item))
     }
 
     // MARK: - File
 
-    func testFileIntoASectionMovesCapturesAndKeepsArticlesThere() throws {
-        try model.store.chooseSection("Harbor")
+    func testFileIntoANoteFolderMovesNotes() throws {
         let item = try note("Lift order: north dock first")
-        XCTAssertTrue(today.file([item, try article("two")], to: .section("Harbor")))
-        XCTAssertEqual(stored(item)?.section, "Harbor")
-        let link = try XCTUnwrap(model.store.notes.first { $0.text == "https://f.example/two" })
-        XCTAssertEqual(link.section, "Harbor")
-        XCTAssertEqual(model.feeds.article("two")?.read, true)
+        XCTAssertTrue(today.file([item], to: .noteFolder("Harbor")))
+        XCTAssertEqual(stored(item)?.folder, "Harbor")
     }
 
-    func testFileIntoAFolderSavesANewFileAndMarksTheNoteDone() throws {
+    func testFileIntoAFolderSavesANewFile() throws {
         let item = try note("Tide tables list heights, not currents.")
         XCTAssertTrue(today.file([item], to: .folder(root: root.path, folder: "Talks")))
         let text = try String(contentsOf: root.appendingPathComponent("Talks/tide-tables-list-heights-not-currents.md"), encoding: .utf8)
         XCTAssertEqual(text, "Tide tables list heights, not currents.\n")
-        XCTAssertEqual(stored(item)?.isDone, true)
         // A second file with the same name gets a number.
         XCTAssertTrue(today.file([try note("Tide tables list heights, not currents.")], to: .folder(root: root.path, folder: "Talks")))
         XCTAssertTrue(FileManager.default.fileExists(atPath: root.appendingPathComponent("Talks/tide-tables-list-heights-not-currents-2.md").path))
@@ -210,6 +181,7 @@ final class TodayModelTests: XCTestCase {
         XCTAssertTrue(today.file([try note("Use this in the Thursday talk."), try article("one")], to: .file("Talks/harbor-talk.md")))
         let text = try String(contentsOf: root.appendingPathComponent("Talks/harbor-talk.md"), encoding: .utf8)
         XCTAssertEqual(text, "# Harbor talk\n\nUse this in the Thursday talk.\n\n- [Post one](https://f.example/one)\n")
+        XCTAssertEqual(model.feeds.article("one")?.read, true)
     }
 
     /// A file that Piper cannot read stays as it is. Before the fix, Piper
@@ -231,7 +203,6 @@ final class TodayModelTests: XCTestCase {
         try FileManager.default.setAttributes([.posixPermissions: 0o644], ofItemAtPath: unreadable.path)
         XCTAssertEqual(try String(contentsOf: unreadable, encoding: .utf8), "# Harbor talk\n")
         XCTAssertEqual(try Data(contentsOf: latin), bytes)
-        XCTAssertEqual(stored(item)?.isDone, false)
     }
 
     func testFileIntoAMissingFileCreatesIt() throws {
@@ -239,22 +210,22 @@ final class TodayModelTests: XCTestCase {
         XCTAssertEqual(try String(contentsOf: root.appendingPathComponent("Talks/gates.md"), encoding: .utf8), "Gate 4 closes at six.\n")
     }
 
-    func testFileTargetsListSectionsThenFoldersThenFiles() {
+    func testFileTargetsListNoteFoldersThenDiskFoldersThenFiles() {
         let files = ["Harbor/talk.md", "image.png", "Harbor/plan.markdown"]
             .map { VaultFile(relativePath: $0, size: 0, modifiedAt: Date(), text: "") }
-        let targets = FileTarget.targets(sections: ["Inbox", "Harbor"], roots: ["/n/Field Notes", "/n/Talks"], active: "/n/Talks",
+        let targets = FileTarget.targets(noteFolders: ["Notes", "Harbor"], roots: ["/n/Field Notes", "/n/Talks"], active: "/n/Talks",
                                          folders: ["Harbor"], files: files, query: "")
-        XCTAssertEqual(targets, [.section("Inbox"), .section("Harbor"), .folder(root: "/n/Field Notes", folder: ""),
+        XCTAssertEqual(targets, [.noteFolder("Notes"), .noteFolder("Harbor"), .folder(root: "/n/Field Notes", folder: ""),
                                  .folder(root: "/n/Talks", folder: ""), .folder(root: "/n/Talks", folder: "Harbor"),
                                  .file("Harbor/plan.markdown"), .file("Harbor/talk.md")])
         XCTAssertEqual(targets[4].title, "Talks / Harbor")
-        let search = FileTarget.targets(sections: ["Inbox", "Harbor"], roots: ["/n/Talks"], active: "/n/Talks",
+        let search = FileTarget.targets(noteFolders: ["Notes", "Harbor"], roots: ["/n/Talks"], active: "/n/Talks",
                                         folders: ["Harbor"], files: files, query: "harb")
-        XCTAssertEqual(search, [.section("Harbor"), .folder(root: "/n/Talks", folder: "Harbor"),
+        XCTAssertEqual(search, [.noteFolder("Harbor"), .folder(root: "/n/Talks", folder: "Harbor"),
                                 .file("Harbor/plan.markdown"), .file("Harbor/talk.md")])
     }
 
-    // MARK: - Stream
+    // MARK: - List & Counts
 
     func testTheListIsBuiltAgainOnlyWhenAnInputChanges() throws {
         let first = today.list(lens: .all, scope: .today(section: nil))
@@ -272,15 +243,18 @@ final class TodayModelTests: XCTestCase {
         XCTAssertEqual(today.builds, builds + 3)
     }
 
-    func testTheCountsGiveTheDoneCaptures() throws {
+    func testTheCountsTrackNotesSavedAndFavorites() throws {
         _ = try note("Crane 3 is down")
-        let done = try note("Gate 4 closes at six")
-        today.done([done])
+        _ = try note("Harbor note", folder: "Harbor")
+        _ = model.feeds.saveLink(url: "https://example.com/saved", uniqueID: "https://example.com/saved", title: "Saved")
+        today.toggleFavorite([try article("one")])
         let counts = today.counts()
-        XCTAssertEqual(counts.done, 1)
-        XCTAssertEqual(counts.open, 1)
-        XCTAssertEqual(counts.sections["Inbox"], 1)
-        XCTAssertEqual(today.list(lens: .all, scope: .done).order, [done.id])
+        XCTAssertEqual(counts.lenses[.notes], 2)
+        XCTAssertEqual(counts.lenses[.saved], 1)
+        XCTAssertEqual(counts.lenses[.favorites], 1)
+        XCTAssertEqual(counts.folders["Notes"], 1)
+        XCTAssertEqual(counts.folders["Harbor"], 1)
+        XCTAssertEqual(counts.open, 3)
     }
 
     func testAnOpenedArticleStaysUntilTheListShowsAgain() throws {
@@ -311,13 +285,13 @@ final class TodayModelTests: XCTestCase {
             XCTAssertTrue(keyed.contains(verb.id), "The menu shows \(verb.name), and the keys do not run it.")
         }
         XCTAssertEqual(Set(table.map(\.key.glyph)).count, table.count, "Two verbs share a key.")
-        XCTAssertEqual(TodayVerb.rowHint, "Click to select. Return opens it. K keeps, E marks as done, F files, and S sends it.")
+        XCTAssertEqual(TodayVerb.rowHint, "Click to select. Return opens it. K favorites, E marks as read, F files, and S sends it.")
     }
 
-    // MARK: - Selection
+    // MARK: - Selection & Copy
 
     func testCommandClickShiftClickAndShiftArrowSelectSeveralRows() {
-        let order: [StreamItem.Ref] = [.note(UUID()), .article("a"), .article("b"), .clip(UUID())]
+        let order: [TodayItem.Ref] = [.note(UUID().uuidString), .article("a"), .article("b"), .note(UUID().uuidString)]
         today.select(order[0])
         XCTAssertFalse(today.multiple)
         today.extend(to: order[2], range: true, in: order)
@@ -335,7 +309,7 @@ final class TodayModelTests: XCTestCase {
         XCTAssertEqual(today.selection, [order[1]])
     }
 
-    func testTheBarMergesAndCopiesTheSelection() throws {
+    func testCopyFormatsSelectionAsList() throws {
         let first = try note("Lift order: north dock first on Tuesdays")
         let second = try note("Crane 3 is down until the 28th")
         let pasteboard = NSPasteboard(name: NSPasteboard.Name("com.piper.test." + UUID().uuidString))
@@ -343,37 +317,7 @@ final class TodayModelTests: XCTestCase {
         today.copy([first, second], asList: true, to: pasteboard)
         XCTAssertEqual(pasteboard.string(forType: .string),
                        "1. Lift order: north dock first on Tuesdays\n\n2. Crane 3 is down until the 28th")
-        today.merge([first, second])
-        XCTAssertEqual(model.store.notes.filter { $0.parent == nil }.count, 1)
-        XCTAssertEqual(model.store.notes.first?.text, "Lift order: north dock first on Tuesdays\n\nCrane 3 is down until the 28th")
-        XCTAssertEqual(today.selection, [.note(try XCTUnwrap(first.note?.id))])
-    }
-
-    func testACopyFromTodayStaysOutOfTheClipboardTray() throws {
-        let item = try note("Gate 4 closes at six")
-        let pasteboard = NSPasteboard(name: NSPasteboard.Name("com.piper.test." + UUID().uuidString))
-        defer { pasteboard.releaseGlobally() }
-        let tray = ClipboardInbox(store: model.store, database: nil, pasteboard: pasteboard) { XCTFail("\($0)") }
-        tray.poll()
-        XCTAssertNoThrow(try model.store.delete([try XCTUnwrap(item.note?.id)]))
-        today.copy([item], to: pasteboard)
-        tray.poll()
-        XCTAssertEqual(pasteboard.string(forType: .string), "Gate 4 closes at six")
-        XCTAssertTrue(tray.entries.isEmpty)
         XCTAssertEqual(model.messages.last?.text, "Copied")
-    }
-
-    // MARK: - Messages
-
-    func testAFailedWriteReachesTheMessages() throws {
-        let item = try note("Crane 3 is down")
-        // A second instance writes first, so the notes of the model are stale.
-        try CaptureStore(url: root.appendingPathComponent(".captures.sqlite")).add("from another instance", section: "Inbox")
-        today.keep([item])
-        let message = try XCTUnwrap(model.messages.last)
-        XCTAssertTrue(message.isError)
-        XCTAssertEqual(message.text, "Notes changed in another Piper instance. Restart Piper before saving. Your existing notes remain unchanged.")
-        XCTAssertFalse(try XCTUnwrap(stored(item)).isKept)
     }
 
     // MARK: - Capture Field

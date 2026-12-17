@@ -1,7 +1,6 @@
 import AppKit
+import Notes
 import SwiftUI
-import Agents
-import Captures
 
 /// A short time for a row of Today and of a list of articles: the clock
 /// time today, the day and the month in this year, such as "1 Dec", and the
@@ -63,11 +62,11 @@ extension NewSectionSheet {
 /// Edits the text of one note, in a sheet or in its own window.
 struct NoteEditor: View {
     let model: AppModel
-    @Bindable var session: CaptureEditSession
+    @Bindable var session: NoteEditSession
     let save: () -> Void
     var cancel: (() -> Void)?
     @Environment(\.dismiss) private var dismiss
-    init(model: AppModel, session: CaptureEditSession, cancel: (() -> Void)? = nil, save: @escaping () -> Void) {
+    init(model: AppModel, session: NoteEditSession, cancel: (() -> Void)? = nil, save: @escaping () -> Void) {
         self.model = model
         self.session = session
         self.cancel = cancel
@@ -100,7 +99,7 @@ struct NoteEditor: View {
         .foregroundStyle(PiperTheme.paperInk)
         .tint(PiperTheme.brand)
         .interactiveDismissDisabled(session.hasChanges)
-        .onDisappear { model.captureEdits.removeValue(forKey: session.id) }
+        .onDisappear { model.noteEdits.removeValue(forKey: session.id) }
     }
 }
 

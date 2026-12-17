@@ -1,27 +1,25 @@
-import AppKit
 import Agents
-import Captures
+import AppKit
+import Notes
 import PiperCore
 
-/// Every action that sends a note, a clipboard text, or a typed command to a
-/// skill of a folder.
+/// Sends a note, text, pasteboard content, or a typed command to a folder skill.
 @MainActor
 final class Send {
 
     // MARK: - Properties
 
-    /// The error of a send that finds no skill.
     static let noSkill = PiperError("No folder has a skill for this text. Choose one in Settings > AI.")
 
-    private let store: CaptureStore
+    private let notes: NotesStore
     private let agents: AgentSettings
     private let skills: SkillFolders
     private let open: (PaperItem) -> Void
 
     // MARK: - Initialization
 
-    init(store: CaptureStore, agents: AgentSettings, skills: SkillFolders, open: @escaping (PaperItem) -> Void) {
-        self.store = store
+    init(notes: NotesStore, agents: AgentSettings, skills: SkillFolders, open: @escaping (PaperItem) -> Void) {
+        self.notes = notes
         self.agents = agents
         self.skills = skills
         self.open = open
@@ -29,50 +27,39 @@ final class Send {
 
     // MARK: - Sending
 
+    /// Opens a draft for plain text with the chosen skill or its default skill.
+    @discardableResult
+    func text(_ body: String, action: SkillFolders.Action? = nil) throws -> AgentSession {
+        guard let action = action ?? skills.defaultAction(for: body) else { throw Self.noSkill }
+        let command = SlashCommand(name: action.skill.name, arguments: body)
+        skills.use(action.folder)
+        return agents.openDraft(text: command.prompt, folder: action.folder.path, command: command)
+    }
+
     /// Opens a draft for a note with the chosen skill or its default skill.
     @discardableResult
     func note(_ note: Note, action: SkillFolders.Action? = nil) throws -> AgentSession {
-        guard let action = action ?? skills.defaultAction(for: note.text) else { throw Self.noSkill }
-        let command = SlashCommand(name: action.skill.name, arguments: note.text)
-        skills.use(action.folder)
-        return agents.openDraft(text: command.prompt, folder: action.folder.path, noteID: note.id, command: command)
+        try text(note.body, action: action)
     }
 
-    /// Saves clipboard text to Inbox, then opens its draft. Returns nil for
-    /// a text that the clipboard history no longer holds.
-    @discardableResult
-    func clip(_ entry: ClipboardEntry, from clipboard: ClipboardInbox, action: SkillFolders.Action? = nil) throws -> AgentSession? {
-        guard let saved = try clipboard.save(entry.id) else { return nil }
-        return try note(saved, action: action)
-    }
-
-    /// Saves the pasteboard text to Inbox, then opens its draft. A note
-    /// whose draft is not sent yet shows that draft again.
+    /// Saves the pasteboard text to Notes, then opens its draft.
     @discardableResult
     func pasteboard(_ pasteboard: NSPasteboard = .general) throws -> AgentSession {
         guard skills.defaultFolder != nil else { throw Self.noSkill }
-        let text = try pasteboard.text()
-        if let saved = store.notes.last(where: { $0.text == text }) {
-            if let session = agents.runner.latestSession(for: saved.id), session.state != .failed {
-                guard session.blocks.isEmpty else { throw PiperError("Already sent to \(session.folderName)") }
-                open(.session(session.id))
-                return session
-            }
-            return try note(saved)
-        }
-        return try note(store.add(text, section: Note.inbox, source: Note.clipboardSource))
+        let body = try pasteboard.text()
+        let saved = notes.all().first { $0.body == body }
+        let note = try saved ?? notes.add(body: body)
+        return try self.note(note)
     }
 
-    /// Runs a command from the composer. The arguments become a note in the
-    /// active section, so the run has a row. A chosen action picks the folder.
-    /// Returns nil when no folder has the skill.
+    /// Runs a command from the composer. Returns nil when no folder has the skill.
     @discardableResult
     func run(_ command: SlashCommand, action chosen: SkillFolders.Action? = nil) throws -> AgentSession? {
         guard let action = skills.action(for: command, chosen: chosen) else { return nil }
-        let text = command.arguments.isEmpty ? command.prompt : command.arguments
-        let saved = try store.add(text, section: store.activeSection)
+        let body = command.arguments.isEmpty ? command.prompt : command.arguments
+        try notes.add(body: body)
         skills.use(action.folder)
-        let session = agents.runner.newSession(in: action.folder.path, noteID: saved.id, command: command)
+        let session = agents.runner.newSession(in: action.folder.path, command: command)
         agents.runner.send(command.prompt, to: session)
         return session
     }

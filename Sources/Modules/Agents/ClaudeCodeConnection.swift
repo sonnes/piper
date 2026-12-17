@@ -48,8 +48,6 @@ public final class ClaudeCodeConnection: AgentConnection {
 
     // MARK: - Properties
 
-    /// The tools of a margin session: they read files and the web, and they change nothing.
-    nonisolated static let marginTools = "Read,Grep,Glob,WebSearch,WebFetch"
     static let denyMessage = "The reader denied this tool call in Piper."
 
     /// The modes that `--permission-mode` takes, in menu order.
@@ -59,14 +57,12 @@ public final class ClaudeCodeConnection: AgentConnection {
 
     /// The model of a session when the reader chose none.
     public nonisolated static let defaultModel = "sonnet"
-    /// The model of a margin answer when the reader chose none. It is fast and costs little.
-    public nonisolated static let defaultMarginModel = "haiku"
 
     /// The values that `--model` takes. An empty value leaves the choice to Claude Code.
     public nonisolated static let models = [
         ACP.ConfigOption.Value(id: defaultModel, name: "Sonnet"),
         ACP.ConfigOption.Value(id: "opus", name: "Opus"),
-        ACP.ConfigOption.Value(id: defaultMarginModel, name: "Haiku"),
+        ACP.ConfigOption.Value(id: "haiku", name: "Haiku"),
         ACP.ConfigOption.Value(id: "", name: "Claude Code Default")
     ]
 
@@ -123,19 +119,11 @@ public final class ClaudeCodeConnection: AgentConnection {
                          "--permission-prompt-tool", "stdio"]
         if let mode = config.mode { arguments += ["--permission-mode", mode] }
         if let model = config.model, !model.isEmpty { arguments += ["--model", model] }
-        // `--tools` limits only the built-in tools. `--strict-mcp-config` with no
-        // `--mcp-config` also removes every MCP server, so no tool can write.
-        if config.purpose == .margin {
-            arguments += ["--tools", marginTools, "--allowedTools", marginTools, "--strict-mcp-config"]
-        }
         if let resume = config.resumeToken { arguments += ["--resume", resume] }
         return arguments
     }
 
     // MARK: - AgentConnection
-
-    /// The tools of a margin session read and change nothing in any mode.
-    public nonisolated static func hasReadOnlyMode(_ setup: ACP.SessionSetup) -> Bool { true }
 
     public func start(event: @escaping @MainActor (AgentEvent) -> Void,
                       exit: @escaping @MainActor (Int32, String) -> Void) throws {

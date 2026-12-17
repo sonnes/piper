@@ -25,7 +25,7 @@ struct PaperKey {
     @MainActor static func articleKeys(actions: ArticleActions, article: @escaping () -> Article?) -> [PaperKey] {
         [
             PaperKey(key: TodayVerb.keep.keys[0], title: TodayVerb.keep.id, isOn: { article() != nil }) {
-                if let article = article() { actions.keep([article]) }
+                if let article = article() { actions.toggleFavorite(article) }
             },
             PaperKey(key: CommandKey("b", []), title: "open in browser", isOn: { article() != nil }) {
                 if let article = article() { actions.openInBrowser(article) }

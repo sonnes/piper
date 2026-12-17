@@ -1,6 +1,5 @@
 import AppKit
 import Feeds
-import Stream
 
 /// The color of a tab on the edge of the feed paper. `PiperTheme` holds the
 /// fill and the edge of each color.
@@ -19,37 +18,34 @@ enum TabColor: String, Codable, CaseIterable, Identifiable {
 
 /// One tab on the left edge of the feed paper.
 ///
-/// Today comes first, then Feeds, Hacker News, and Agents. Each folder of the folder list follows
+/// Today comes first, then Feeds and Agents. Each folder of the folder list follows
 /// them, in the order that the reader added the folders. Each tab has its own color.
 enum PaperTab: Codable, Hashable {
-    /// The stream of notes, links, and feed articles.
+    /// The stream of notes, saved links, and feed articles.
     case today
     /// The feeds: All Unread, the articles of each feed, and Sources, where the reader adds a feed.
     case feeds
-    /// The front page of Hacker News. Piper saves none of its stories.
-    case hackerNews
     /// The folders that have agent sessions. The tab shows only while a session exists.
     case agents
     /// A folder of the folder list, by its path in the list.
     case folder(String)
 
     /// The fixed tabs, in the order of the column.
-    static let fixed: [PaperTab] = [.today, .feeds, .hackerNews, .agents]
+    static let fixed: [PaperTab] = [.today, .feeds, .agents]
 
     var title: String {
         switch self {
         case .today: return "Today"
         case .feeds: return "Feeds"
-        case .hackerNews: return "Hacker News"
         case .agents: return "Agents"
         case .folder(let path): return URL(fileURLWithPath: path).lastPathComponent
         }
     }
 
-    /// True for a tab that has an index. A folder shows its tree, and Hacker News shows its stories.
+    /// True for a tab that has an index. A folder shows its tree.
     var hasIndex: Bool {
         switch self {
-        case .folder, .hackerNews: return false
+        case .folder: return false
         case .today, .feeds, .agents: return true
         }
     }
@@ -70,7 +66,6 @@ enum PaperTab: Codable, Hashable {
         switch self {
         case .today: return .indigo
         case .feeds: return .sky
-        case .hackerNews: return .zinc
         case .agents: return .plum
         case .folder(let path): return folders[path] ?? .teal
         }
@@ -90,10 +85,8 @@ enum PaperTab: Codable, Hashable {
 
 /// What the list of the feed paper shows.
 enum PaperScope: Codable, Equatable {
-    /// Today: one capture section, or everything when the section is nil.
+    /// Today: one note folder, or everything when the folder is nil.
     case today(section: String?)
-    /// The captures that are done.
-    case done
     /// The unread articles of every feed that is not Off.
     case allUnread
     /// The articles of one feed, by its feed address.
@@ -104,22 +97,20 @@ enum PaperScope: Codable, Equatable {
     case folder
     /// The sessions of one folder, by its absolute path.
     case sessions(String)
-    /// The front page of Hacker News.
-    case hackerNews
 
     /// The name of All Unread in the title, the menu, and the index.
     static let allUnreadTitle = "All Unread"
 
-    /// True for the scopes that show captures.
+    /// True for the scopes that show Today.
     var showsCaptures: Bool {
         switch self {
-        case .today, .done: return true
-        case .allUnread, .feed, .sources, .folder, .sessions, .hackerNews: return false
+        case .today: return true
+        case .allUnread, .feed, .sources, .folder, .sessions: return false
         }
     }
 }
 
-/// The title of the list of the feed paper, such as "Today · Kept".
+/// The title of the list of the feed paper, such as "Today · Saved".
 struct ScopeTitle: Equatable {
     let tab: String
     /// The scope after the dot, or nil when the title is the tab alone.
@@ -140,8 +131,8 @@ struct PaperDeskState: Codable, Equatable {
     /// The active tab. The paper opens on Today.
     var tab = PaperTab.today
     var scope = PaperScope.today(section: nil)
-    /// The lens of Today: All, Notes, Reading, or Kept.
-    var lens = UnifiedStream.Lens.all
+    /// The lens of Today: All, Notes, Saved, or Favorites.
+    var lens = TodayLens.all
     /// The open folders of the folder tree, by their absolute paths.
     var expandedFolders: [String] = []
     /// The tab color of each folder, by its path in the folder list.
@@ -162,7 +153,6 @@ struct PaperDeskState: Codable, Equatable {
         case .feeds: return .allUnread
         case .agents: return .sessions(sessionFolders.first ?? root)
         case .folder: return .folder
-        case .hackerNews: return .hackerNews
         }
     }
 
@@ -172,7 +162,7 @@ struct PaperDeskState: Codable, Equatable {
         switch tab {
         case .today: return .lens(.all)
         case .feeds: return .scope(.allUnread)
-        case .hackerNews, .agents, .folder: return nil
+        case .agents, .folder: return nil
         }
     }
 
@@ -188,14 +178,12 @@ struct PaperDeskState: Codable, Equatable {
         switch scope {
         case .today(nil): return ScopeTitle(tab: PaperTab.today.title, scope: lens == .all ? nil : lens.title)
         case .today(let section?): return ScopeTitle(tab: PaperTab.today.title, scope: section)
-        case .done: return ScopeTitle(tab: PaperTab.today.title, scope: "Done")
         case .allUnread: return ScopeTitle(tab: PaperTab.feeds.title, scope: PaperScope.allUnreadTitle)
         case .feed(let id): return ScopeTitle(tab: PaperTab.feeds.title, scope: feedTitle(id) ?? "Feed")
         case .sources: return ScopeTitle(tab: PaperTab.feeds.title, scope: "Sources")
         case .folder: return ScopeTitle(tab: tab.title, scope: nil)
         case .sessions(let folder):
             return ScopeTitle(tab: PaperTab.agents.title, scope: URL(fileURLWithPath: folder).lastPathComponent)
-        case .hackerNews: return ScopeTitle(tab: HackerNews.title, scope: nil)
         }
     }
 
@@ -242,7 +230,6 @@ extension PaperDeskState {
     /// read takes its default, so the rest of the state stays. A feed scope
     /// shows on the Feeds tab, and the Feeds tab shows only a feed scope.
     /// Sources restores as All Unread, so that Feeds always opens on All Unread.
-    /// The Hacker News scope and tab go together in the same way.
     init(from decoder: Decoder) throws {
         let container = try decoder.container(keyedBy: CodingKeys.self)
         tab = (try? container.decodeIfPresent(PaperTab.self, forKey: .tab)) ?? .today
@@ -252,12 +239,10 @@ extension PaperDeskState {
             tab = .feeds
             scope = .allUnread
         case .allUnread, .feed: tab = .feeds
-        case .hackerNews: tab = .hackerNews
         default:
             if tab == .feeds { scope = .allUnread }
-            if tab == .hackerNews { scope = .hackerNews }
         }
-        lens = (try? container.decodeIfPresent(UnifiedStream.Lens.self, forKey: .lens)) ?? .all
+        lens = (try? container.decodeIfPresent(TodayLens.self, forKey: .lens)) ?? .all
         expandedFolders = (try? container.decodeIfPresent([String].self, forKey: .expandedFolders)) ?? []
         folderColors = (try? container.decodeIfPresent([String: TabColor].self, forKey: .folderColors)) ?? [:]
         folderCounts = (try? container.decodeIfPresent([String: Int].self, forKey: .folderCounts)) ?? [:]

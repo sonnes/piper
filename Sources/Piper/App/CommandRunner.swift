@@ -1,6 +1,6 @@
-import AppKit
 import Agents
-import Captures
+import AppKit
+import Notes
 import PiperCore
 import SwiftUI
 
@@ -20,8 +20,8 @@ final class CommandRunner: NSObject {
     private let capture: CaptureService
     private var settingsWindowController: SettingsWindowController?
     private var palette: CommandPaletteController?
-    private var editors: [UUID: NSWindow] = [:]
-    private var editorSessions: [ObjectIdentifier: CaptureEditSession] = [:]
+    private var editors: [String: NSWindow] = [:]
+    private var editorSessions: [ObjectIdentifier: NoteEditSession] = [:]
 
     // MARK: - Initialization
 
@@ -63,11 +63,9 @@ final class CommandRunner: NSObject {
         case .forward: model.files.navigate(1)
         case .goToFile: showPalette()
         case .feeds: desk.showSources()
-        case .hackerNews: desk.showHackerNews()
         case .feedPaper: desk.show()
         case .nextPaper: desk.cycle()
         case .sessionCard: desk.toggleSessionCard()
-        case .captureClipboard: model.captureClipboard()
         case .sendClipboard: sendClipboard()
         case .toggleFileSource: model.files.showsFileSource.toggle()
         case .markAllAsRead:
@@ -75,10 +73,11 @@ final class CommandRunner: NSObject {
         }
     }
 
-    /// Shows the note draft of a session, with a button that opens the note.
+    /// Shows the draft of a session, with a button that opens the session.
     func showDraft(_ session: AgentSession) {
-        model.messages.show("Draft in \(session.folderName)", action: session.noteID.map { id in
-            Message.Action(title: "Show") { [weak self] in self?.desk.open(.note(id)) }
+        let id = session.id
+        model.messages.show("Draft in \(session.folderName)", action: Message.Action(title: "Show") { [weak self] in
+            self?.desk.open(.session(id))
         })
     }
 
@@ -92,10 +91,10 @@ final class CommandRunner: NSObject {
         window.title = "Edit Note"
         window.isReleasedWhenClosed = false
         window.delegate = self
-        let session = model.editCapture(note)
+        let session = model.editNote(note)
         editorSessions[ObjectIdentifier(window)] = session
         window.contentView = NSHostingView(rootView: NoteEditor(model: model, session: session, cancel: { [weak window] in window?.close() }) { [weak self, weak window] in
-            if self?.model.saveCaptureEdit(session) == true { window?.close() }
+            if self?.model.saveNoteEdit(session) == true { window?.close() }
         })
         window.center()
         window.makeKeyAndOrderFront(nil)
@@ -105,11 +104,11 @@ final class CommandRunner: NSObject {
     /// Asks about each capture edit with changes before Piper quits.
     ///
     /// - Returns: False when the reader cancels.
-    func resolveCaptureEdits() -> Bool {
-        Array(model.captureEdits.values).allSatisfy(resolveCaptureEdit)
+    func resolveNoteEdits() -> Bool {
+        Array(model.noteEdits.values).allSatisfy(resolveNoteEdit)
     }
 
-    private func resolveCaptureEdit(_ session: CaptureEditSession) -> Bool {
+    private func resolveNoteEdit(_ session: NoteEditSession) -> Bool {
         guard session.hasChanges else { return true }
         let alert = NSAlert()
         alert.messageText = "Save changes to this note?"
@@ -119,8 +118,8 @@ final class CommandRunner: NSObject {
         alert.addButton(withTitle: "Discard")
         alert.addButton(withTitle: "Cancel")
         switch alert.runModal() {
-        case .alertFirstButtonReturn: return model.saveCaptureEdit(session)
-        case .alertSecondButtonReturn: session.text = session.note.text; return true
+        case .alertFirstButtonReturn: return model.saveNoteEdit(session)
+        case .alertSecondButtonReturn: session.text = session.note.body; return true
         default: return false
         }
     }
@@ -130,14 +129,14 @@ final class CommandRunner: NSObject {
 
 extension CommandRunner: NSWindowDelegate {
     func windowShouldClose(_ sender: NSWindow) -> Bool {
-        if let session = editorSessions[ObjectIdentifier(sender)] { return resolveCaptureEdit(session) }
+        if let session = editorSessions[ObjectIdentifier(sender)] { return resolveNoteEdit(session) }
         return true
     }
 
     func windowWillClose(_ notification: Notification) {
         guard let window = notification.object as? NSWindow,
               let session = editorSessions.removeValue(forKey: ObjectIdentifier(window)) else { return }
-        model.captureEdits.removeValue(forKey: session.id)
+        model.noteEdits.removeValue(forKey: session.id)
         editors.removeValue(forKey: session.note.id)
     }
 }
