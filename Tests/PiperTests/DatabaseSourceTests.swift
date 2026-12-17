@@ -48,7 +48,7 @@ final class DatabaseSourceTests: XCTestCase {
         try? FileManager.default.removeItem(at: root)
     }
 
-    func testTodayReturnsRecentNotesIncludingSavedLinksAndRecentUnread() throws {
+    func testTodayReturnsOnlyRecentUnreadAndOpenPapers() throws {
         let rootNote = try notes.add(body: "Root note", folder: "Notes", now: fixedNow)
         _ = try notes.add(body: "Nested note", folder: "Notes/Projects", now: fixedNow)
         let saved = try notes.saveLink(url: try XCTUnwrap(URL(string: "https://example.com/saved")),
@@ -56,9 +56,8 @@ final class DatabaseSourceTests: XCTestCase {
 
         let children = source.children(of: .today)
         XCTAssertTrue(source.supportsCapture(in: .today))
-        let noteRows = children.filter { $0.section == "Notes" }
-        XCTAssertEqual(Set(noteRows.map(\.id)), [.note(rootNote.id), .note(saved.id)])
-        XCTAssertEqual(noteRows.first { $0.id == .note(saved.id) }?.subtitle, "example.com")
+        XCTAssertTrue(children.filter { $0.section == "Notes" }.isEmpty)
+        XCTAssertFalse(children.contains { $0.id == .note(rootNote.id) || $0.id == .note(saved.id) })
         let unreadIDs = Set(children.filter { $0.section == "Unread" }.map(\.id))
         XCTAssertEqual(unreadIDs, [.article("a-recent")])
         XCTAssertFalse(unreadIDs.contains(.article("a-old")))
@@ -142,6 +141,7 @@ final class DatabaseSourceTests: XCTestCase {
 
     func testTodayGroupsCurrentReadingAndIncompleteWithoutDuplicates() throws {
         let plain = try notes.add(title: "Draft", body: "Text", folder: "Notes")
+        let closed = try notes.add(title: "Closed", body: "Hidden", folder: "Notes")
         let link = try notes.saveLink(url: XCTUnwrap(URL(string: "https://example.com/post")), title: "Saved Post").note
         let open: Set<PaperItem> = [.article("a-recent"), .note(link.id), .note(plain.id)]
         let tracked = DatabaseSource(notes: notes, feeds: feeds, sessions: runner,
@@ -155,6 +155,7 @@ final class DatabaseSourceTests: XCTestCase {
 
         XCTAssertEqual(reading, [.article("a-recent"), .note(link.id)])
         XCTAssertEqual(incomplete, [.note(plain.id)])
+        XCTAssertFalse(today.contains { $0.id == .note(closed.id) })
         XCTAssertTrue(rest.isDisjoint(with: reading))
         XCTAssertTrue(rest.isDisjoint(with: incomplete))
     }

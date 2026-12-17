@@ -189,7 +189,7 @@ final class FeedPaperModel {
 
     func count(of tab: PaperTab) -> Int {
         switch tab {
-        case .today: return today.counts().open
+        case .today: return router.database.children(of: .today).count
         case .notes: return model.notes.all().count
         case .feeds: return allUnreadCount
         case .agents: return model.agents.runner.sessions.filter { $0.state == .needsYou }.count

@@ -188,7 +188,6 @@ private extension DatabaseSource {
         var readingNodes: [Node] = []
         var incompleteNodes: [Node] = []
         var shownArticleIDs: Set<String> = []
-        var shownNoteIDs: Set<String> = []
 
         for item in openPapers() {
             switch item {
@@ -199,7 +198,6 @@ private extension DatabaseSource {
                 }
             case .note(let id):
                 if let note = notes.note(id: id) {
-                    shownNoteIDs.insert(id)
                     if note.isLink {
                         readingNodes.append(noteNode(note, section: "Current Reading"))
                     } else {
@@ -245,11 +243,6 @@ private extension DatabaseSource {
         readingNodes.sort { ($0.date ?? .distantPast) > ($1.date ?? .distantPast) }
         incompleteNodes.sort { ($0.date ?? .distantPast) > ($1.date ?? .distantPast) }
 
-        let recentNotes = notes.all()
-            .filter { Self.normalizeNoteFolder($0.folder) == Note.defaultFolder && !shownNoteIDs.contains($0.id) }
-            .sorted { $0.modifiedAt > $1.modifiedAt }
-            .map { noteNode($0, section: "Notes") }
-
         let kept = keptUnread()
         let activeFeedIDs = Set(feeds.feeds.filter { $0.mode == .on }.map(\.id))
         let unreadArticles = feeds.articles(.allUnread, keeping: kept)
@@ -257,7 +250,7 @@ private extension DatabaseSource {
             .sorted { $0.date > $1.date }
             .map { articleNode($0, section: "Unread") }
 
-        return readingNodes + incompleteNodes + recentNotes + unreadArticles
+        return readingNodes + incompleteNodes + unreadArticles
     }
 
     func noteChildren(in folderPath: String) -> [Node] {
