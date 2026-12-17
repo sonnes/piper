@@ -18,6 +18,8 @@ final class DatabaseSource {
     private let sessions: SessionRunner
     @ObservationIgnored private let now: () -> Date
     @ObservationIgnored private let keptUnread: () -> Set<String>
+    @ObservationIgnored private let openPapers: () -> Set<PaperItem>
+    @ObservationIgnored private let openFile: () -> (root: String, relative: String)?
     /// Note subfolders created during the session before a note is saved inside them.
     var createdNoteFolders: Set<String> = []
 
@@ -25,12 +27,16 @@ final class DatabaseSource {
 
     init(notes: NotesStore, feeds: FeedStore, sessions: SessionRunner,
          now: @escaping () -> Date = Date.init,
-         keptUnread: @escaping () -> Set<String> = { [] }) {
+         keptUnread: @escaping () -> Set<String> = { [] },
+         openPapers: @escaping () -> Set<PaperItem> = { [] },
+         openFile: @escaping () -> (root: String, relative: String)? = { nil }) {
         self.notes = notes
         self.feeds = feeds
         self.sessions = sessions
         self.now = now
         self.keptUnread = keptUnread
+        self.openPapers = openPapers
+        self.openFile = openFile
     }
 
     /// Registers a note subfolder path (such as `"Notes/Projects"`) so it appears even when empty.
@@ -179,19 +185,79 @@ private extension DatabaseSource {
         let currentDate = now()
         let cutoff = currentDate.addingTimeInterval(-Double(Self.todayArticleDays) * 86_400)
 
+        var readingNodes: [Node] = []
+        var incompleteNodes: [Node] = []
+        var shownArticleIDs: Set<String> = []
+        var shownNoteIDs: Set<String> = []
+
+        for item in openPapers() {
+            switch item {
+            case .article(let id):
+                if let article = feeds.article(id) {
+                    shownArticleIDs.insert(id)
+                    readingNodes.append(articleNode(article, section: "Current Reading"))
+                }
+            case .note(let id):
+                if let note = notes.note(id: id) {
+                    shownNoteIDs.insert(id)
+                    if note.isLink {
+                        readingNodes.append(noteNode(note, section: "Current Reading"))
+                    } else {
+                        incompleteNodes.append(noteNode(note, section: "Incomplete"))
+                    }
+                }
+            case .file:
+                if let file = openFile() {
+                    let url = URL(fileURLWithPath: file.root).appendingPathComponent(file.relative)
+                    incompleteNodes.append(Node(
+                        id: .disk(root: file.root, relative: file.relative),
+                        title: url.lastPathComponent,
+                        subtitle: URL(fileURLWithPath: file.root).lastPathComponent,
+                        kind: .file(.disk(url: url)),
+                        section: "Incomplete"
+                    ))
+                }
+            case .session(let id):
+                if let session = sessions.session(id) {
+                    incompleteNodes.append(Node(
+                        id: .session(session.id.uuidString),
+                        title: session.title,
+                        subtitle: "\(session.state.label) · \(session.folderName)",
+                        kind: .file(.session(id: session.id.uuidString)),
+                        date: session.updatedAt,
+                        state: session.unread ? .unread : .read,
+                        section: "Incomplete"
+                    ))
+                }
+            case .browser(let id, let initialURL):
+                let title = initialURL.map(BrowserAddress.displayTitle) ?? "Browser"
+                incompleteNodes.append(Node(
+                    id: .browser(id),
+                    title: title,
+                    subtitle: "Browser",
+                    kind: .file(.browser(id: id)),
+                    section: "Incomplete"
+                ))
+            case .newSession, .sources:
+                break
+            }
+        }
+        readingNodes.sort { ($0.date ?? .distantPast) > ($1.date ?? .distantPast) }
+        incompleteNodes.sort { ($0.date ?? .distantPast) > ($1.date ?? .distantPast) }
+
         let recentNotes = notes.all()
-            .filter { Self.normalizeNoteFolder($0.folder) == Note.defaultFolder }
+            .filter { Self.normalizeNoteFolder($0.folder) == Note.defaultFolder && !shownNoteIDs.contains($0.id) }
             .sorted { $0.modifiedAt > $1.modifiedAt }
             .map { noteNode($0, section: "Notes") }
 
         let kept = keptUnread()
         let activeFeedIDs = Set(feeds.feeds.filter { $0.mode == .on }.map(\.id))
         let unreadArticles = feeds.articles(.allUnread, keeping: kept)
-            .filter { activeFeedIDs.contains($0.feedID) && $0.date >= cutoff }
+            .filter { activeFeedIDs.contains($0.feedID) && $0.date >= cutoff && !shownArticleIDs.contains($0.id) }
             .sorted { $0.date > $1.date }
             .map { articleNode($0, section: "Unread") }
 
-        return recentNotes + unreadArticles
+        return readingNodes + incompleteNodes + recentNotes + unreadArticles
     }
 
     func noteChildren(in folderPath: String) -> [Node] {

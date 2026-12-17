@@ -139,6 +139,25 @@ final class DatabaseSourceTests: XCTestCase {
         XCTAssertFalse(tracked.children(of: .today).contains { $0.id == .article("a-recent") })
         XCTAssertFalse(tracked.children(of: .feedsUnread).contains { $0.id == .article("a-recent") || $0.id == .article("a-old") })
     }
+
+    func testTodayGroupsCurrentReadingAndIncompleteWithoutDuplicates() throws {
+        let plain = try notes.add(title: "Draft", body: "Text", folder: "Notes")
+        let link = try notes.saveLink(url: XCTUnwrap(URL(string: "https://example.com/post")), title: "Saved Post").note
+        let open: Set<PaperItem> = [.article("a-recent"), .note(link.id), .note(plain.id)]
+        let tracked = DatabaseSource(notes: notes, feeds: feeds, sessions: runner,
+                                     now: { [fixedNow] in fixedNow },
+                                     openPapers: { open })
+
+        let today = tracked.children(of: .today)
+        let reading = Set(today.filter { $0.section == "Current Reading" }.map(\.id))
+        let incomplete = Set(today.filter { $0.section == "Incomplete" }.map(\.id))
+        let rest = Set(today.filter { $0.section == "Notes" || $0.section == "Unread" }.map(\.id))
+
+        XCTAssertEqual(reading, [.article("a-recent"), .note(link.id)])
+        XCTAssertEqual(incomplete, [.note(plain.id)])
+        XCTAssertTrue(rest.isDisjoint(with: reading))
+        XCTAssertTrue(rest.isDisjoint(with: incomplete))
+    }
 }
 
 private final class MemorySessionStorage: SessionStorage {

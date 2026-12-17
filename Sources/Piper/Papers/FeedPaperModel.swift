@@ -157,8 +157,16 @@ final class FeedPaperModel {
         self.model = model
         self.defaults = defaults
         let marks = self.marks
-        let databaseSource = DatabaseSource(notes: model.notes, feeds: model.feeds, sessions: model.agents.runner,
-                                            keptUnread: { [weak marks] in marks?.keptUnread ?? [] })
+        let library = model.library
+        let databaseSource = DatabaseSource(
+            notes: model.notes, feeds: model.feeds, sessions: model.agents.runner,
+            keptUnread: { [weak marks] in marks?.keptUnread ?? [] },
+            openPapers: { [weak marks] in marks?.open ?? [] },
+            openFile: { [weak marks, weak library] in
+                guard let relative = marks?.openFile, let root = library?.wikiPath else { return nil }
+                return (root, relative)
+            }
+        )
         let diskSource = DiskSource(library: model.library)
         self.router = NodeRouter(database: databaseSource, disk: diskSource)
         self.today = TodayModel(model: model)
@@ -195,10 +203,10 @@ final class FeedPaperModel {
         return model.feeds.feeds.filter { $0.mode != .off }.reduce(0) { $0 + (unread[$1.id] ?? 0) }
     }
 
-    /// True while the current folder shows a feed article list (`feeds/unread` or `feeds/<id>`).
+    /// True while the current folder shows a list that supports Refresh and Mark All as Read.
     var showsFeedList: Bool {
         switch currentFolder {
-        case .virtual("feeds/unread"):
+        case .virtual("today"), .virtual("feeds"), .virtual("feeds/unread"):
             return true
         case .virtual(let path) where path.hasPrefix("feeds/") && path != "feeds/sources" && path != "feeds/favorites":
             return true
@@ -207,10 +215,12 @@ final class FeedPaperModel {
         }
     }
 
-    /// True while the active feed list has at least one unread article.
+    /// True while the active list has at least one unread article.
     var listHasUnread: Bool {
         switch currentFolder {
-        case .virtual("feeds/unread"):
+        case .virtual("today"):
+            return !todayUnreadArticleIDs().isEmpty
+        case .virtual("feeds"), .virtual("feeds/unread"):
             return allUnreadCount > 0
         case .virtual(let path) where path.hasPrefix("feeds/") && path != "feeds/sources" && path != "feeds/favorites":
             let id = String(path.dropFirst("feeds/".count))
@@ -218,6 +228,14 @@ final class FeedPaperModel {
         default:
             return false
         }
+    }
+
+    private func todayUnreadArticleIDs() -> [String] {
+        let cutoff = Date().addingTimeInterval(-Double(DatabaseSource.todayArticleDays) * 86_400)
+        let activeFeedIDs = Set(model.feeds.feeds.filter { $0.mode == .on }.map(\.id))
+        return model.feeds.articles(.allUnread)
+            .filter { activeFeedIDs.contains($0.feedID) && $0.date >= cutoff }
+            .map(\.id)
     }
 
     /// The last fetch error of the currently viewed feed, if any.
@@ -229,10 +247,15 @@ final class FeedPaperModel {
         return model.feeds.feed(id)?.error
     }
 
-    /// Marks all unread articles in the current feed folder as read, with undo.
+    /// Marks all unread articles in the current folder as read, with undo.
     func markAllRead() {
         switch currentFolder {
-        case .virtual("feeds/unread"):
+        case .virtual("today"):
+            let ids = todayUnreadArticleIDs()
+            if !ids.isEmpty {
+                model.articleActions.setRead(true, ids: ids, undoable: true)
+            }
+        case .virtual("feeds"), .virtual("feeds/unread"):
             model.articleActions.markAllUnreadRead()
         case .virtual(let path) where path.hasPrefix("feeds/") && path != "feeds/sources" && path != "feeds/favorites":
             let id = String(path.dropFirst("feeds/".count))
