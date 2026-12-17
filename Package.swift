@@ -1,9 +1,9 @@
-// swift-tools-version: 5.9
+// swift-tools-version: 6.2
 import PackageDescription
 
 let package = Package(
     name: "Piper",
-    platforms: [.macOS(.v14)],
+    platforms: [.macOS(.v26)],
     products: [.executable(name: "Piper", targets: ["Piper"])],
     dependencies: [
         .package(url: "https://github.com/jpsim/Yams.git", exact: "6.2.2")
@@ -38,5 +38,6 @@ let package = Package(
         .testTarget(name: "StreamTests", dependencies: ["Stream", "Captures", "Feeds", "CSQLite"], path: "Tests/StreamTests"),
         .testTarget(name: "VaultTests", dependencies: ["Vault"], path: "Tests/VaultTests"),
         .testTarget(name: "PiperCoreTests", dependencies: ["PiperCore"], path: "Tests/PiperCoreTests")
-    ]
+    ],
+    swiftLanguageModes: [.v5]
 )
