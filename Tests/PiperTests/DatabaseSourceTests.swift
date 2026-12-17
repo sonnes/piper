@@ -117,6 +117,26 @@ final class DatabaseSourceTests: XCTestCase {
         XCTAssertEqual(children.first?.title, session.title)
         XCTAssertEqual(children.first?.fileKind, .session(id: session.id.uuidString))
     }
+
+    func testKeptUnreadStaysInTodayAndUnreadUntilClosed() throws {
+        var kept: Set<String> = ["a-recent", "a-old"]
+        let tracked = DatabaseSource(notes: notes, feeds: feeds, sessions: runner,
+                                     now: { [fixedNow] in fixedNow },
+                                     keptUnread: { kept })
+        feeds.setArticleState(.read, ids: ["a-recent", "a-old"])
+
+        let todayIDs = Set(tracked.children(of: .today).map(\.id))
+        XCTAssertTrue(todayIDs.contains(.article("a-recent")))
+        XCTAssertFalse(todayIDs.contains(.article("a-old")))
+
+        let unreadIDs = Set(tracked.children(of: .feedsUnread).map(\.id))
+        XCTAssertTrue(unreadIDs.contains(.article("a-recent")))
+        XCTAssertTrue(unreadIDs.contains(.article("a-old")))
+
+        kept.removeAll()
+        XCTAssertFalse(tracked.children(of: .today).contains { $0.id == .article("a-recent") })
+        XCTAssertFalse(tracked.children(of: .feedsUnread).contains { $0.id == .article("a-recent") || $0.id == .article("a-old") })
+    }
 }
 
 private final class MemorySessionStorage: SessionStorage {

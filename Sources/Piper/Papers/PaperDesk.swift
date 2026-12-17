@@ -134,6 +134,9 @@ final class PaperDesk {
             updateHints()
         }
         readers.append(reader)
+        if case .article(let id) = item, model.feeds.article(id)?.state == .unread {
+            paper.marks.keptUnread.insert(id)
+        }
         paper.marks.open.insert(item)
         reader.focus()
     }
@@ -390,6 +393,9 @@ extension PaperDesk: ReaderPaperControllerDelegate {
         if paper.marks.focusedPaper == controller.item { paper.marks.focusedPaper = nil }
         updateHints()
         paper.marks.open.remove(controller.item)
+        if case .article(let id) = controller.item {
+            paper.marks.keptUnread.remove(id)
+        }
         paper.marks.flash = DeskMarks.Flash(item: controller.item)
         // The editor page stays, so the last edit of the file still saves.
         if controller.item == .file { Task { await model.files.flushEditor() } }

@@ -24,7 +24,7 @@ struct ReaderPaper: View {
                 .padding(headerPadding)
                 .frame(minHeight: Metrics.readerHeaderHeight)
                 .background(WindowDragArea())
-            if isBrowser { Rule() }
+            if showsBrowserBar { Rule() }
             content
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
                 .opacity(layout.focused ? 1 : Metrics.restOpacity)
@@ -35,13 +35,20 @@ struct ReaderPaper: View {
         .ignoresSafeArea(.container, edges: .top)
     }
 
-    private var isBrowser: Bool {
-        if case .browser = item { return true }
-        return false
+    private var showsBrowserBar: Bool {
+        switch item {
+        case .browser:
+            return true
+        case .article(let id):
+            guard let article = model.feeds.article(id), let url = URL(string: article.url) else { return false }
+            return model.articleTabs.tab(for: id, url: url) == .web
+        default:
+            return false
+        }
     }
 
     private var headerPadding: EdgeInsets {
-        if isBrowser { return Metrics.browserHeaderPadding }
+        if showsBrowserBar { return Metrics.browserHeaderPadding }
         return shortNote != nil ? Metrics.noteHeaderPadding : Metrics.readerHeaderPadding
     }
 
@@ -185,33 +192,69 @@ struct ReaderPaper: View {
             let feed = model.feeds.feed(article.feedID)
             let favorite = article.isFavorite
             let read = article.read
-            if !bare {
-                if let feed, !feed.isSaved {
-                    SiteIcon(favicons: model.favicons, host: feed.host, title: feed.title)
+            if let url = URL(string: article.url),
+               model.articleTabs.tab(for: article.id, url: url) == .web,
+               let page = desk?.browsers.page(for: .article(article.id), initialURL: url) {
+                if !compact {
+                    browserNavButtons(page: page)
                 }
-                let text = compact
-                    ? (model.articleActions.source(of: article) ?? article.title)
-                    : [model.articleActions.source(of: article), RowTime.text(article.date)].compactMap { $0 }.joined(separator: " · ")
-                label(text)
-            } else {
-                Spacer(minLength: 0)
-            }
-            PaperToolbar {
                 if !bare {
-                    showAsMenu
-                    PaperButton(title: read ? "Mark as Unread" : "Mark as Read",
-                                symbol: read ? "circle.fill" : "circle", active: !read,
-                                help: read ? "Mark as Unread · E" : "Mark as Read · E") {
-                        model.articleActions.setRead(!read, ids: [article.id], undoable: true)
-                    }
-                    PaperButton(title: favorite ? "Remove Favorite" : "Favorite",
-                                symbol: favorite ? "star.fill" : "star", active: favorite, tint: PiperTheme.star,
-                                help: favorite ? "Remove Favorite · K" : "Favorite · K") {
-                        model.articleActions.toggleFavorite(article)
-                    }
-                    PaperToolbarDivider()
+                    BrowserAddressField(page: page)
+                } else {
+                    Spacer(minLength: 0)
                 }
-                closeButton
+                PaperToolbar {
+                    if !bare {
+                        showAsMenu
+                        PaperButton(title: read ? "Mark as Unread" : "Mark as Read",
+                                    symbol: read ? "circle.fill" : "circle", active: !read,
+                                    help: read ? "Mark as Unread · E" : "Mark as Read · E") {
+                            model.articleActions.setRead(!read, ids: [article.id], undoable: true)
+                        }
+                        PaperButton(title: favorite ? "Remove Favorite" : "Favorite",
+                                    symbol: favorite ? "star.fill" : "star", active: favorite, tint: PiperTheme.star,
+                                    help: favorite ? "Remove Favorite · K" : "Favorite · K") {
+                            model.articleActions.toggleFavorite(article)
+                        }
+                        if !compact {
+                            PaperButton(title: "Open in Default Browser", symbol: "safari", help: "Open in Default Browser") {
+                                if let current = page.currentURL { NSWorkspace.shared.open(current) }
+                            }
+                            .disabled(!page.hasURL)
+                        }
+                        PaperToolbarDivider()
+                    }
+                    closeButton
+                }
+            } else {
+                if !bare {
+                    if let feed, !feed.isSaved {
+                        SiteIcon(favicons: model.favicons, host: feed.host, title: feed.title)
+                    }
+                    let text = compact
+                        ? (model.articleActions.source(of: article) ?? article.title)
+                        : [model.articleActions.source(of: article), RowTime.text(article.date)].compactMap { $0 }.joined(separator: " · ")
+                    label(text)
+                } else {
+                    Spacer(minLength: 0)
+                }
+                PaperToolbar {
+                    if !bare {
+                        showAsMenu
+                        PaperButton(title: read ? "Mark as Unread" : "Mark as Read",
+                                    symbol: read ? "circle.fill" : "circle", active: !read,
+                                    help: read ? "Mark as Unread · E" : "Mark as Read · E") {
+                            model.articleActions.setRead(!read, ids: [article.id], undoable: true)
+                        }
+                        PaperButton(title: favorite ? "Remove Favorite" : "Favorite",
+                                    symbol: favorite ? "star.fill" : "star", active: favorite, tint: PiperTheme.star,
+                                    help: favorite ? "Remove Favorite · K" : "Favorite · K") {
+                            model.articleActions.toggleFavorite(article)
+                        }
+                        PaperToolbarDivider()
+                    }
+                    closeButton
+                }
             }
         } else {
             Spacer(minLength: 0)
@@ -254,17 +297,22 @@ struct ReaderPaper: View {
         PaperToolbar { closeButton }
     }
 
+    private func browserNavButtons(page: BrowserPage) -> some View {
+        HStack(spacing: Metrics.navSpacing) {
+            PaperButton(title: "Back", symbol: "chevron.left", help: "Back · Command-[") { page.goBack() }
+                .disabled(!page.canGoBack)
+            PaperButton(title: "Forward", symbol: "chevron.right", help: "Forward · Command-]") { page.goForward() }
+                .disabled(!page.canGoForward)
+        }
+    }
+
     @ViewBuilder private func browserHeader(id: UUID, initialURL: URL?, compact: Bool) -> some View {
         if let page = desk?.browsers.page(for: .paper(id), initialURL: initialURL) {
+            if !compact {
+                browserNavButtons(page: page)
+            }
             BrowserAddressField(page: page)
             PaperToolbar {
-                if !compact {
-                    PaperButton(title: "Back", symbol: "chevron.left", help: "Back · Command-[") { page.goBack() }
-                        .disabled(!page.canGoBack)
-                    PaperButton(title: "Forward", symbol: "chevron.right", help: "Forward · Command-]") { page.goForward() }
-                        .disabled(!page.canGoForward)
-                    PaperToolbarDivider()
-                }
                 PaperButton(title: "Save Page", symbol: "bookmark", help: "Save Page · Shift-Command-S") {
                     Task { @MainActor in await desk?.commands?.saveBrowserPage(page) }
                 }
@@ -485,6 +533,7 @@ extension ReaderPaper {
         /// The side padding of Mark as Done.
         static let doneButtonPadding: CGFloat = 14
         static let headerSpacing: CGFloat = 8
+        static let navSpacing: CGFloat = 2
         /// The floating toolbar of a reader paper.
         static let toolbarHeight: CGFloat = 34
         static let toolbarButton: CGFloat = 30

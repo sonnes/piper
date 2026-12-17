@@ -1,4 +1,3 @@
-import AppKit
 import Feeds
 import Notes
 import PiperCore
@@ -53,33 +52,7 @@ struct FeedArticleDetail: View {
 
     @ViewBuilder private func articleWebView(for url: URL) -> some View {
         if let page = desk?.browsers.page(for: .article(article.id), initialURL: url) {
-            VStack(spacing: 0) {
-                HStack(spacing: Metrics.webBarSpacing) {
-                    Group {
-                        Button { page.goBack() } label: { Image(systemName: "chevron.left") }
-                            .disabled(!page.canGoBack)
-                            .help("Back").accessibilityLabel("Back")
-                        Button { page.goForward() } label: { Image(systemName: "chevron.right") }
-                            .disabled(!page.canGoForward)
-                            .help("Forward").accessibilityLabel("Forward")
-                    }
-                    .buttonStyle(.borderless)
-                    BrowserAddressField(page: page)
-                    Button {
-                        if let current = page.currentURL { NSWorkspace.shared.open(current) }
-                    } label: {
-                        Image(systemName: "safari")
-                    }
-                    .buttonStyle(.borderless)
-                    .disabled(!page.hasURL)
-                    .help("Open in Default Browser").accessibilityLabel("Open in Default Browser")
-                }
-                .padding(.horizontal, Metrics.webBarPadding)
-                .frame(height: Metrics.webBarHeight)
-                .background(PiperTheme.paperTint)
-                Rule()
-                BrowserView(page: page).id(article.id)
-            }
+            BrowserView(page: page).id(article.id)
         } else {
             EmptyPane(title: "Browser Unavailable")
         }
@@ -108,10 +81,4 @@ struct FeedArticleDetail: View {
     }
 }
 
-extension FeedArticleDetail {
-    enum Metrics {
-        static let webBarHeight: CGFloat = 42
-        static let webBarPadding: CGFloat = 12
-        static let webBarSpacing: CGFloat = 6
-    }
-}
+

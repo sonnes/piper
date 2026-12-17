@@ -17,16 +17,20 @@ final class DatabaseSource {
     private let feeds: FeedStore
     private let sessions: SessionRunner
     @ObservationIgnored private let now: () -> Date
+    @ObservationIgnored private let keptUnread: () -> Set<String>
     /// Note subfolders created during the session before a note is saved inside them.
     var createdNoteFolders: Set<String> = []
 
     // MARK: - Initialization
 
-    init(notes: NotesStore, feeds: FeedStore, sessions: SessionRunner, now: @escaping () -> Date = Date.init) {
+    init(notes: NotesStore, feeds: FeedStore, sessions: SessionRunner,
+         now: @escaping () -> Date = Date.init,
+         keptUnread: @escaping () -> Set<String> = { [] }) {
         self.notes = notes
         self.feeds = feeds
         self.sessions = sessions
         self.now = now
+        self.keptUnread = keptUnread
     }
 
     /// Registers a note subfolder path (such as `"Notes/Projects"`) so it appears even when empty.
@@ -184,11 +188,12 @@ private extension DatabaseSource {
             .sorted { $0.modifiedAt > $1.modifiedAt }
             .map { noteNode($0, section: "Notes") }
 
+        let kept = keptUnread()
         let activeFeedIDs = Set(feeds.feeds.filter { $0.mode == .on }.map(\.id))
-        let unreadArticles = feeds.articles(.allUnread)
+        let unreadArticles = feeds.articles(.allUnread, keeping: kept)
             .filter { !$0.isSaved && activeFeedIDs.contains($0.feedID) && $0.date >= cutoff }
         let unreadSaved = feeds.articles(.saved)
-            .filter { $0.state == .unread }
+            .filter { $0.state == .unread || kept.contains($0.id) }
 
         let combinedUnread = (unreadArticles + unreadSaved)
             .sorted { $0.date > $1.date }
@@ -265,8 +270,9 @@ private extension DatabaseSource {
     func unreadFeedChildren() -> [Node] {
         let currentDate = now()
         let calendar = Calendar.current
+        let kept = keptUnread()
         let activeFeedIDs = Set(feeds.feeds.filter { !$0.isSaved && $0.mode == .on }.map(\.id))
-        let unread = feeds.articles(.allUnread)
+        let unread = feeds.articles(.allUnread, keeping: kept)
             .filter { activeFeedIDs.contains($0.feedID) }
             .sorted { $0.date > $1.date }
         return unread.map { article in

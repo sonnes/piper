@@ -71,6 +71,8 @@ final class DeskMarks {
 
     /// The items that are open as reader papers.
     var open: Set<PaperItem> = []
+    /// Article IDs that were unread when opened and stay visible in unread lists until their paper closes.
+    var keptUnread: Set<String> = []
     /// The path of the file in the file paper, while the file paper is open.
     var openFile: String?
     /// The last item whose paper went back.
@@ -154,7 +156,9 @@ final class FeedPaperModel {
     init(model: AppModel, defaults: UserDefaults = .standard) {
         self.model = model
         self.defaults = defaults
-        let databaseSource = DatabaseSource(notes: model.notes, feeds: model.feeds, sessions: model.agents.runner)
+        let marks = self.marks
+        let databaseSource = DatabaseSource(notes: model.notes, feeds: model.feeds, sessions: model.agents.runner,
+                                            keptUnread: { [weak marks] in marks?.keptUnread ?? [] })
         let diskSource = DiskSource(library: model.library)
         self.router = NodeRouter(database: databaseSource, disk: diskSource)
         self.today = TodayModel(model: model)
