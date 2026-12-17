@@ -14,6 +14,7 @@ let package = Package(
         // Bottom modules. These add no dependency on another Piper module.
         .target(name: "PiperCore", dependencies: ["Yams"], path: "Sources/Modules/PiperCore"),
         .target(name: "CapturesDatabase", dependencies: ["CSQLite"], path: "Sources/Modules/CapturesDatabase"),
+        .target(name: "PiperDatabase", dependencies: ["CSQLite"], path: "Sources/Modules/PiperDatabase"),
 
         // Middle modules.
         .target(name: "Captures", dependencies: ["PiperCore", "CapturesDatabase"], path: "Sources/Modules/Captures"),
@@ -37,7 +38,8 @@ let package = Package(
                     resources: [.copy("Resources")]),
         .testTarget(name: "StreamTests", dependencies: ["Stream", "Captures", "Feeds", "CSQLite"], path: "Tests/StreamTests"),
         .testTarget(name: "VaultTests", dependencies: ["Vault"], path: "Tests/VaultTests"),
-        .testTarget(name: "PiperCoreTests", dependencies: ["PiperCore"], path: "Tests/PiperCoreTests")
+        .testTarget(name: "PiperCoreTests", dependencies: ["PiperCore"], path: "Tests/PiperCoreTests"),
+        .testTarget(name: "PiperDatabaseTests", dependencies: ["PiperDatabase", "CSQLite"], path: "Tests/PiperDatabaseTests")
     ],
     swiftLanguageModes: [.v5]
 )

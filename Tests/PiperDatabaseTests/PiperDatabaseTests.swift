@@ -1,0 +1,299 @@
+import CSQLite
+import Foundation
+import PiperDatabase
+import XCTest
+
+final class PiperDatabaseTests: XCTestCase {
+
+    // MARK: - Properties
+
+    private var directory: URL!
+    private var dbURL: URL!
+    private var db: PiperDatabase!
+
+    // MARK: - Setup
+
+    override func setUpWithError() throws {
+        directory = FileManager.default.temporaryDirectory
+            .appendingPathComponent("piper-db-tests-\(UUID().uuidString)")
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        dbURL = directory.appendingPathComponent("piper.sqlite")
+        db = try PiperDatabase(url: dbURL)
+    }
+
+    override func tearDownWithError() throws {
+        db?.close()
+        db = nil
+        if let directory, FileManager.default.fileExists(atPath: directory.path) {
+            try FileManager.default.removeItem(at: directory)
+        }
+    }
+
+    // MARK: - Schema & Defaults
+
+    func testSchemaCreationWALModeAndSeededDefaults() throws {
+        XCTAssertEqual(try db.journalMode().lowercased(), "wal")
+        XCTAssertEqual(try db.metaValue(for: "schema_version"), "1")
+
+        let saved = try db.feed(id: PiperDatabase.savedFeedID)
+        XCTAssertEqual(saved?.id, "saved")
+        XCTAssertEqual(saved?.title, "Saved")
+        XCTAssertEqual(saved?.mode, .on)
+
+        let tables = try sqliteObjects(type: "table")
+        for expected in ["feeds", "articles", "statuses", "suggestions", "notes", "pages", "sessions", "search", "meta"] {
+            XCTAssertTrue(tables.contains(expected), "Missing table \(expected)")
+        }
+
+        let indexes = try sqliteObjects(type: "index")
+        for expected in ["articles_feed_date", "articles_search_rowid", "statuses_state", "notes_folder", "sessions_folder"] {
+            XCTAssertTrue(indexes.contains(expected), "Missing index \(expected)")
+        }
+
+        let triggers = try sqliteObjects(type: "trigger")
+        for expected in ["articles_after_delete", "notes_after_delete"] {
+            XCTAssertTrue(triggers.contains(expected), "Missing trigger \(expected)")
+        }
+    }
+
+    // MARK: - Status Preservation & Constraint
+
+    func testArticleUpsertPreservesExistingStatusState() throws {
+        let feed = FeedRecord(id: "https://example.com/feed.xml", title: "Example")
+        try db.saveFeed(feed)
+
+        let states: [(String, ArticleState)] = [
+            ("a-unread", .unread),
+            ("a-read", .read),
+            ("a-fav", .fav)
+        ]
+
+        let arrived = Date(timeIntervalSince1970: 1_700_000_000)
+        for (id, state) in states {
+            let article = ArticleRecord(articleID: id, feedID: feed.id, uniqueID: id, title: "Initial \(id)")
+            try db.saveArticle(article, dateArrived: arrived)
+            try db.setStatus(state, for: id, dateArrived: arrived)
+        }
+
+        // Simulate a feed refresh updating every article with a newer dateArrived and default unread state.
+        let later = Date(timeIntervalSince1970: 1_700_100_000)
+        let refreshed = states.map { id, _ in
+            ArticleRecord(articleID: id, feedID: feed.id, uniqueID: id, title: "Updated \(id)", summary: "New body")
+        }
+        try db.saveArticles(refreshed, initialState: .unread, dateArrived: later)
+
+        for (id, expectedState) in states {
+            let stored = try db.article(id: id)
+            XCTAssertEqual(stored?.title, "Updated \(id)")
+            let status = try db.status(articleID: id)
+            XCTAssertEqual(status?.state, expectedState, "Status for \(id) should stay \(expectedState.rawValue)")
+            XCTAssertEqual(status?.dateArrived.timeIntervalSince1970 ?? 0, arrived.timeIntervalSince1970, accuracy: 0.001)
+        }
+    }
+
+    func testInvalidStatusIsRejectedByCheckConstraint() throws {
+        var raw: OpaquePointer?
+        XCTAssertEqual(sqlite3_open(dbURL.path, &raw), SQLITE_OK)
+        defer { sqlite3_close(raw) }
+
+        let sql = "INSERT INTO statuses (article_id, state, date_arrived) VALUES ('bad', 'archived', 1000)"
+        let code = sqlite3_exec(raw, sql, nil, nil, nil)
+        XCTAssertEqual(code, SQLITE_CONSTRAINT)
+    }
+
+    // MARK: - Retention
+
+    func testPruneAppliesNetNewsWireRetentionRules() throws {
+        let now = Date(timeIntervalSince1970: 1_800_000_000)
+        func daysAgo(_ days: Double) -> Date { now.addingTimeInterval(-days * 86_400) }
+
+        let feed = FeedRecord(id: "https://example.com/feed.xml", title: "Example")
+        try db.saveFeed(feed)
+
+        // Articles:
+        // 1. Old read (35d) -> pruned
+        try insertArticle("old-read", feedID: feed.id, title: "OldReadUniqueToken", url: "https://example.com/old-read", state: .read, arrived: daysAgo(35))
+        // 2. Recent read (20d) -> kept
+        try insertArticle("recent-read", feedID: feed.id, title: "RecentRead", url: "https://example.com/recent-read", state: .read, arrived: daysAgo(20))
+        // 3. Old unread (60d) -> kept
+        try insertArticle("old-unread", feedID: feed.id, title: "OldUnread", url: "https://example.com/old-unread", state: .unread, arrived: daysAgo(60))
+        // 4. Old fav (120d) -> kept
+        try insertArticle("old-fav", feedID: feed.id, title: "OldFav", url: "https://example.com/old-fav", state: .fav, arrived: daysAgo(120))
+        // 5. Saved feed read (120d) -> kept (both article and status)
+        try insertArticle("saved-old-read", feedID: PiperDatabase.savedFeedID, title: "SavedOld", url: "https://example.com/saved-old", state: .read, arrived: daysAgo(120))
+
+        // Orphan statuses (no row in articles):
+        try db.setStatus(.read, for: "orphan-read-old", dateArrived: daysAgo(95))
+        try db.setStatus(.read, for: "orphan-read-recent", dateArrived: daysAgo(45))
+        try db.setStatus(.fav, for: "orphan-fav-old", dateArrived: daysAgo(150))
+        try db.setStatus(.unread, for: "orphan-unread-old", dateArrived: daysAgo(150))
+
+        // Pages:
+        try db.savePage(PageRecord(url: "https://example.com/old-read", text: "Pruned article page", savedAt: daysAgo(35)))
+        try db.savePage(PageRecord(url: "https://example.com/recent-read", text: "Kept article page", savedAt: daysAgo(20)))
+        try db.savePage(PageRecord(url: "https://example.com/orphan-page", text: "Orphan page", savedAt: now))
+
+        // Sessions: insert 505, expect 500 newest to survive.
+        for i in 0..<505 {
+            try db.saveSession(SessionRecord(
+                id: "session-\(String(format: "%03d", i))",
+                folder: "/tmp/work",
+                data: "{}",
+                updatedAt: now.addingTimeInterval(Double(i))
+            ))
+        }
+
+        // Old note: must never be pruned.
+        try db.saveNote(NoteRecord(
+            id: "old-note",
+            folder: "Notes",
+            title: "Forever",
+            body: "Keep this note forever",
+            createdAt: daysAgo(400),
+            modifiedAt: daysAgo(400)
+        ))
+
+        let result = try db.prune(now: now)
+        XCTAssertEqual(result.articlesDeleted, 1)
+        XCTAssertEqual(result.statusesDeleted, 1)
+        XCTAssertEqual(result.pagesDeleted, 2)
+        XCTAssertEqual(result.sessionsDeleted, 5)
+
+        // Verify surviving articles.
+        XCTAssertNil(try db.article(id: "old-read"))
+        XCTAssertNotNil(try db.article(id: "recent-read"))
+        XCTAssertNotNil(try db.article(id: "old-unread"))
+        XCTAssertNotNil(try db.article(id: "old-fav"))
+        XCTAssertNotNil(try db.article(id: "saved-old-read"))
+
+        // Pruned article's FTS5 entry was removed by the delete trigger.
+        XCTAssertTrue(try db.search("OldReadUniqueToken").isEmpty)
+
+        // Verify surviving statuses.
+        XCTAssertNotNil(try db.status(articleID: "old-read")) // only 35d old, kept until 90d
+        XCTAssertNotNil(try db.status(articleID: "saved-old-read")) // article still exists
+        XCTAssertNil(try db.status(articleID: "orphan-read-old"))
+        XCTAssertNotNil(try db.status(articleID: "orphan-read-recent"))
+        XCTAssertNotNil(try db.status(articleID: "orphan-fav-old"))
+        XCTAssertNotNil(try db.status(articleID: "orphan-unread-old"))
+
+        // Verify surviving pages.
+        XCTAssertEqual(try db.pageURLs(), ["https://example.com/recent-read"])
+
+        // Verify surviving sessions (005..504).
+        let survivingSessions = try db.sessions()
+        XCTAssertEqual(survivingSessions.count, 500)
+        XCTAssertNil(try db.session(id: "session-000"))
+        XCTAssertNil(try db.session(id: "session-004"))
+        XCTAssertNotNil(try db.session(id: "session-005"))
+        XCTAssertNotNil(try db.session(id: "session-504"))
+
+        // Verify note survived.
+        XCTAssertNotNil(try db.note(id: "old-note"))
+    }
+
+    // MARK: - FTS5 Search
+
+    func testFTS5SearchFindsUpdatesAndDeletesViaTriggers() throws {
+        let feed = FeedRecord(id: "https://example.com/feed.xml", title: "Example")
+        try db.saveFeed(feed)
+
+        let article = ArticleRecord(
+            articleID: "art-1",
+            feedID: feed.id,
+            uniqueID: "art-1",
+            title: "SQLite WAL internals",
+            contentText: "Checkpointing write-ahead logs with starlight clarity"
+        )
+        try db.saveArticle(article)
+
+        let note = NoteRecord(
+            id: "note-1",
+            folder: "Notes/DB",
+            title: "Starlight thoughts",
+            body: "Remember to benchmark FTS5 triggers"
+        )
+        try db.saveNote(note)
+
+        let both = try db.search("starlight")
+        XCTAssertEqual(Set(both.map(\.refID)), ["art-1", "note-1"])
+
+        let articlesOnly = try db.search("starlight", kind: .article)
+        XCTAssertEqual(articlesOnly.map(\.refID), ["art-1"])
+
+        let notesOnly = try db.search("starlight", kind: .note)
+        XCTAssertEqual(notesOnly.map(\.refID), ["note-1"])
+
+        // Update replaces the old FTS5 entry without leaving stale text behind.
+        var updatedNote = note
+        updatedNote.title = "Moonbeam thoughts"
+        try db.saveNote(updatedNote)
+        XCTAssertEqual(try db.search("starlight", kind: .note).count, 0)
+        XCTAssertEqual(try db.search("moonbeam", kind: .note).map(\.refID), ["note-1"])
+
+        // Deleting a note removes its search row via notes_after_delete.
+        try db.deleteNote(id: "note-1")
+        XCTAssertTrue(try db.search("moonbeam").isEmpty)
+
+        // Deleting a feed cascades to articles and removes its search row via articles_after_delete.
+        try db.deleteFeed(id: feed.id)
+        XCTAssertTrue(try db.search("starlight").isEmpty)
+    }
+
+    // MARK: - CRUD Smoke Tests
+
+    func testSuggestionsNotesFoldersAndMetaCRUD() throws {
+        try db.saveSuggestion(SuggestionRecord(host: "a.com", feedURL: "https://a.com/rss", title: "A", visits: 10, score: 5.0))
+        try db.saveSuggestion(SuggestionRecord(host: "b.com", feedURL: "https://b.com/rss", title: "B", visits: 8, score: 4.0))
+        try db.ignoreSuggestion(host: "a.com")
+        try db.replaceSuggestions([
+            SuggestionRecord(host: "a.com", feedURL: "https://a.com/rss", title: "A2", visits: 99, score: 9.0),
+            SuggestionRecord(host: "c.com", feedURL: "https://c.com/rss", title: "C", visits: 3, score: 2.0)
+        ])
+        let suggestions = try db.suggestions()
+        XCTAssertEqual(suggestions.map(\.host), ["a.com", "c.com"])
+        XCTAssertEqual(suggestions.first(where: { $0.host == "a.com" })?.ignored, true)
+
+        try db.saveNote(NoteRecord(id: "n1", folder: "Notes", body: "one"))
+        try db.saveNote(NoteRecord(id: "n2", folder: "Notes/Projects", body: "two"))
+        XCTAssertEqual(try db.noteFolders(), ["Notes", "Notes/Projects"])
+        XCTAssertEqual(try db.notes(folder: "Notes/Projects").map(\.id), ["n2"])
+
+        try db.setMetaValue("hello", for: "custom")
+        XCTAssertEqual(try db.metaValue(for: "custom"), "hello")
+        try db.deleteMetaValue(for: "custom")
+        XCTAssertNil(try db.metaValue(for: "custom"))
+    }
+
+    // MARK: - Helpers
+
+    private func insertArticle(
+        _ id: String,
+        feedID: String,
+        title: String,
+        url: String,
+        state: ArticleState,
+        arrived: Date
+    ) throws {
+        let article = ArticleRecord(articleID: id, feedID: feedID, uniqueID: id, title: title, url: url)
+        try db.saveArticle(article, initialState: state, dateArrived: arrived)
+    }
+
+    private func sqliteObjects(type: String) throws -> Set<String> {
+        var raw: OpaquePointer?
+        XCTAssertEqual(sqlite3_open_v2(dbURL.path, &raw, SQLITE_OPEN_READONLY, nil), SQLITE_OK)
+        defer { sqlite3_close(raw) }
+        var statement: OpaquePointer?
+        XCTAssertEqual(sqlite3_prepare_v2(raw, "SELECT name FROM sqlite_master WHERE type = ?", -1, &statement, nil), SQLITE_OK)
+        defer { sqlite3_finalize(statement) }
+        let transient = unsafeBitCast(-1, to: sqlite3_destructor_type.self)
+        sqlite3_bind_text(statement, 1, type, -1, transient)
+        var names: Set<String> = []
+        while sqlite3_step(statement) == SQLITE_ROW {
+            if let cString = sqlite3_column_text(statement, 0) {
+                names.insert(String(cString: cString))
+            }
+        }
+        return names
+    }
+}
