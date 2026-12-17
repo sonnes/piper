@@ -148,9 +148,11 @@ struct FolderPaperView: View {
                     .monospacedDigit()
                     .fixedSize()
             }
-            if tier == .full || tier == .compactActions, paper.showsFeedList {
+            if tier != .bare, paper.showsFeedList {
                 ArticleListActions(feeds: model.feeds, error: paper.currentFeedError,
-                                   hasUnread: paper.listHasUnread, markAllRead: paper.markAllRead)
+                                   hasUnread: paper.listHasUnread,
+                                   compact: tier == .iconAncestors || tier == .titleOnly,
+                                   markAllRead: paper.markAllRead)
             }
             if tier == .full, currentFolder == .agents {
                 RowAction(symbol: "square.and.pencil", title: "New Session", tint: PiperTheme.brand) {
@@ -696,6 +698,15 @@ struct FolderPaperView: View {
         switch node.kind {
         case .folder:
             Button("Open") { paper.openFolder(node.id) }
+            if node.id == .feedsUnread || node.id == .feeds {
+                Button(Command.markAllAsRead.title) { model.articleActions.markAllUnreadRead() }
+                    .disabled(paper.allUnreadCount == 0)
+            } else if case .virtual(let path) = node.id,
+                      path.hasPrefix("feeds/"), path != "feeds/sources", path != "feeds/favorites" {
+                let feedID = String(path.dropFirst("feeds/".count))
+                Button(Command.markAllAsRead.title) { model.articleActions.markAllRead(feed: feedID) }
+                    .disabled((model.feeds.unreadCounts()[feedID] ?? 0) == 0)
+            }
             if node.id.isDisk, let url = paper.router.disk.url(for: node.id) {
                 Button("Show in Finder") { NSWorkspace.shared.activateFileViewerSelecting([url]) }
             }
@@ -814,19 +825,20 @@ struct ArticleListActions: View {
     let feeds: FeedStore
     var error: String?
     let hasUnread: Bool
+    var compact = false
     let markAllRead: () -> Void
 
     var body: some View {
         HStack(spacing: FolderPaperView.Metrics.actionSpacing) {
-            if let error {
+            if let error, !compact {
                 Image(systemName: "exclamationmark.triangle")
                     .foregroundStyle(PiperTheme.warning)
                     .help(error)
             }
-            if feeds.fetching.isEmpty {
-                RowAction(symbol: "arrow.clockwise", title: "Refresh All Feeds") { feeds.refreshAll() }
-            } else {
+            if !feeds.fetching.isEmpty {
                 ProgressView().controlSize(.small).frame(width: PaperRowMetrics.rowActionSize)
+            } else if !compact {
+                RowAction(symbol: "arrow.clockwise", title: "Refresh All Feeds") { feeds.refreshAll() }
             }
             RowAction(
                 symbol: "envelope.open",
