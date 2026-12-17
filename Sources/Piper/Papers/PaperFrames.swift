@@ -7,6 +7,7 @@ enum PaperKind: String {
     /// A note that is not a link.
     case note
     case session
+    case browser
 }
 
 /// The saved frame of the feed paper and of each reader paper, by its item,
@@ -68,6 +69,7 @@ struct PaperFrames: Codable, Equatable {
         case .file: return "file"
         case .session(let id): return "session:" + id.uuidString
         case .newSession(let folder): return "newSession:" + folder
+        case .browser(let id, _): return "browser:" + id.uuidString
         }
     }
 

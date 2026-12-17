@@ -25,6 +25,7 @@ final class PaperDesk {
     // MARK: - Properties
 
     let paper: FeedPaperModel
+    let browsers = BrowserRegistry()
     private let model: AppModel
     private var feed: FeedPaperController?
     private var readers: [ReaderPaperController] = []
@@ -152,6 +153,34 @@ final class PaperDesk {
         return readers.first { $0.window === window }?.readerPage
     }
 
+    /// The live browser page of the paper with the keyboard focus, if it is a browser
+    /// paper or an article showing its Web tab.
+    var focusedBrowserPage: BrowserPage? {
+        guard let window = PaperWindow.focusedWindow,
+              let reader = readers.first(where: { $0.window === window }) else { return nil }
+        return browserPage(for: reader.item)
+    }
+
+    /// The live browser page currently active for `item`, if any.
+    func browserPage(for item: PaperItem) -> BrowserPage? {
+        switch item {
+        case .browser(let id, _):
+            return browsers.existingPage(for: .paper(id))
+        case .article(let id):
+            guard let article = model.feeds.article(id),
+                  let url = URL(string: article.url),
+                  model.articleTabs.tab(for: id, url: url) == .web else { return nil }
+            return browsers.existingPage(for: .article(id))
+        default:
+            return nil
+        }
+    }
+
+    /// Opens a new browser paper, optionally loading `url`.
+    func openBrowser(url: URL? = nil) {
+        open(.browser(id: UUID(), initialURL: url))
+    }
+
     /// Keeps the open file of `FileEditor` for the "on the desk" mark and for the next launch.
     private func fileChanged(to path: String?) {
         paper.state.selectedFile = path
@@ -275,6 +304,7 @@ final class PaperDesk {
         case .note: return .note
         case .article, .file: return .reader
         case .session, .newSession: return .session
+        case .browser: return .browser
         }
     }
 
@@ -284,6 +314,7 @@ final class PaperDesk {
         case .reader: return Metrics.readerSize
         case .note: return Metrics.noteSize
         case .session: return Metrics.sessionSize
+        case .browser: return Metrics.browserSize
         }
     }
 
@@ -322,7 +353,7 @@ final class PaperDesk {
         case .file:
             guard let document = model.files.currentDocument else { return .folder }
             return .page(model.library.vault.root.appendingPathComponent(document.relativePath).path)
-        case .session, .newSession:
+        case .session, .newSession, .browser:
             return .folder
         }
     }
@@ -335,6 +366,7 @@ extension PaperDesk {
         static let readerSize = NSSize(width: 712, height: 860)
         static let noteSize = NSSize(width: 440, height: 420)
         static let sessionSize = NSSize(width: 480, height: 680)
+        static let browserSize = NSSize(width: 960, height: 760)
         /// The tilts of the reader papers without the keyboard focus, in degrees, in the order the papers open.
         static let tilts: [CGFloat] = [-0.5, 0.45, -0.3, 0.6]
         /// The space between the feed paper and the first reader paper.
@@ -358,11 +390,13 @@ extension PaperDesk: ReaderPaperControllerDelegate {
         paper.marks.flash = DeskMarks.Flash(item: controller.item)
         // The editor page stays, so the last edit of the file still saves.
         if controller.item == .file { Task { await model.files.flushEditor() } }
+        releaseBrowser(for: controller.item)
         guard feed?.window?.isVisible == true else { return }
         (readers.last?.window ?? feed?.window)?.makeKeyAndOrderFront(nil)
     }
 
     func readerPaper(_ controller: ReaderPaperController, didStart session: UUID) {
+        releaseBrowser(for: controller.item)
         model.selectedSession = session
         paper.marks.open.remove(controller.item)
         paper.marks.open.insert(.session(session))
@@ -373,6 +407,14 @@ extension PaperDesk: ReaderPaperControllerDelegate {
         guard let frame = controller.paperFrame else { return }
         frames.set(frame, of: controller.item.identity(in: model), kind: Self.kind(of: controller.item, model: model))
         frames.save(to: defaults)
+    }
+
+    private func releaseBrowser(for item: PaperItem) {
+        switch item {
+        case .browser(let id, _): browsers.release(.paper(id))
+        case .article(let id): browsers.release(.article(id))
+        default: break
+        }
     }
 }
 

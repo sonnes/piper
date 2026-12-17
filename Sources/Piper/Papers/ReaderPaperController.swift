@@ -145,7 +145,14 @@ final class ReaderPaperController: NSWindowController, NSWindowDelegate {
             PaperKey(key: .pageUp, title: "page up", isOn: native) { scrollView().map { PaperScroll.page($0, by: -1, animate: !reduceMotion) } },
             PaperKey(key: .pageDown, title: "page down", isOn: native) { scrollView().map { PaperScroll.page($0, by: 1, animate: !reduceMotion) } }
         ] + PaperKey.articleKeys(actions: model.articleActions) { [weak self] in self?.article } + [
-            PaperKey(key: .escape, title: "put back") { [weak self] in self?.window?.performClose(nil) },
+            PaperKey(key: .escape, title: "put back") { [weak self] in
+                guard let self else { return }
+                if let browser = desk?.browserPage(for: item), browser.isEditingAddress {
+                    browser.cancelEditingAddress()
+                    return
+                }
+                window?.performClose(nil)
+            },
             .tidy { [weak self] in self?.tidy() }
         ]
     }
@@ -173,7 +180,8 @@ final class ReaderPaperController: NSWindowController, NSWindowDelegate {
     /// paper keeps the undo manager of its window, because WebKit can record
     /// the edits of the editor page there.
     func windowWillReturnUndoManager(_ window: NSWindow) -> UndoManager? {
-        item == .file ? nil : model.undoManager
+        if case .browser = item { return nil }
+        return item == .file ? nil : model.undoManager
     }
 
     func windowDidMove(_ notification: Notification) { frameChanged() }

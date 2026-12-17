@@ -63,7 +63,9 @@ struct CommandKey: Equatable {
 enum Command: CaseIterable {
     case about, settings, quit
     case undo, redo, cut, copy, paste, selectAll, find
-    case newCapture, addFeed, save, refresh, closeWindow
+    case newCapture, newBrowser, openLocation, addFeed, save, savePage, refresh, closeWindow
+    case reloadPage, stopLoading, openInDefaultBrowser, copyLink
+    case zoomIn, zoomOut, actualSize
     case back, forward, goToFile
     case today, feeds, feedPaper, nextPaper, sessionCard
     case sendClipboard, toggleFileSource
@@ -71,13 +73,14 @@ enum Command: CaseIterable {
 
     /// A menu of the main menu.
     enum Menu: CaseIterable {
-        case app, edit, file, go, window
+        case app, edit, file, view, go, window
 
         var title: String {
             switch self {
             case .app: return "Piper"
             case .edit: return "Edit"
             case .file: return "File"
+            case .view: return "View"
             case .go: return "Go"
             case .window: return "Window"
             }
@@ -87,8 +90,9 @@ enum Command: CaseIterable {
         var groups: [[Command]] {
             switch self {
             case .app: return [[.about], [.settings], [.quit]]
-            case .edit: return [[.undo, .redo, .cut, .copy, .paste, .selectAll], [.find]]
-            case .file: return [[.newCapture, .addFeed, .markAllAsRead, .save, .refresh], [.closeWindow]]
+            case .edit: return [[.undo, .redo, .cut, .copy, .copyLink, .paste, .selectAll], [.find]]
+            case .file: return [[.newCapture, .newBrowser, .openLocation, .addFeed, .markAllAsRead, .save, .savePage, .openInDefaultBrowser, .refresh], [.closeWindow]]
+            case .view: return [[.reloadPage, .stopLoading], [.zoomIn, .zoomOut, .actualSize]]
             case .go: return [[.back, .forward], [.goToFile]]
             case .window: return [[.today, .feeds, .feedPaper, .nextPaper, .sessionCard]]
             }
@@ -111,9 +115,19 @@ enum Command: CaseIterable {
         case .selectAll: return "Select All"
         case .find: return "Find…"
         case .newCapture: return "New Capture"
+        case .newBrowser: return "New Browser"
+        case .openLocation: return "Open Location…"
         case .addFeed: return "Add Feed…"
         case .save: return "Save"
+        case .savePage: return "Save Page"
         case .refresh: return "Refresh"
+        case .reloadPage: return "Reload Page"
+        case .stopLoading: return "Stop Loading"
+        case .openInDefaultBrowser: return "Open in Default Browser"
+        case .copyLink: return "Copy Link"
+        case .zoomIn: return "Zoom In"
+        case .zoomOut: return "Zoom Out"
+        case .actualSize: return "Actual Size"
         case .closeWindow: return "Close Window"
         case .back: return "Back"
         case .forward: return "Forward"
@@ -131,7 +145,7 @@ enum Command: CaseIterable {
 
     var key: CommandKey? {
         switch self {
-        case .about, .toggleFileSource: return nil
+        case .about, .toggleFileSource, .newBrowser, .openInDefaultBrowser, .copyLink: return nil
         case .settings: return CommandKey(",")
         case .quit: return CommandKey("q")
         case .undo: return CommandKey("z")
@@ -142,9 +156,16 @@ enum Command: CaseIterable {
         case .selectAll: return CommandKey("a")
         case .find: return CommandKey("f")
         case .newCapture: return CommandKey("n")
+        case .openLocation: return CommandKey("l")
         case .addFeed: return CommandKey("n", [.shift, .command])
         case .save: return CommandKey("s")
-        case .refresh: return CommandKey("r")
+        case .savePage: return CommandKey("s", [.shift, .command])
+        case .refresh: return CommandKey("r", [.shift, .command])
+        case .reloadPage: return CommandKey("r")
+        case .stopLoading: return CommandKey(".")
+        case .zoomIn: return CommandKey("=")
+        case .zoomOut: return CommandKey("-")
+        case .actualSize: return CommandKey("0", [.option, .command])
         case .closeWindow: return CommandKey("w")
         case .back: return CommandKey("[")
         case .forward: return CommandKey("]")
@@ -193,13 +214,22 @@ enum Command: CaseIterable {
         var editorHasFocus: Bool
         /// True while the feed paper shows the list of one feed, or All Unread.
         var showsFeedList: Bool
+        /// True while a browser paper or an article's Web tab has the keyboard focus.
+        var browserHasFocus = false
+        /// True while the focused browser has a URL.
+        var browserHasURL = false
+        /// True while the focused browser is loading.
+        var browserIsLoading = false
     }
 
     /// The menus and the command palette show a command only while it is enabled.
     func isEnabled(in context: Context) -> Bool {
         switch self {
-        case .find: return context.editorHasFocus
+        case .find: return context.editorHasFocus || context.browserHasFocus
         case .markAllAsRead: return context.showsFeedList
+        case .reloadPage, .openInDefaultBrowser, .copyLink, .savePage, .zoomIn, .zoomOut, .actualSize:
+            return context.browserHasURL
+        case .stopLoading: return context.browserIsLoading
         default: return true
         }
     }

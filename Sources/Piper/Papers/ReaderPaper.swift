@@ -21,9 +21,10 @@ struct ReaderPaper: View {
     var body: some View {
         VStack(spacing: 0) {
             header
-                .padding(shortNote != nil ? Metrics.noteHeaderPadding : Metrics.readerHeaderPadding)
+                .padding(headerPadding)
                 .frame(minHeight: Metrics.readerHeaderHeight)
                 .background(WindowDragArea())
+            if isBrowser { Rule() }
             content
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
                 .opacity(layout.focused ? 1 : Metrics.restOpacity)
@@ -32,6 +33,16 @@ struct ReaderPaper: View {
         .background(PiperTheme.paper)
         // The title bar is hidden, so the header starts at the top edge.
         .ignoresSafeArea(.container, edges: .top)
+    }
+
+    private var isBrowser: Bool {
+        if case .browser = item { return true }
+        return false
+    }
+
+    private var headerPadding: EdgeInsets {
+        if isBrowser { return Metrics.browserHeaderPadding }
+        return shortNote != nil ? Metrics.noteHeaderPadding : Metrics.readerHeaderPadding
     }
 
     private var shortNote: Note? {
@@ -69,6 +80,8 @@ struct ReaderPaper: View {
             case .newSession(let folder):
                 label("New Session in " + URL(fileURLWithPath: folder).lastPathComponent)
                 PaperToolbar { closeButton }
+            case .browser(let id, let initialURL):
+                browserHeader(id: id, initialURL: initialURL)
             }
         }
         .font(PiperTheme.paperUI(.body, weight: .medium))
@@ -141,6 +154,32 @@ struct ReaderPaper: View {
         PaperToolbar { closeButton }
     }
 
+    @ViewBuilder private func browserHeader(id: UUID, initialURL: URL?) -> some View {
+        if let page = desk?.browsers.page(for: .paper(id), initialURL: initialURL) {
+            BrowserAddressField(page: page)
+            PaperToolbar {
+                PaperButton(title: "Back", symbol: "chevron.left", help: "Back · Command-[") { page.goBack() }
+                    .disabled(!page.canGoBack)
+                PaperButton(title: "Forward", symbol: "chevron.right", help: "Forward · Command-]") { page.goForward() }
+                    .disabled(!page.canGoForward)
+                PaperToolbarDivider()
+                PaperButton(title: "Save Page", symbol: "bookmark", help: "Save Page · Shift-Command-S") {
+                    Task { @MainActor in await desk?.commands?.saveBrowserPage(page) }
+                }
+                .disabled(!page.hasURL)
+                PaperButton(title: "Open in Default Browser", symbol: "safari", help: "Open in Default Browser") {
+                    if let url = page.currentURL { NSWorkspace.shared.open(url) }
+                }
+                .disabled(!page.hasURL)
+                PaperToolbarDivider()
+                closeButton
+            }
+        } else {
+            label("")
+            PaperToolbar { closeButton }
+        }
+    }
+
     private func label(_ text: String) -> some View {
         Text(text)
             .foregroundStyle(PiperTheme.paperMuted)
@@ -174,6 +213,12 @@ struct ReaderPaper: View {
             }
         case .newSession(let folder):
             SessionPane(model: model, session: nil, folder: folder, started: started)
+        case .browser(let id, let initialURL):
+            if let page = desk?.browsers.page(for: .paper(id), initialURL: initialURL) {
+                BrowserView(page: page).id(id)
+            } else {
+                EmptyPane(title: "Browser Unavailable")
+            }
         }
     }
 }
@@ -323,6 +368,8 @@ extension ReaderPaper {
         static let readerHeaderPadding = EdgeInsets(top: 14, leading: 56, bottom: 0, trailing: 16)
         /// The grip of a note paper, which has narrower margins.
         static let noteHeaderPadding = EdgeInsets(top: 14, leading: 28, bottom: 0, trailing: 16)
+        /// The header of a browser paper, balanced for the inline address field.
+        static let browserHeaderPadding = EdgeInsets(top: 10, leading: 16, bottom: 10, trailing: 16)
         static let noteFootPadding = EdgeInsets(top: 10, leading: 28, bottom: 14, trailing: 20)
         static let footSpacing: CGFloat = 8
         /// The side padding of Mark as Done.

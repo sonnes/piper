@@ -11,6 +11,8 @@ enum PaperItem: Hashable {
     case session(UUID)
     /// A new agent session in a folder, by the absolute path of the folder.
     case newSession(String)
+    /// A standalone web browser paper. `id` keeps each browser paper distinct.
+    case browser(id: UUID, initialURL: URL?)
 }
 
 @MainActor

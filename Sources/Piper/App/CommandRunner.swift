@@ -43,7 +43,14 @@ final class CommandRunner: NSObject {
         case .feed, .allUnread: showsFeedList = true
         default: break
         }
-        return Command.Context(editorHasFocus: window != nil && window === PaperWindow.focusedWindow, showsFeedList: showsFeedList)
+        let browser = desk.focusedBrowserPage
+        return Command.Context(
+            editorHasFocus: window != nil && window === PaperWindow.focusedWindow,
+            showsFeedList: showsFeedList,
+            browserHasFocus: browser != nil,
+            browserHasURL: browser?.hasURL == true,
+            browserIsLoading: browser?.isLoading == true
+        )
     }
 
     func perform(_ command: Command) {
@@ -51,16 +58,56 @@ final class CommandRunner: NSObject {
         case .about, .quit, .undo, .redo, .cut, .copy, .paste, .selectAll, .closeWindow:
             if let action = command.standardAction { NSApp.sendAction(action, to: nil, from: nil) }
         case .settings: showSettings()
-        case .find: model.files.find()
+        case .find:
+            if let browser = desk.focusedBrowserPage {
+                browser.presentFind()
+            } else {
+                model.files.find()
+            }
         case .newCapture, .today: desk.newCapture()
+        case .newBrowser: desk.openBrowser()
+        case .openLocation:
+            if let browser = desk.focusedBrowserPage {
+                browser.beginEditingAddress()
+            } else {
+                desk.openBrowser()
+            }
         case .addFeed: desk.addFeed()
         // The editor also saves by itself 120 ms after an edit.
-        case .save: Task { @MainActor in await model.files.save() }
+        case .save:
+            if let browser = desk.focusedBrowserPage, browser.hasURL, !context.editorHasFocus {
+                Task { @MainActor in await saveBrowserPage(browser) }
+            } else {
+                Task { @MainActor in await model.files.save() }
+            }
+        case .savePage:
+            if let browser = desk.focusedBrowserPage {
+                Task { @MainActor in await saveBrowserPage(browser) }
+            }
         case .refresh:
             model.library.reload()
             model.skills.reload()
-        case .back: model.files.navigate(-1)
-        case .forward: model.files.navigate(1)
+        case .reloadPage: desk.focusedBrowserPage?.reload()
+        case .stopLoading: desk.focusedBrowserPage?.stopLoading()
+        case .openInDefaultBrowser:
+            if let url = desk.focusedBrowserPage?.currentURL { NSWorkspace.shared.open(url) }
+        case .copyLink:
+            if let url = desk.focusedBrowserPage?.currentURL { model.messages.copy(url.absoluteString) }
+        case .zoomIn: desk.focusedBrowserPage?.zoomIn()
+        case .zoomOut: desk.focusedBrowserPage?.zoomOut()
+        case .actualSize: desk.focusedBrowserPage?.resetZoom()
+        case .back:
+            if let browser = desk.focusedBrowserPage {
+                browser.goBack()
+            } else {
+                model.files.navigate(-1)
+            }
+        case .forward:
+            if let browser = desk.focusedBrowserPage {
+                browser.goForward()
+            } else {
+                model.files.navigate(1)
+            }
         case .goToFile: showPalette()
         case .feeds: desk.showSources()
         case .feedPaper: desk.show()
@@ -70,6 +117,31 @@ final class CommandRunner: NSObject {
         case .toggleFileSource: model.files.showsFileSource.toggle()
         case .markAllAsRead:
             desk.paper.markAllRead()
+        }
+    }
+
+    /// Saves the current web page of `page` into the built-in `saved` feed and caches its text.
+    func saveBrowserPage(_ page: BrowserPage) async {
+        guard let url = page.currentURL, url.isWeb else {
+            model.messages.report(PiperError("Only web pages can be saved."))
+            return
+        }
+        let metadata = await page.extractPageMetadata()
+        do {
+            if let text = metadata.text {
+                try model.notes.savePage(url: url, text: text)
+            }
+            guard let saved = model.feeds.saveLink(
+                url: url.absoluteString,
+                uniqueID: CaptureLinks.canonical(url),
+                title: metadata.title,
+                contentText: metadata.text
+            ) else {
+                throw PiperError("Cannot save the web page.")
+            }
+            model.messages.show(saved.isNew ? "Saved to Saved" : "Updated in Saved")
+        } catch {
+            model.messages.report(error)
         }
     }
 

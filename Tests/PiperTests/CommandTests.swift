@@ -62,6 +62,22 @@ final class CommandTests: XCTestCase {
         XCTAssertTrue(idle.contains(.refresh))
         let feedList = Command.palette(in: Command.Context(editorHasFocus: false, showsFeedList: true))
         XCTAssertTrue(feedList.contains(.markAllAsRead))
+        XCTAssertTrue(idle.contains(.openLocation))
+        XCTAssertTrue(idle.contains(.newBrowser))
+        XCTAssertFalse(idle.contains(.reloadPage))
+        XCTAssertFalse(idle.contains(.stopLoading))
+        XCTAssertFalse(idle.contains(.savePage))
+        let browser = Command.palette(in: Command.Context(
+            editorHasFocus: false, showsFeedList: false,
+            browserHasFocus: true, browserHasURL: true, browserIsLoading: true
+        ))
+        XCTAssertTrue(browser.contains(.find))
+        XCTAssertTrue(browser.contains(.reloadPage))
+        XCTAssertTrue(browser.contains(.stopLoading))
+        XCTAssertTrue(browser.contains(.savePage))
+        XCTAssertTrue(browser.contains(.copyLink))
+        XCTAssertTrue(browser.contains(.openInDefaultBrowser))
+        XCTAssertTrue(browser.contains(.zoomIn))
     }
 
     func testTheGlobalHotkeysTakeTheirCarbonKeysFromTheKeyTable() throws {

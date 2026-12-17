@@ -1,3 +1,4 @@
+import AppKit
 import Feeds
 import Notes
 import PiperCore
@@ -9,6 +10,7 @@ struct FeedArticleDetail: View {
     let article: Article
 
     @State private var loader = ArticleLoader()
+    @Environment(\.paperDesk) private var desk
 
     private var url: URL? { URL(string: article.url) }
 
@@ -18,7 +20,7 @@ struct FeedArticleDetail: View {
             Group {
                 switch tab {
                 case .web:
-                    NoteWebReader(url: url, notes: model.notes)
+                    articleWebView(for: url)
                 case .reader:
                     ReaderTabPage(model: model, state: loader.state, url: url, title: article.title,
                                   perform: perform, showWebPage: { model.articleTabs.choose(.web, for: article.id, url: url) })
@@ -36,8 +38,47 @@ struct FeedArticleDetail: View {
             .onAppear {
                 model.articleTabs.keep(for: article.id, url: url)
             }
+            .onChange(of: tab) { oldTab, newTab in
+                if oldTab == .web, newTab != .web {
+                    desk?.browsers.release(.article(article.id))
+                }
+            }
         } else {
             EmptyPane(title: "Cannot Read Article", detail: "The article has no valid link.")
+        }
+    }
+
+    @ViewBuilder private func articleWebView(for url: URL) -> some View {
+        if let page = desk?.browsers.page(for: .article(article.id), initialURL: url) {
+            VStack(spacing: 0) {
+                HStack(spacing: Metrics.webBarSpacing) {
+                    Group {
+                        Button { page.goBack() } label: { Image(systemName: "chevron.left") }
+                            .disabled(!page.canGoBack)
+                            .help("Back").accessibilityLabel("Back")
+                        Button { page.goForward() } label: { Image(systemName: "chevron.right") }
+                            .disabled(!page.canGoForward)
+                            .help("Forward").accessibilityLabel("Forward")
+                    }
+                    .buttonStyle(.borderless)
+                    BrowserAddressField(page: page)
+                    Button {
+                        if let current = page.currentURL { NSWorkspace.shared.open(current) }
+                    } label: {
+                        Image(systemName: "safari")
+                    }
+                    .buttonStyle(.borderless)
+                    .disabled(!page.hasURL)
+                    .help("Open in Default Browser").accessibilityLabel("Open in Default Browser")
+                }
+                .padding(.horizontal, Metrics.webBarPadding)
+                .frame(height: Metrics.webBarHeight)
+                .background(PiperTheme.paperTint)
+                Rule()
+                BrowserView(page: page).id(article.id)
+            }
+        } else {
+            EmptyPane(title: "Browser Unavailable")
         }
     }
 
@@ -61,5 +102,13 @@ struct FeedArticleDetail: View {
                 model.messages.report(error)
             }
         }
+    }
+}
+
+extension FeedArticleDetail {
+    enum Metrics {
+        static let webBarHeight: CGFloat = 42
+        static let webBarPadding: CGFloat = 12
+        static let webBarSpacing: CGFloat = 6
     }
 }
