@@ -2,75 +2,37 @@ import AppKit
 import XCTest
 @testable import Piper
 
-/// The keyboard of the papers: the index cursor, the number keys, the key table of a paper window, and the hint strip.
+/// The keyboard of the papers: the number keys, the key table of a paper window, and the hint strip.
 @MainActor
 final class PaperKeysTests: XCTestCase {
 
-    private func entries(_ tab: PaperTab) -> [IndexEntry] {
-        IndexEntry.entries(tab: tab, sections: ["Notes", "Work"], feeds: ["https://a.example/feed", "https://b.example/feed"],
-                           sessionFolders: ["/notes", "/talks"])
-    }
-
-    // MARK: - Index
-
-    func testTheTodayIndexListsTheLensesAndFolders() {
-        XCTAssertEqual(entries(.today), [
-            .lens(.all), .lens(.notes), .lens(.saved), .lens(.favorites),
-            .scope(.today(section: "Notes")), .scope(.today(section: "Work"))
-        ])
-    }
-
-    func testTheFeedsIndexListsAllUnreadThenEachFeedThenSources() {
-        XCTAssertEqual(entries(.feeds), [
-            .scope(.allUnread), .scope(.feed("https://a.example/feed")), .scope(.feed("https://b.example/feed")), .scope(.sources)
-        ])
-        XCTAssertTrue(PaperTab.feeds.hasIndex)
-    }
-
-    func testAFolderTabHasNoIndex() {
-        XCTAssertEqual(entries(.folder("/notes/Talks")), [])
-        XCTAssertFalse(PaperTab.folder("/notes/Talks").hasIndex)
-        XCTAssertTrue(PaperTab.folder("/notes/Talks").isFolder)
-        XCTAssertFalse(PaperTab.today.isFolder)
-    }
+    // MARK: - Step
 
     func testTheCursorStartsAtAnEndAndStopsAtTheLastRow() {
-        let rows = entries(.today)
+        let rows: [NodeID] = [.today, .notes, .saved, .feeds]
         XCTAssertEqual(rows.step(from: nil, by: 1), rows.first)
         XCTAssertEqual(rows.step(from: nil, by: -1), rows.last)
         XCTAssertEqual(rows.step(from: rows[1], by: 1), rows[2])
         XCTAssertEqual(rows.step(from: rows.last, by: 1), rows.last)
         XCTAssertEqual(rows.step(from: rows.first, by: -1), rows.first)
-        XCTAssertNil([IndexEntry]().step(from: nil, by: 1))
-    }
-
-    func testTheCurrentRowOfTodayIsItsLens() {
-        XCTAssertEqual(IndexEntry.current(scope: .today(section: nil), lens: .saved), .lens(.saved))
-        XCTAssertEqual(IndexEntry.current(scope: .today(section: "Work"), lens: .saved), .scope(.today(section: "Work")))
-    }
-
-    func testTheBracketKeysGoRoundTheRowsOfTheIndex() {
-        let rows = entries(.today)
-        XCTAssertEqual(IndexEntry.cycle(.lens(.favorites), by: 1, in: rows), .scope(.today(section: "Notes")))
-        XCTAssertEqual(IndexEntry.cycle(.lens(.all), by: -1, in: rows), .scope(.today(section: "Work")))
-        XCTAssertEqual(IndexEntry.cycle(.scope(.sessions("/notes")), by: 1, in: entries(.agents)), .scope(.sessions("/talks")))
-        XCTAssertNil(IndexEntry.cycle(.scope(.folder), by: 1, in: entries(.folder("/notes/Talks"))))
+        XCTAssertNil([NodeID]().step(from: nil, by: 1))
     }
 
     // MARK: - Number Keys
 
-    /// Today is Command-1 and Feeds is Command-2, so each folder tab comes after them.
-    func testFeedsIsTheSecondTabAndTheFolderNumbersFollowIt() {
+    func testFixedTabsPrecedeMountedFolders() {
         let tabs = PaperTab.column(folders: ["/notes", "/talks"], showsAgents: false)
-        XCTAssertEqual(tabs, [.today, .feeds, .folder("/notes"), .folder("/talks")])
+        XCTAssertEqual(tabs, [.today, .notes, .saved, .feeds, .folder("/notes"), .folder("/talks")])
         XCTAssertEqual(PaperTab.number(of: .today, in: tabs), 1)
-        XCTAssertEqual(PaperTab.number(of: .feeds, in: tabs), 2)
-        XCTAssertEqual(PaperTab.number(of: .folder("/notes"), in: tabs), 3)
+        XCTAssertEqual(PaperTab.number(of: .notes, in: tabs), 2)
+        XCTAssertEqual(PaperTab.number(of: .saved, in: tabs), 3)
+        XCTAssertEqual(PaperTab.number(of: .feeds, in: tabs), 4)
+        XCTAssertEqual(PaperTab.number(of: .folder("/notes"), in: tabs), 5)
         XCTAssertNil(PaperTab.number(of: .agents, in: tabs))
         let withAgents = PaperTab.column(folders: ["/notes"], showsAgents: true)
-        XCTAssertEqual(withAgents, [.today, .feeds, .agents, .folder("/notes")])
-        XCTAssertEqual(PaperTab.number(of: .feeds, in: withAgents), 2)
-        XCTAssertEqual(PaperTab.number(of: .folder("/notes"), in: withAgents), 4)
+        XCTAssertEqual(withAgents, [.today, .notes, .saved, .feeds, .agents, .folder("/notes")])
+        XCTAssertEqual(PaperTab.number(of: .agents, in: withAgents), 5)
+        XCTAssertEqual(PaperTab.number(of: .folder("/notes"), in: withAgents), 6)
     }
 
     // MARK: - Scroll

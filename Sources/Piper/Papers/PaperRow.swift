@@ -268,6 +268,26 @@ struct SheetMark: View {
     }
 }
 
+/// The folder of a row: a folder outline in the color of the faint text.
+struct FolderMark: View {
+    var color = PiperTheme.paperFaint
+
+    var body: some View {
+        let metrics = PaperRowMetrics.self
+        RoundedRectangle(cornerRadius: metrics.folderMarkRadius)
+            .strokeBorder(color, lineWidth: metrics.markLine)
+            .frame(width: metrics.folderMark.width, height: metrics.folderMark.height)
+            .overlay(alignment: .topLeading) {
+                UnevenRoundedRectangle(topLeadingRadius: metrics.folderMarkRadius, topTrailingRadius: metrics.folderMarkRadius)
+                    .stroke(color, lineWidth: metrics.markLine)
+                    .frame(width: metrics.folderMarkTab.width, height: metrics.folderMarkTab.height)
+                    .offset(x: 0, y: -metrics.folderMarkTab.height)
+            }
+            .padding(.top, metrics.folderMarkTab.height)
+            .accessibilityHidden(true)
+    }
+}
+
 /// A group header in a list of the feed paper, such as Today. In a list
 /// with pinned section headers, it sticks to the top while the list scrolls,
 /// on the color of the paper.
@@ -354,6 +374,9 @@ enum PaperRowMetrics {
     /// The corners of the sheet, and its folded corner at the top right.
     static let sheetMarkRadius: CGFloat = 2
     static let sheetMarkFoldRadius: CGFloat = 5
+    static let folderMark = CGSize(width: 16, height: 12)
+    static let folderMarkRadius: CGFloat = 2
+    static let folderMarkTab = CGSize(width: 7, height: 3)
     static let slotDash: [CGFloat] = [4, 3]
     /// A group header, such as Today. It sticks to the top of the list while the list scrolls.
     static let groupHeaderPadding = EdgeInsets(top: 16, leading: 14, bottom: 6, trailing: 20)

@@ -27,11 +27,4 @@ final class SourcesTests: XCTestCase {
         XCTAssertEqual(SourcesView.sites(suggestions, feeds: feeds, limit: 1).map(\.host), ["tidewater.example"])
     }
 
-    func testTheTodayIndexHasNoSourcesRowAndTheFeedsIndexEndsWithSources() {
-        let today = IndexEntry.entries(tab: .today, sections: ["Inbox"], feeds: ["f"], sessionFolders: [])
-        XCTAssertFalse(today.contains(.scope(.sources)))
-        XCTAssertFalse(today.contains(.scope(.feed("f"))))
-        let feeds = IndexEntry.entries(tab: .feeds, sections: ["Inbox"], feeds: ["f"], sessionFolders: [])
-        XCTAssertEqual(feeds, [.scope(.allUnread), .scope(.feed("f")), .scope(.sources)])
-    }
 }

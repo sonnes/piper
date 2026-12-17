@@ -109,17 +109,11 @@ final class TodayModel {
 
     // MARK: - List
 
-    func list(lens: TodayLens, scope: PaperScope, now: Date = Date()) -> TodayList {
-        let key = ListKey(input: inputKey, lens: lens, scope: scope, query: query, day: Calendar.current.startOfDay(for: now))
+    func list(lens: TodayLens, folder: String? = nil, now: Date = Date()) -> TodayList {
+        let key = ListKey(input: inputKey, lens: lens, folder: folder, query: query, day: Calendar.current.startOfDay(for: now))
         if let listCache, listCache.key == key { return listCache.value }
-        let value: TodayList
-        switch scope {
-        case .today(let folder):
-            let built = build(lens: lens, folder: folder, query: query, now: now)
-            value = TodayList(groups: built.groups, counts: built.counts)
-        default:
-            value = TodayList(groups: [], counts: TodayCounts(lenses: [:], folders: [:], open: 0))
-        }
+        let built = build(lens: lens, folder: folder, query: query, now: now)
+        let value = TodayList(groups: built.groups, counts: built.counts)
         listCache = (key, value)
         return value
     }
@@ -128,7 +122,7 @@ final class TodayModel {
         let key = CountsKey(input: inputKey, day: Calendar.current.startOfDay(for: now))
         if let countsCache, countsCache.key == key { return countsCache.value }
         let counts: TodayCounts
-        if let listCache, listCache.key.counts == key, listCache.key.scope == .today(section: nil), listCache.key.query.isEmpty {
+        if let listCache, listCache.key.counts == key, listCache.key.folder == nil, listCache.key.query.isEmpty {
             counts = listCache.value.counts
         } else {
             counts = build(lens: .all, folder: nil, query: "", now: now).counts
@@ -438,7 +432,7 @@ private extension TodayModel {
     struct ListKey: Equatable {
         let input: InputKey
         let lens: TodayLens
-        let scope: PaperScope
+        let folder: String?
         let query: String
         let day: Date
 

@@ -53,7 +53,7 @@ struct SourcesView: View {
                 }
                 ForEach(feeds.feeds) { feed in
                     SourceRow(feed: feed, stats: stats[feed.id], model: model) {
-                        paper.pick(.feed(feed.id))
+                        paper.openFolder(.feed(feed.id))
                     }
                 }
                 sites

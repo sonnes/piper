@@ -32,7 +32,10 @@ struct FeedArticleDetail: View {
             .overlay(alignment: .bottom) {
                 TabIsland(selection: Binding(
                     get: { model.articleTabs.tab(for: article.id, url: url) },
-                    set: { model.articleTabs.choose($0, for: article.id, url: url) }
+                    set: { tab in
+                        model.articleTabs.choose(tab, for: article.id, url: url)
+                        desk?.viewers.select(tab == .web ? .web : .reader, for: .article(article.id))
+                    }
                 ), cardPresented: model.sessionPresentation == .card)
             }
             .onAppear {

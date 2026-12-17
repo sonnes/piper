@@ -31,6 +31,9 @@ final class CommandRunner: NSObject {
         self.capture = capture
         super.init()
         desk.commands = self
+        desk.paper.promptMoveTo = { [weak self] in
+            self?.showPalette(initialPrompt: self?.prompt(for: .moveTo))
+        }
     }
 
     // MARK: - Commands
@@ -38,15 +41,10 @@ final class CommandRunner: NSObject {
     /// The state of the app that enables a command.
     var context: Command.Context {
         let window = model.files.loadedEditorPage?.webView.window
-        var showsFeedList = false
-        switch desk.paper.state.scope {
-        case .feed, .allUnread: showsFeedList = true
-        default: break
-        }
         let browser = desk.focusedBrowserPage
         return Command.Context(
             editorHasFocus: window != nil && window === PaperWindow.focusedWindow,
-            showsFeedList: showsFeedList,
+            showsFeedList: desk.paper.showsFeedList,
             browserHasFocus: browser != nil,
             browserHasURL: browser?.hasURL == true,
             browserIsLoading: browser?.isLoading == true
@@ -65,6 +63,9 @@ final class CommandRunner: NSObject {
                 model.files.find()
             }
         case .newCapture, .today: desk.newCapture()
+        case .newNote: showPalette(initialPrompt: prompt(for: .newNote))
+        case .newFolder: showPalette(initialPrompt: prompt(for: .newFolder))
+        case .moveTo: showPalette(initialPrompt: prompt(for: .moveTo))
         case .newBrowser: desk.openBrowser()
         case .openLocation:
             if let browser = desk.focusedBrowserPage {
@@ -72,7 +73,7 @@ final class CommandRunner: NSObject {
             } else {
                 desk.openBrowser()
             }
-        case .addFeed: desk.addFeed()
+        case .addFeed: showPalette(initialPrompt: prompt(for: .addFeed))
         // The editor also saves by itself 120 ms after an edit.
         case .save:
             if let browser = desk.focusedBrowserPage, browser.hasURL, !context.editorHasFocus {
@@ -99,17 +100,24 @@ final class CommandRunner: NSObject {
         case .back:
             if let browser = desk.focusedBrowserPage {
                 browser.goBack()
+            } else if PaperWindow.focusedWindow === desk.feedWindow {
+                desk.paper.goBack()
             } else {
                 model.files.navigate(-1)
             }
         case .forward:
             if let browser = desk.focusedBrowserPage {
                 browser.goForward()
+            } else if PaperWindow.focusedWindow === desk.feedWindow {
+                desk.paper.goForward()
             } else {
                 model.files.navigate(1)
             }
-        case .goToFile: showPalette()
-        case .feeds: desk.showSources()
+        case .goToFile: showPalette(initialPrompt: prompt(for: .goToFile))
+        case .commandPalette: showPalette()
+        case .feeds:
+            desk.show()
+            desk.paper.choose(.feeds)
         case .feedPaper: desk.show()
         case .nextPaper: desk.cycle()
         case .sessionCard: desk.toggleSessionCard()
@@ -202,19 +210,153 @@ extension CommandRunner: NSWindowDelegate {
 
 private extension CommandRunner {
     /// Opens the command palette over the paper with the keyboard focus, or over the feed paper.
-    func showPalette() {
+    func showPalette(initialPrompt: PalettePrompt? = nil) {
         if !(NSApp.keyWindow is PaperWindow) { desk.show() }
         guard let window = NSApp.keyWindow ?? desk.feedWindow else { return }
-        if palette == nil { palette = CommandPaletteController(library: model.library, files: model.files) }
-        palette?.toggle(over: window, commands: paletteCommands) { [weak self] path in
-            self?.model.files.openFile(path)
+        if palette == nil {
+            palette = CommandPaletteController(database: model.database, library: model.library, files: model.files)
+        }
+        let actions = PaletteActions(
+            openDiskFile: { [weak self] path in self?.model.files.openFile(path) },
+            openSearchHit: { [weak self] hit in
+                switch hit.kind {
+                case .note: self?.desk.open(.note(hit.refID))
+                case .article:
+                    if let article = self?.model.feeds.article(hit.refID) {
+                        self?.model.articleActions.openAsPaper(article)
+                    } else {
+                        self?.desk.open(.article(hit.refID))
+                    }
+                }
+            },
+            openNode: { [weak self] node in
+                self?.desk.show()
+                self?.desk.paper.open(node)
+            },
+            openNewBrowser: { [weak self] in self?.desk.openBrowser() },
+            folderNodes: { [weak self] in self?.desk.paper.allFolderNodes() ?? [] },
+            moveTargets: { [weak self] query in self?.desk.paper.today.fileTargets(query: query) ?? [] },
+            submitPrompt: { [weak self] kind, query, selected in
+                self?.submitPrompt(kind: kind, query: query, selected: selected)
+            }
+        )
+        palette?.toggle(over: window, initialPrompt: initialPrompt, commands: paletteCommands, actions: actions)
+    }
+
+    func prompt(for command: Command) -> PalettePrompt? {
+        switch command {
+        case .goToFile:
+            return PalettePrompt(kind: .goToFile, title: "Go to File", placeholder: "Search notes, articles, files, or folders")
+        case .newNote:
+            return PalettePrompt(
+                kind: .newNote,
+                title: "New Note",
+                placeholder: "Note title or first line",
+                note: "Saves in \(desk.paper.captureNoteFolder)."
+            )
+        case .newFolder:
+            let location = desk.paper.currentFolder.isDisk
+                ? desk.paper.router.title(of: desk.paper.currentFolder)
+                : desk.paper.captureNoteFolder
+            return PalettePrompt(
+                kind: .newFolder,
+                title: "New Folder",
+                placeholder: "Folder name",
+                note: "Creates inside \(location)."
+            )
+        case .addFeed:
+            return PalettePrompt(
+                kind: .addFeed,
+                title: "Add Feed",
+                placeholder: "https://example.com/feed.xml",
+                note: "Subscribes to an RSS, Atom, or JSON feed URL."
+            )
+        case .moveTo:
+            return PalettePrompt(
+                kind: .moveTo,
+                title: "Move To",
+                placeholder: "Filter destination folders or files"
+            )
+        default:
+            return nil
+        }
+    }
+
+    func submitPrompt(kind: PalettePromptKind, query: String, selected: PaletteResults.Row?) -> String? {
+        let trimmed = query.trimmingCharacters(in: .whitespacesAndNewlines)
+        switch kind {
+        case .goToFile:
+            return nil
+        case .newNote:
+            guard !trimmed.isEmpty else { return "Enter a note title or text." }
+            do {
+                let note = try model.notes.add(title: trimmed, body: trimmed, folder: desk.paper.captureNoteFolder)
+                desk.open(.note(note.id))
+                return nil
+            } catch {
+                return error.localizedDescription
+            }
+        case .newFolder:
+            guard !trimmed.isEmpty else { return "Enter a folder name." }
+            guard !trimmed.contains("/") else { return "Enter a folder name without slashes." }
+            if desk.paper.currentFolder.isDisk {
+                do {
+                    try desk.paper.createDiskFolder(named: trimmed)
+                    return nil
+                } catch {
+                    return error.localizedDescription
+                }
+            }
+            desk.paper.createNoteFolder(named: trimmed)
+            return nil
+        case .addFeed:
+            guard let url = URL(string: trimmed), url.isWeb, url.host != nil else {
+                return "Enter a valid http or https feed URL."
+            }
+            guard model.feeds.feed(trimmed) == nil else {
+                return "Already subscribed to this feed."
+            }
+            model.feeds.subscribe(url: trimmed, title: nil)
+            model.messages.show("Subscribed to \(url.host ?? trimmed)")
+            return nil
+        case .moveTo:
+            guard case .target(let target) = selected else {
+                return "Choose a destination folder or file."
+            }
+            if let item = desk.paper.focusedTodayItem() {
+                if desk.paper.today.file([item], to: target) {
+                    return nil
+                }
+                return "Could not move the selected item."
+            }
+            if let sourceURL = desk.paper.focusedDiskURL() {
+                guard case .folder(let root, let folder) = target else {
+                    return "Disk files can only move to a disk folder."
+                }
+                let destinationDir = folder.isEmpty
+                    ? URL(fileURLWithPath: root, isDirectory: true)
+                    : URL(fileURLWithPath: root, isDirectory: true).appendingPathComponent(folder, isDirectory: true)
+                let destinationURL = destinationDir.appendingPathComponent(sourceURL.lastPathComponent)
+                do {
+                    try FileManager.default.moveItem(at: sourceURL, to: destinationURL)
+                    desk.paper.diskRevision += 1
+                    model.library.reload()
+                    model.messages.show("Moved to \(target.title)")
+                    return nil
+                } catch {
+                    return error.localizedDescription
+                }
+            }
+            return "Select a note, article, or file to move."
         }
     }
 
     var paletteCommands: [PaletteCommand] {
         Command.palette(in: context).map { command in
             let title = command == .toggleFileSource && model.files.showsFileSource ? "Show Preview" : command.title
-            return PaletteCommand(title: title, shortcut: command.key?.glyph ?? "") { [weak self] in self?.perform(command) }
+            return PaletteCommand(title: title, shortcut: command.key?.glyph ?? "", prompt: prompt(for: command)) { [weak self] in
+                self?.perform(command)
+            }
         }
     }
 

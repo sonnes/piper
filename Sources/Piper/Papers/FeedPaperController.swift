@@ -82,32 +82,10 @@ final class FeedPaperController: NSWindowController, NSWindowDelegate {
 
     // MARK: - Keyboard
 
-    /// The keys of the feed paper. The index, the folder tree, and the list
-    /// that shows each have their keys. Escape goes from the index back to
-    /// the list before the list takes it. Escape that the list does not take
-    /// goes back to All or All Unread. The tabs that the menus do not
-    /// number take Command and their number.
+    /// The keys of the feed paper: active folder list keys, tidy, and numbered tab keys.
     var keys: [PaperKey] {
         let paper = paper
-        let index = { paper.showsIndex }
-        let tree = { paper.state.tab.isFolder && !paper.showsIndex }
-        let list = { !paper.showsIndex && !paper.state.tab.isFolder }
-        return [
-            PaperKey(key: .escape, title: "back to the list", isOn: index) { paper.showList() },
-            PaperKey(key: .up, title: "move", isOn: index) { paper.moveIndexCursor(-1) },
-            PaperKey(key: .down, title: "move", isOn: index) { paper.moveIndexCursor(1) },
-            PaperKey(key: .enter, title: "pick", isOn: index) { paper.pickIndexCursor() },
-            PaperKey(key: .right, title: "pick", isOn: index) { paper.pickIndexCursor() },
-            PaperKey(key: .up, title: "move", isOn: tree) { paper.treeKey(.up) },
-            PaperKey(key: .down, title: "move", isOn: tree) { paper.treeKey(.down) },
-            PaperKey(key: .right, title: "open folder", isOn: tree) { paper.treeKey(.right) },
-            PaperKey(key: .left, title: "close folder", isOn: tree) { paper.treeKey(.left) },
-            PaperKey(key: .enter, title: "open file", isOn: tree) { paper.treeKey(.enter) }
-        ] + paper.listKeys.map { $0.only(when: list) } + [
-            PaperKey(key: .escape, title: "back to " + paper.baseTitle, isOn: { list() && !paper.state.isAtBase }) { paper.showBase() },
-            PaperKey(key: .left, title: "index", isOn: { list() && paper.state.tab.hasIndex }) { paper.showIndex() },
-            PaperKey(key: CommandKey("[", []), title: "scope") { paper.cycleScope(-1) },
-            PaperKey(key: CommandKey("]", []), title: "scope") { paper.cycleScope(1) },
+        return paper.listKeys + [
             .tidy { paper.tidy() }
         ] + tabKeys
     }

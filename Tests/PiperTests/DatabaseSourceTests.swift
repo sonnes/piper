@@ -1,0 +1,129 @@
+import Agents
+import Feeds
+import Notes
+import PiperDatabase
+import XCTest
+@testable import Piper
+
+@MainActor
+final class DatabaseSourceTests: XCTestCase {
+
+    private var root: URL!
+    private var database: PiperDatabase!
+    private var notes: NotesStore!
+    private var feeds: FeedStore!
+    private var runner: SessionRunner!
+    private var source: DatabaseSource!
+    private let fixedNow = Date(timeIntervalSince1970: 1_760_000_000)
+
+    override func setUp() async throws {
+        root = FileManager.default.temporaryDirectory.appendingPathComponent("piper-db-source-tests-" + UUID().uuidString)
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+        database = try PiperDatabase(url: root.appendingPathComponent("piper.sqlite"))
+
+        try database.saveFeed(Feed(id: "https://on.example/feed", title: "Alpha Feed", nextFetch: .distantFuture, mode: .on).record)
+        try database.saveFeed(Feed(id: "https://off.example/feed", title: "Beta Muted", nextFetch: .distantFuture, mode: .off).record)
+
+        let recent = fixedNow.addingTimeInterval(-3600)
+        let old = fixedNow.addingTimeInterval(-10 * 86_400)
+        try database.insertOrUpdateArticles([
+            Article(id: "a-recent", feedID: "https://on.example/feed", url: "https://on.example/1",
+                    title: "Recent Post", summary: "", published: recent, arrived: recent, state: .unread).record,
+            Article(id: "a-old", feedID: "https://on.example/feed", url: "https://on.example/2",
+                    title: "Old Post", summary: "", published: old, arrived: old, state: .unread).record,
+            Article(id: "a-fav", feedID: "https://on.example/feed", url: "https://on.example/3",
+                    title: "Favorite Post", summary: "", published: recent, arrived: recent, state: .fav).record,
+            Article(id: "a-off", feedID: "https://off.example/feed", url: "https://off.example/1",
+                    title: "Muted Post", summary: "", published: recent, arrived: recent, state: .unread).record
+        ], initialState: .unread, dateArrived: recent)
+        try database.setStatus(.fav, for: "a-fav")
+
+        notes = NotesStore(database: database)
+        feeds = FeedStore(database: database) { _ in }
+        runner = SessionRunner(storage: nil)
+        source = DatabaseSource(notes: notes, feeds: feeds, sessions: runner) { [fixedNow] in fixedNow }
+    }
+
+    override func tearDown() async throws {
+        try? FileManager.default.removeItem(at: root)
+    }
+
+    func testTodayReturnsRecentNotesAndRecentUnreadPlusSaved() throws {
+        let rootNote = try notes.add(body: "Root note", folder: "Notes", now: fixedNow)
+        _ = try notes.add(body: "Nested note", folder: "Notes/Projects", now: fixedNow)
+        let saved = try XCTUnwrap(feeds.saveLink(url: "https://example.com/saved", uniqueID: "https://example.com/saved",
+                                                 title: "Saved Link", now: fixedNow)).article
+
+        let children = source.children(of: .today)
+        XCTAssertTrue(source.supportsCapture(in: .today))
+        XCTAssertEqual(children.filter { $0.section == "Notes" }.map(\.id), [.note(rootNote.id)])
+        let unreadIDs = Set(children.filter { $0.section == "Unread" }.map(\.id))
+        XCTAssertEqual(unreadIDs, [.article("a-recent"), .article(saved.id)])
+        XCTAssertFalse(unreadIDs.contains(.article("a-old")))
+        XCTAssertFalse(unreadIDs.contains(.article("a-off")))
+    }
+
+    func testNotesAndSubfoldersDeriveFromFolderPrefixes() throws {
+        let top = try notes.add(body: "Top note", folder: "Notes", now: fixedNow)
+        let deep = try notes.add(body: "Project note", folder: "Notes/Projects/Alpha", now: fixedNow)
+        source.registerNoteFolder("Notes/Empty")
+
+        let rootChildren = source.children(of: .notes)
+        XCTAssertEqual(rootChildren.filter(\.isFolder).map(\.title), ["Empty", "Projects"])
+        XCTAssertEqual(rootChildren.first { $0.title == "Projects" }?.badgeCount, 1)
+        XCTAssertEqual(rootChildren.filter { !$0.isFolder }.map(\.id), [.note(top.id)])
+
+        let projectsChildren = source.children(of: .noteFolder("Notes/Projects"))
+        XCTAssertEqual(projectsChildren.map(\.title), ["Alpha"])
+        XCTAssertEqual(source.children(of: .noteFolder("Notes/Projects/Alpha")).map(\.id), [.note(deep.id)])
+        XCTAssertTrue(source.supportsCapture(in: .noteFolder("Notes/Projects")))
+        XCTAssertEqual(source.breadcrumbs(of: .noteFolder("Notes/Projects/Alpha")).map(\.title), ["Notes", "Projects", "Alpha"])
+    }
+
+    func testSavedAndFavoritesReturnMatchingArticles() throws {
+        let saved = try XCTUnwrap(feeds.saveLink(url: "https://example.com/s", uniqueID: "https://example.com/s",
+                                                 title: "Saved Page", now: fixedNow)).article
+        XCTAssertEqual(source.children(of: .saved).map(\.id), [.article(saved.id)])
+        XCTAssertEqual(source.children(of: .favorites).map(\.id), [.article("a-fav")])
+        XCTAssertEqual(source.children(of: .feedsFavorites).map(\.id), [.article("a-fav")])
+        XCTAssertEqual(source.children(of: .favorites).first?.state, .fav)
+    }
+
+    func testFeedsRootUnreadAndPerFeedFolders() {
+        let rootChildren = source.children(of: .feeds)
+        XCTAssertEqual(rootChildren.prefix(3).map(\.id), [.feedsUnread, .feedsFavorites, .feedsSources])
+        XCTAssertEqual(rootChildren.first { $0.id == .feedsUnread }?.badgeCount, 2)
+        XCTAssertEqual(rootChildren.first { $0.id == .feedsFavorites }?.badgeCount, 1)
+        XCTAssertEqual(rootChildren.first { $0.id == .feedsSources }?.fileKind, .sources)
+        XCTAssertEqual(rootChildren.filter { $0.section == "Subscriptions" }.map(\.title), ["Alpha Feed", "Beta Muted"])
+
+        let unread = source.children(of: .feedsUnread)
+        XCTAssertEqual(Set(unread.map(\.id)), [.article("a-recent"), .article("a-old")])
+
+        let feedArticles = source.children(of: .feed("https://on.example/feed"))
+        XCTAssertEqual(Set(feedArticles.map(\.id)), [.article("a-recent"), .article("a-old"), .article("a-fav")])
+        XCTAssertFalse(source.supportsCapture(in: .feeds))
+    }
+
+    func testAgentsReturnsSessionsFromRunner() {
+        let session = AgentSession(folder: root.path, agentID: runner.agents[0].id)
+        let snapshot = session.snapshot
+        let encoded = try? JSONEncoder().encode(snapshot)
+        let loadedRunner = SessionRunner(storage: MemorySessionStorage(data: encoded.map { [$0] } ?? []))
+        let agentsSource = DatabaseSource(notes: notes, feeds: feeds, sessions: loadedRunner) { [fixedNow] in fixedNow }
+
+        let children = agentsSource.children(of: .agents)
+        XCTAssertEqual(children.count, 1)
+        XCTAssertEqual(children.first?.title, session.title)
+        XCTAssertEqual(children.first?.fileKind, .session(id: session.id.uuidString))
+    }
+}
+
+private final class MemorySessionStorage: SessionStorage {
+    private let data: [Data]
+    init(data: [Data]) { self.data = data }
+    func loadSessions() throws -> [Data] { data }
+    func saveSession(id: UUID, folder: String, updatedAt: Date, data: Data) throws {}
+    func deleteSession(id: UUID) throws {}
+    func keepNewestSessions(_ count: Int) throws {}
+}

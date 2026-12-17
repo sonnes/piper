@@ -60,25 +60,24 @@ final class ArticleActionsTests: XCTestCase {
         XCTAssertFalse(model.undoManager.canUndo)
     }
 
-    /// The Feeds tab, the All Unread row of the index, and the All Unread
-    /// entry of the scope menu give the same count. An Off feed counts in none.
+    /// The Feeds tab and the Unread folder node give the same count. An Off feed counts in neither.
     func testTheFeedsCountsSkipAnOffFeed() throws {
         let paper = FeedPaperModel(model: model, defaults: temporaryDefaults())
         paper.choose(.feeds)
-        let menu = try XCTUnwrap(paper.menuItems.first { $0.entry == .scope(.allUnread) })
+        let unreadRow = try XCTUnwrap(paper.router.children(of: .feeds).first { $0.id == .feedsUnread })
         XCTAssertEqual(paper.allUnreadCount, 4, "one, two, three, and o1. The Off feed has x1.")
         XCTAssertEqual(paper.count(of: .feeds), paper.allUnreadCount)
-        XCTAssertEqual(menu.count, paper.allUnreadCount)
+        XCTAssertEqual(unreadRow.badgeCount, paper.allUnreadCount)
     }
 
-    /// A pick of another view clears the selection of Today.
-    func testAPickOfAnotherViewClearsTheSelection() {
+    /// Navigating to another folder clears the selected node.
+    func testNavigatingToAnotherFolderClearsSelection() {
         let paper = FeedPaperModel(model: model, defaults: temporaryDefaults())
-        paper.today.select(.article("one"))
-        paper.pickLens(.all)
-        XCTAssertEqual(paper.today.selection, [.article("one")], "The same view keeps the selection.")
-        paper.pickLens(.favorites)
-        XCTAssertTrue(paper.today.selection.isEmpty)
+        paper.selectedNode = .article("one")
+        paper.choose(.today)
+        XCTAssertEqual(paper.selectedNode, .article("one"), "Choosing the active root keeps the selection.")
+        paper.choose(.feeds)
+        XCTAssertNil(paper.selectedNode)
     }
 
     func testMarkAsUnreadCanBeUndone() {

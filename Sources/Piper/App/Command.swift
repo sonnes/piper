@@ -63,10 +63,10 @@ struct CommandKey: Equatable {
 enum Command: CaseIterable {
     case about, settings, quit
     case undo, redo, cut, copy, paste, selectAll, find
-    case newCapture, newBrowser, openLocation, addFeed, save, savePage, refresh, closeWindow
+    case newCapture, newNote, newFolder, moveTo, newBrowser, openLocation, addFeed, save, savePage, refresh, closeWindow
     case reloadPage, stopLoading, openInDefaultBrowser, copyLink
     case zoomIn, zoomOut, actualSize
-    case back, forward, goToFile
+    case back, forward, goToFile, commandPalette
     case today, feeds, feedPaper, nextPaper, sessionCard
     case sendClipboard, toggleFileSource
     case markAllAsRead
@@ -91,9 +91,9 @@ enum Command: CaseIterable {
             switch self {
             case .app: return [[.about], [.settings], [.quit]]
             case .edit: return [[.undo, .redo, .cut, .copy, .copyLink, .paste, .selectAll], [.find]]
-            case .file: return [[.newCapture, .newBrowser, .openLocation, .addFeed, .markAllAsRead, .save, .savePage, .openInDefaultBrowser, .refresh], [.closeWindow]]
+            case .file: return [[.newCapture, .newNote, .newFolder, .moveTo, .newBrowser, .openLocation, .addFeed, .markAllAsRead, .save, .savePage, .openInDefaultBrowser, .refresh], [.closeWindow]]
             case .view: return [[.reloadPage, .stopLoading], [.zoomIn, .zoomOut, .actualSize]]
-            case .go: return [[.back, .forward], [.goToFile]]
+            case .go: return [[.back, .forward], [.goToFile, .commandPalette]]
             case .window: return [[.today, .feeds, .feedPaper, .nextPaper, .sessionCard]]
             }
         }
@@ -115,6 +115,9 @@ enum Command: CaseIterable {
         case .selectAll: return "Select All"
         case .find: return "Find…"
         case .newCapture: return "New Capture"
+        case .newNote: return "New Note…"
+        case .newFolder: return "New Folder…"
+        case .moveTo: return "Move To…"
         case .newBrowser: return "New Browser"
         case .openLocation: return "Open Location…"
         case .addFeed: return "Add Feed…"
@@ -132,6 +135,7 @@ enum Command: CaseIterable {
         case .back: return "Back"
         case .forward: return "Forward"
         case .goToFile: return "Go to File…"
+        case .commandPalette: return "Command Palette…"
         case .today: return "Today"
         case .feeds: return "Feeds"
         case .feedPaper: return "Feed Paper"
@@ -145,7 +149,7 @@ enum Command: CaseIterable {
 
     var key: CommandKey? {
         switch self {
-        case .about, .toggleFileSource, .newBrowser, .openInDefaultBrowser, .copyLink: return nil
+        case .about, .toggleFileSource, .newBrowser, .openInDefaultBrowser, .copyLink, .newFolder, .moveTo: return nil
         case .settings: return CommandKey(",")
         case .quit: return CommandKey("q")
         case .undo: return CommandKey("z")
@@ -156,6 +160,7 @@ enum Command: CaseIterable {
         case .selectAll: return CommandKey("a")
         case .find: return CommandKey("f")
         case .newCapture: return CommandKey("n")
+        case .newNote: return CommandKey("n", [.option, .command])
         case .openLocation: return CommandKey("l")
         case .addFeed: return CommandKey("n", [.shift, .command])
         case .save: return CommandKey("s")
@@ -169,7 +174,8 @@ enum Command: CaseIterable {
         case .closeWindow: return CommandKey("w")
         case .back: return CommandKey("[")
         case .forward: return CommandKey("]")
-        case .goToFile: return CommandKey("k")
+        case .goToFile: return CommandKey("p")
+        case .commandPalette: return CommandKey("p", [.shift, .command])
         case .today: return Self.tabKey(.today)
         case .feeds: return Self.tabKey(.feeds)
         case .feedPaper: return CommandKey("0")
@@ -202,10 +208,10 @@ enum Command: CaseIterable {
         Menu.allCases.first { $0.groups.joined().contains(self) }
     }
 
-    /// The command palette lists the commands that Piper performs. Go to File
+    /// The command palette lists the commands that Piper performs. Command Palette
     /// opens the palette itself.
     var isInPalette: Bool {
-        standardAction == nil && self != .goToFile && (menu != nil || self == .toggleFileSource)
+        standardAction == nil && self != .commandPalette && (menu != nil || self == .toggleFileSource)
     }
 
     /// The state of the app that enables a command.

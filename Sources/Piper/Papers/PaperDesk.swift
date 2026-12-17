@@ -26,6 +26,7 @@ final class PaperDesk {
 
     let paper: FeedPaperModel
     let browsers = BrowserRegistry()
+    let viewers = ViewerRegistry()
     private let model: AppModel
     private var feed: FeedPaperController?
     private var readers: [ReaderPaperController] = []
@@ -167,6 +168,8 @@ final class PaperDesk {
         case .browser(let id, _):
             return browsers.existingPage(for: .paper(id))
         case .article(let id):
+            if viewers.selection(for: item) == .reader { return nil }
+            if viewers.selection(for: item) == .web { return browsers.existingPage(for: .article(id)) }
             guard let article = model.feeds.article(id),
                   let url = URL(string: article.url),
                   model.articleTabs.tab(for: id, url: url) == .web else { return nil }
@@ -302,7 +305,7 @@ final class PaperDesk {
     static func kind(of item: PaperItem, model: AppModel) -> PaperKind {
         switch item {
         case .note: return .note
-        case .article, .file: return .reader
+        case .article, .file, .sources: return .reader
         case .session, .newSession: return .session
         case .browser: return .browser
         }
@@ -353,7 +356,7 @@ final class PaperDesk {
         case .file:
             guard let document = model.files.currentDocument else { return .folder }
             return .page(model.library.vault.root.appendingPathComponent(document.relativePath).path)
-        case .session, .newSession, .browser:
+        case .session, .newSession, .browser, .sources:
             return .folder
         }
     }
@@ -390,6 +393,7 @@ extension PaperDesk: ReaderPaperControllerDelegate {
         paper.marks.flash = DeskMarks.Flash(item: controller.item)
         // The editor page stays, so the last edit of the file still saves.
         if controller.item == .file { Task { await model.files.flushEditor() } }
+        viewers.clear(for: controller.item)
         releaseBrowser(for: controller.item)
         guard feed?.window?.isVisible == true else { return }
         (readers.last?.window ?? feed?.window)?.makeKeyAndOrderFront(nil)

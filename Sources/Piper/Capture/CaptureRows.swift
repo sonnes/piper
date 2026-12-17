@@ -1,6 +1,39 @@
 import AppKit
 import Notes
+import PiperCore
 import SwiftUI
+
+/// What the capture field holds: a note, a web link to save to `saved`,
+/// the address of a feed or site, or `# Name` to switch to a note folder.
+enum CaptureDraft: Equatable {
+    case note
+    case link(URL)
+    case source(URL)
+    case section(String)
+
+    init(_ text: String) {
+        if text.hasPrefix("# "), !text.contains("\n") {
+            self = .section(String(text.dropFirst(2)).trimmingCharacters(in: .whitespaces))
+            return
+        }
+        let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.contains(where: \.isWhitespace), let url = CaptureLinks(trimmed).standaloneURL,
+              url.isWeb else {
+            self = .note
+            return
+        }
+        self = Self.isSource(url) ? .source(url) : .link(url)
+    }
+
+    /// True for the address of a site, with no path, or of a feed.
+    static func isSource(_ url: URL) -> Bool {
+        let path = url.path.lowercased()
+        if path.isEmpty || path == "/" { return url.query == nil }
+        let name = (path as NSString).lastPathComponent
+        return ["xml", "rss", "atom", "rdf"].contains((name as NSString).pathExtension)
+            || ["feed", "rss", "atom", "feed.json", "index.xml"].contains(name)
+    }
+}
 
 /// A short time for a row of Today and of a list of articles: the clock
 /// time today, the day and the month in this year, such as "1 Dec", and the
@@ -15,47 +48,6 @@ enum RowTime {
         var style = Date.FormatStyle(locale: locale, calendar: calendar, timeZone: calendar.timeZone).month(.abbreviated).day()
         if calendar.component(.year, from: date) != calendar.component(.year, from: now) { style = style.year() }
         return date.formatted(style)
-    }
-}
-
-/// Names a new section. Return creates it and makes it the target of new notes.
-struct NewSectionSheet: View {
-    let sections: [String]
-    let create: (String) -> Void
-    @State private var name = ""
-    @FocusState private var focused: Bool
-    @Environment(\.dismiss) private var dismiss
-
-    private var trimmed: String { name.trimmingCharacters(in: .whitespacesAndNewlines) }
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: Metrics.spacing) {
-            Text("New Section").font(PiperTheme.paperUI(.body, weight: .semibold))
-            TextField("Name", text: $name)
-                .textFieldStyle(.roundedBorder)
-                .focused($focused)
-                .onSubmit(submit)
-            HStack {
-                Spacer()
-                Button("Cancel") { dismiss() }.keyboardShortcut(.cancelAction)
-                Button("Create", action: submit).keyboardShortcut(.defaultAction).disabled(trimmed.isEmpty)
-            }
-        }
-        .padding(Metrics.padding).frame(width: Metrics.width)
-        .onAppear { focused = true }
-    }
-
-    private func submit() {
-        guard !trimmed.isEmpty else { return }
-        create(sections.first { $0.caseInsensitiveCompare(trimmed) == .orderedSame } ?? trimmed)
-    }
-}
-
-extension NewSectionSheet {
-    enum Metrics {
-        static let spacing: CGFloat = 10
-        static let padding: CGFloat = 16
-        static let width: CGFloat = 280
     }
 }
 

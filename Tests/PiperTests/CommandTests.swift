@@ -31,9 +31,10 @@ final class CommandTests: XCTestCase {
     }
 
     /// The feed paper leaves Command-1 to the menu, so Command-1 shows Today from every paper.
-    func testCommandOneIsTodayAndCommandKIsGoToFile() throws {
+    func testCommandOneIsTodayAndCommandPIsGoToFile() throws {
         XCTAssertEqual(command(for: try event("1", [.command])), .today)
-        XCTAssertEqual(command(for: try event("k", [.command])), .goToFile)
+        XCTAssertEqual(command(for: try event("p", [.command])), .goToFile)
+        XCTAssertEqual(command(for: try event("P", [.shift, .command])), .commandPalette)
         XCTAssertEqual(command(for: try event("K", [.shift, .command])), .markAllAsRead)
         XCTAssertNil(command(for: try event("3", [.command])))
     }

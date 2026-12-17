@@ -1,6 +1,9 @@
 import AppKit
 import Feeds
 import Notes
+import Observation
+import PiperCore
+import Vault
 
 /// One item that a reader paper shows.
 enum PaperItem: Hashable {
@@ -13,6 +16,8 @@ enum PaperItem: Hashable {
     case newSession(String)
     /// A standalone web browser paper. `id` keeps each browser paper distinct.
     case browser(id: UUID, initialURL: URL?)
+    /// The Sources management view, opened from `Feeds › Sources`.
+    case sources
 }
 
 @MainActor
@@ -27,6 +32,28 @@ extension PaperItem {
     var isArticle: Bool {
         if case .article = self { return true }
         return false
+    }
+
+    func fileKind(in model: AppModel) -> FileKind? {
+        switch self {
+        case .note(let id):
+            return .note(id: id)
+        case .article(let id):
+            return .article(id: id)
+        case .file:
+            guard let document = model.files.currentDocument else { return nil }
+            let url = (try? model.library.vault.containedURL(document.id))
+                ?? model.library.vault.root.appendingPathComponent(document.relativePath)
+            return .disk(url: url)
+        case .session(let id):
+            return .session(id: id.uuidString)
+        case .newSession:
+            return .session(id: "new")
+        case .browser(let id, _):
+            return .browser(id: id)
+        case .sources:
+            return .sources
+        }
     }
 }
 
@@ -66,19 +93,42 @@ final class DeskMarks {
     }
 }
 
-/// The state of the feed paper that its views read and change.
-///
-/// A tab click shows the index of the tab. A pick on the index shows the
-/// scoped list. Escape, a click on the active tab, or Back to the List shows
-/// the list again.
+/// The state of the feed paper: active folder navigation history, node router,
+/// tab selection, and list keys.
 @MainActor @Observable
 final class FeedPaperModel {
 
     // MARK: - Properties
 
     let model: AppModel
-    /// The saved state. A folder tab reads as the tab of the active folder,
-    /// because Piper scans one folder at a time.
+    let router: NodeRouter
+    let marks = DeskMarks()
+    /// Shared row verbs, undo toast, and filing helpers for notes and articles.
+    let today: TodayModel
+    /// Per-paper folder navigation stack.
+    var history: FolderHistory
+    /// Currently highlighted node row in `FolderPaperView`.
+    var selectedNode: NodeID?
+    /// A new value puts the cursor in the quick-capture field.
+    var composerRequest: UUID?
+    /// The address that Sources looks up when it opens, after pasting a feed or site address.
+    var sourcesAddress: String?
+    /// A new value puts the cursor in the address field of Sources.
+    var addressRequest: UUID?
+    /// Incremented when a disk folder changes outside `Library`'s watcher (e.g. create/trash).
+    var diskRevision = 0
+    /// Puts the reader papers back in their cascade. `PaperDesk` sets it.
+    @ObservationIgnored var tidy: () -> Void = {}
+    /// Opens the Move To prompt for the focused item. `CommandRunner` sets it.
+    @ObservationIgnored var promptMoveTo: () -> Void = {}
+    /// The height of the paper as it shows, for the rule that shortens the folder tabs.
+    var paperHeight = FeedPaperController.Metrics.feedSize.height
+    /// The keys of the active folder list.
+    var listKeys: [PaperKey] = []
+    @ObservationIgnored private let defaults: UserDefaults
+    private var savedState: PaperDeskState
+
+    /// The saved state. A folder tab reads as the tab of the active folder.
     var state: PaperDeskState {
         get {
             var state = savedState
@@ -91,118 +141,120 @@ final class FeedPaperModel {
             newValue.save(to: defaults)
         }
     }
-    private var savedState: PaperDeskState
-    /// True while the paper shows the index of the active tab in place of the list.
-    var showsIndex = false {
-        didSet { if showsIndex && !oldValue { indexCursor = currentEntry } }
+
+    var currentFolder: NodeID { history.current }
+
+    /// True when the active folder is the root of its tab (no ancestor breadcrumb shown).
+    var isAtTabRoot: Bool {
+        router.breadcrumbs(of: currentFolder).count <= 1
     }
-    /// The row of the index that Return picks. Up Arrow and Down Arrow move it.
-    var indexCursor: IndexEntry?
-    let marks = DeskMarks()
-    /// A new value puts the cursor in the capture field of Today.
-    var composerRequest: UUID?
-    /// The selection, the search, and the verbs of Today.
-    let today: TodayModel
-    /// The address that Sources looks up when it opens, after a paste of a feed or site address.
-    var sourcesAddress: String?
-    /// A new value puts the cursor in the address field of Sources.
-    var addressRequest: UUID?
-    var selectedArticle: String?
-    /// The row under the cursor of the folder tree, by its absolute path, for each folder tab.
-    var treeCursors: [PaperTab: String] = [:]
-    /// Puts the reader papers back in their cascade. `PaperDesk` sets it.
-    @ObservationIgnored var tidy: () -> Void = {}
-    /// The height of the paper as it shows, for the rule that shortens the folder tabs.
-    var paperHeight = FeedPaperController.Metrics.feedSize.height
-    /// The keys of the list that shows. The list sets them, and a move to another scope clears them.
-    var listKeys: [PaperKey] = []
-    @ObservationIgnored private let defaults: UserDefaults
 
     // MARK: - Initialization
 
     init(model: AppModel, defaults: UserDefaults = .standard) {
         self.model = model
         self.defaults = defaults
-        today = TodayModel(model: model)
-        savedState = PaperDeskState.restore(from: defaults)
+        let databaseSource = DatabaseSource(notes: model.notes, feeds: model.feeds, sessions: model.agents.runner)
+        let diskSource = DiskSource(library: model.library)
+        self.router = NodeRouter(database: databaseSource, disk: diskSource)
+        self.today = TodayModel(model: model)
+        let restored = PaperDeskState.restore(from: defaults)
+        self.savedState = restored
+        self.history = FolderHistory(root: restored.currentFolder)
         assignColors()
     }
 
-    // MARK: - API
+    // MARK: - Tabs
 
-    /// The tabs of the column: the fixed tabs, then one tab for each folder.
+    /// The tabs of the column: the fixed tabs, then one tab for each mounted disk folder.
     var tabs: [PaperTab] {
-        PaperTab.column(folders: model.library.wikiPaths, showsAgents: !model.agents.runner.folders().isEmpty)
+        PaperTab.column(folders: model.library.wikiPaths, showsAgents: !model.agents.runner.sessions.isEmpty)
     }
 
     func color(of tab: PaperTab) -> TabColor {
         tab.color(folders: state.folderColors)
     }
 
-    /// The count on a tab: the open captures, the unread articles, the
-    /// sessions that wait for the reader, or the files of a folder.
     func count(of tab: PaperTab) -> Int {
         switch tab {
         case .today: return today.counts().open
+        case .notes: return model.notes.all().count
+        case .saved: return model.feeds.articles(.saved).filter { $0.state == .unread }.count
         case .feeds: return allUnreadCount
-        case .agents: return model.agents.runner.folders().reduce(0) { $0 + waitingSessions(in: $1) }
+        case .agents: return model.agents.runner.sessions.filter { $0.state == .needsYou }.count
         case .folder(let path): return fileCount(of: path)
         }
     }
 
-    /// The unread articles of the feeds that are not Off: the count of Feeds › All Unread.
+    /// The unread articles of subscribed feeds that are not Off.
     var allUnreadCount: Int {
         let unread = model.feeds.unreadCounts()
         return model.feeds.feeds.filter { $0.mode != .off }.reduce(0) { $0 + (unread[$1.id] ?? 0) }
     }
 
-    /// True while the list of articles that shows has an unread article: All Unread, or the list of one feed.
+    /// True while the current folder shows a feed article list (`feeds/unread` or `feeds/<id>`).
+    var showsFeedList: Bool {
+        switch currentFolder {
+        case .virtual("feeds/unread"):
+            return true
+        case .virtual(let path) where path.hasPrefix("feeds/") && path != "feeds/sources" && path != "feeds/favorites":
+            return true
+        default:
+            return false
+        }
+    }
+
+    /// True while the active feed list has at least one unread article.
     var listHasUnread: Bool {
-        switch state.scope {
-        case .allUnread: return allUnreadCount > 0
-        case .feed(let id): return (model.feeds.unreadCounts()[id] ?? 0) > 0
-        default: return false
+        switch currentFolder {
+        case .virtual("feeds/unread"):
+            return allUnreadCount > 0
+        case .virtual(let path) where path.hasPrefix("feeds/") && path != "feeds/sources" && path != "feeds/favorites":
+            let id = String(path.dropFirst("feeds/".count))
+            return (model.feeds.unreadCounts()[id] ?? 0) > 0
+        default:
+            return false
         }
     }
 
-    /// Mark All as Read on All Unread or on the list of one feed, with one undo step.
+    /// The last fetch error of the currently viewed feed, if any.
+    var currentFeedError: String? {
+        guard case .virtual(let path) = currentFolder,
+              path.hasPrefix("feeds/"),
+              path != "feeds/unread", path != "feeds/sources", path != "feeds/favorites" else { return nil }
+        let id = String(path.dropFirst("feeds/".count))
+        return model.feeds.feed(id)?.error
+    }
+
+    /// Marks all unread articles in the current feed folder as read, with undo.
     func markAllRead() {
-        switch state.scope {
-        case .feed(let id): model.articleActions.markAllRead(feed: id)
-        case .allUnread: model.articleActions.markAllUnreadRead()
-        default: break
+        switch currentFolder {
+        case .virtual("feeds/unread"):
+            model.articleActions.markAllUnreadRead()
+        case .virtual(let path) where path.hasPrefix("feeds/") && path != "feeds/sources" && path != "feeds/favorites":
+            let id = String(path.dropFirst("feeds/".count))
+            model.articleActions.markAllRead(feed: id)
+        default:
+            break
         }
     }
 
-    /// The name of the first scope of the active tab, for "esc back to All".
-    var baseTitle: String {
-        state.tab == .feeds ? PaperScope.allUnreadTitle : TodayLens.all.title
-    }
-
-    func waitingSessions(in folder: String) -> Int {
-        model.agents.runner.sessions(in: folder).filter { $0.state == .needsYou }.count
-    }
-
-    /// The number of files of a folder tab: the files of the active folder,
-    /// or the count of the last scan of another folder.
     func fileCount(of path: String) -> Int {
-        if path == model.library.wikiPath, !model.library.loading, !model.library.files.isEmpty { return model.library.files.count }
+        if model.library.isActive(path), !model.library.loading, !model.library.files.isEmpty {
+            return model.library.files.count
+        }
         return state.folderCounts[path] ?? 0
     }
 
-    /// Gives each new folder a color. The feed paper calls it when the folder list changes.
     func assignColors() {
         state.assignColors(to: model.library.wikiPaths)
     }
 
-    /// Saves the number of files of the active folder after a scan.
     func recordFileCount() {
         guard !model.library.loading else { return }
         state.folderCounts[model.library.wikiPath] = model.library.files.count
     }
 
-    /// The + tab: adds folders with the Add Folder panel, then shows the tab
-    /// of the first new folder.
     func addFolder() {
         let before = model.library.wikiPaths
         model.library.chooseWiki()
@@ -211,213 +263,270 @@ final class FeedPaperModel {
         choose(.folder(model.library.wikiPath))
     }
 
-    /// A click on a tab.
-    ///
-    /// Today and Feeds show their list at once, because the scope menu on
-    /// the title holds their index. A click on the active Today or Feeds tab
-    /// shows All or All Unread. On another tab, a click on the active tab
-    /// moves between its index and its list, and a click on a new tab shows
-    /// its index, or the list or the tree of a tab without one.
-    func choose(_ tab: PaperTab) {
-        if tab == state.tab {
-            if tab.hasScopeMenu { showBase() } else { showsIndex = tab.hasIndex && !showsIndex }
-            return
-        }
-        guard enter(tab) else { return }
-        state.tab = tab
-        setScope(state.defaultScope(for: tab, root: model.library.vault.root.path, sessionFolders: model.agents.runner.folders()))
-        showsIndex = tab.hasIndex && !tab.hasScopeMenu
-    }
-
-    /// A pick on the index or the scope menu: the paper shows the list of the
-    /// scope. A capture scope shows on Today with the lens All, and a feed
-    /// scope shows on Feeds.
-    func pick(_ scope: PaperScope) {
-        switch scope {
-        case .today:
-            state.tab = .today
-            state.lens = .all
-        case .allUnread, .feed, .sources: state.tab = .feeds
-        case .folder, .sessions: break
-        }
-        setScope(scope)
-        showsIndex = false
-    }
-
-    func pickLens(_ lens: TodayLens) {
-        if state.tab != .today { state.tab = .today }
-        setScope(.today(section: nil))
-        if state.lens != lens { today.clearSelection() }
-        state.lens = lens
-        showsIndex = false
-    }
-
-    func showSources(address: String? = nil) {
-        sourcesAddress = address
-        pick(.sources)
-    }
-
-    /// Shows Sources with the cursor in its address field, for Add Feed.
-    func addFeed() {
-        showSources()
-        addressRequest = UUID()
-    }
-
-    // MARK: - Keyboard
-
-    /// The rows of the index of the active tab that the keyboard can pick.
-    var indexEntries: [IndexEntry] {
-        IndexEntry.entries(tab: state.tab, sections: model.notes.folders(), feeds: model.feeds.feeds.map(\.id),
-                           sessionFolders: model.agents.runner.folders())
-    }
-
-    /// The row of the index for the list that shows.
-    var currentEntry: IndexEntry {
-        IndexEntry.current(scope: state.scope, lens: state.lens)
-    }
-
-    func moveIndexCursor(_ delta: Int) {
-        indexCursor = indexEntries.step(from: indexCursor, by: delta)
-    }
-
-    func pickIndexCursor() {
-        guard let indexCursor else { return }
-        pick(indexCursor)
-    }
-
-    func pick(_ entry: IndexEntry) {
-        switch entry {
-        case .scope(let scope): pick(scope)
-        case .lens(let lens): pickLens(lens)
-        }
-    }
-
-    /// Escape on the list: the list goes back to the first scope of its tab, All or All Unread.
-    func showBase() {
-        guard let entry = state.baseEntry else {
-            showsIndex = false
-            return
-        }
-        pick(entry)
-    }
-
-    /// Shows the index of the active tab, after Left Arrow.
-    func showIndex() {
-        guard state.tab.hasIndex else { return }
-        showsIndex = true
-    }
-
-    /// Shows the row of the index before or after the list, after `[` or `]`.
-    func cycleScope(_ delta: Int) {
-        guard let entry = IndexEntry.cycle(currentEntry, by: delta, in: indexEntries) else { return }
-        pick(entry)
-    }
-
-    /// Command and a number key shows the tab with that number, at its
-    /// default scope. Command-1 is the first tab of the column.
-    func numberKey(_ number: Int) {
-        guard tabs.indices.contains(number - 1) else { return }
-        let tab = tabs[number - 1]
-        guard enter(tab) else { return }
-        state.tab = tab
-        setScope(state.defaultScope(for: tab, root: model.library.vault.root.path, sessionFolders: model.agents.runner.folders()))
-        showsIndex = false
-    }
-
-    /// Escape, or Back to the List.
-    func showList() {
-        showsIndex = false
-    }
-
-    /// Puts the cursor in the capture field of Today.
-    func newCapture() {
-        if state.tab != .today || !state.scope.showsCaptures {
-            state.tab = .today
-            setScope(.today(section: nil))
-        }
-        showsIndex = false
-        today.query = ""
-        today.clearSelection()
-        composerRequest = UUID()
-    }
-
-    /// Sets the color of the active folder tab.
     func setTabColor(_ color: TabColor) {
         guard case .folder(let path) = state.tab else { return }
         state.folderColors[path] = color
     }
 
-    // MARK: - Folder Tree
+    // MARK: - Navigation
 
-    /// The rows of the tree of the active folder that show.
-    var treeRows: [FolderTreeRow] {
-        FolderTree.rows(paths: model.library.files.map(\.relativePath), folders: model.library.folders, root: model.library.wikiPath,
-                        expanded: Set(state.expandedFolders))
+    /// Selects a left-edge tab and navigates to its root folder.
+    func choose(_ tab: PaperTab) {
+        guard enter(tab) else { return }
+        let root = router.root(for: tab)
+        if state.tab == tab && currentFolder == root { return }
+        navigate(to: root, tab: tab)
     }
 
-    /// The row under the cursor of the tree: the row that the reader moved
-    /// to, or the first row.
-    func treeCursor(in rows: [FolderTreeRow]) -> String? {
-        if let cursor = treeCursors[state.tab], rows.contains(where: { $0.id == cursor }) { return cursor }
-        return rows.first?.id
+    /// Opens a folder node, pushing it onto `history` and syncing the active tab.
+    func openFolder(_ folder: NodeID) {
+        if case .disk(let root, _) = folder {
+            guard enter(.folder(root)) else { return }
+        }
+        let targetTab = router.tab(for: folder)
+        navigate(to: folder, tab: targetTab)
     }
 
-    /// An arrow key or Return on the tree.
-    func treeKey(_ key: FolderTreeKey) {
-        let rows = treeRows
-        perform(FolderTree.action(key, cursor: treeCursor(in: rows), rows: rows), in: rows)
+    /// Navigates backward in `history`.
+    @discardableResult
+    func goBack() -> Bool {
+        guard let target = history.back() else { return false }
+        syncAfterHistoryMove(to: target)
+        return true
     }
 
-    /// A click on a row of the tree: a folder opens or closes, and a file opens as a file paper.
-    func clickTreeRow(_ row: FolderTreeRow) {
-        treeCursors[state.tab] = row.id
-        perform(FolderTree.action(.enter, cursor: row.id, rows: [row]), in: [row])
+    /// Navigates forward in `history`.
+    @discardableResult
+    func goForward() -> Bool {
+        guard let target = history.forward() else { return false }
+        syncAfterHistoryMove(to: target)
+        return true
     }
 
-    func toggleFolder(_ row: FolderTreeRow) {
-        perform(row.expanded ? .collapse(row.id) : .expand(row.id), in: [row])
+    /// Navigates up to the parent folder when inside a subfolder.
+    @discardableResult
+    func goUp() -> Bool {
+        guard let parent = router.parent(of: currentFolder) else { return false }
+        openFolder(parent)
+        return true
     }
 
-    private func perform(_ action: FolderTreeAction, in rows: [FolderTreeRow]) {
-        switch action {
-        case .select(let id):
-            treeCursors[state.tab] = id
-        case .expand(let id):
-            setExpanded(id, true)
-        case .collapse(let id):
-            setExpanded(id, false)
-        case .openFile(let id):
-            guard let row = rows.first(where: { $0.id == id }) else { return }
-            model.files.openFile(row.path)
-        case .none:
-            break
+    /// Command and a number key opens the tab at that 1-based index.
+    func numberKey(_ number: Int) {
+        guard tabs.indices.contains(number - 1) else { return }
+        choose(tabs[number - 1])
+    }
+
+    /// Opens a folder node in place or a file node as a reader paper.
+    func open(_ node: Node) {
+        selectedNode = node.id
+        switch node.kind {
+        case .folder:
+            openFolder(node.id)
+        case .file(let fileKind):
+            openFile(fileKind, nodeID: node.id)
         }
     }
 
-    private func setExpanded(_ id: String, _ open: Bool) {
-        state.expandedFolders.removeAll { $0 == id }
-        if open { state.expandedFolders.append(id) }
+    func openFile(_ fileKind: FileKind, nodeID: NodeID? = nil) {
+        switch fileKind {
+        case .article(let id):
+            if let article = model.feeds.article(id) {
+                model.articleActions.openAsPaper(article)
+            } else {
+                model.papers.open(.article(id))
+            }
+        case .note(let id):
+            model.papers.open(.note(id))
+        case .session(let id):
+            if let uuid = UUID(uuidString: id) {
+                model.papers.open(.session(uuid))
+            }
+        case .sources:
+            showSources()
+        case .browser(let id):
+            model.papers.open(.browser(id: id, initialURL: nil))
+        case .disk(let url):
+            if case .disk(let root, let relative) = nodeID {
+                if !model.library.isActive(root) {
+                    model.library.changeWiki(to: root)
+                }
+                model.files.openRunFile(relative, in: root)
+            } else {
+                let root = model.library.vault.root.path
+                let path = url.standardizedFileURL.resolvingSymlinksInPath().path
+                if path.hasPrefix(root + "/") {
+                    model.files.openFile(String(path.dropFirst(root.count + 1)))
+                } else {
+                    NSWorkspace.shared.open(url)
+                }
+            }
+        }
+    }
+
+    /// Opens Sources as a paper, optionally pre-filling a site or feed address.
+    func showSources(address: String? = nil) {
+        sourcesAddress = address
+        model.papers.open(.sources)
+    }
+
+    /// Opens Sources with focus in its address field.
+    func addFeed() {
+        showSources()
+        addressRequest = UUID()
+    }
+
+    /// Navigates to Today (or keeps the current Notes folder) and focuses the quick-capture bar.
+    func newCapture() {
+        if !router.supportsCapture(in: currentFolder) {
+            choose(.today)
+        }
+        today.query = ""
+        today.clearSelection()
+        selectedNode = nil
+        composerRequest = UUID()
+    }
+
+    /// Returns the `notes.folder` target for a newly captured note in the current folder.
+    var captureNoteFolder: String {
+        currentFolder.noteFolderPath ?? Note.defaultFolder
+    }
+
+    /// Creates a note subfolder under the current `Notes/` folder (or under `Notes`).
+    @discardableResult
+    func createNoteFolder(named name: String) -> NodeID {
+        let base = currentFolder.noteFolderPath ?? Note.defaultFolder
+        let full = base + "/" + name
+        router.database.registerNoteFolder(full)
+        let id = NodeID.noteFolder(full)
+        openFolder(id)
+        return id
+    }
+
+    /// Creates a real directory on disk under the current disk folder.
+    @discardableResult
+    func createDiskFolder(named name: String) throws -> NodeID {
+        guard case .disk(let root, let relative) = currentFolder,
+              let parentURL = router.disk.url(for: currentFolder) else {
+            throw PiperError("No disk folder is open.")
+        }
+        let targetURL = parentURL.appendingPathComponent(name, isDirectory: true)
+        if FileManager.default.fileExists(atPath: targetURL.path) {
+            throw PiperError("A folder named “\(name)” already exists.")
+        }
+        try FileManager.default.createDirectory(at: targetURL, withIntermediateDirectories: false)
+        let childRelative = relative.isEmpty ? name : relative + "/" + name
+        diskRevision += 1
+        model.library.reload()
+        let id = NodeID.disk(root: root, relative: childRelative)
+        openFolder(id)
+        return id
+    }
+
+    /// Moves a disk file to the macOS Trash and refreshes the folder view.
+    func trashDiskFile(at url: URL) {
+        do {
+            try FileManager.default.trashItem(at: url, resultingItemURL: nil)
+            diskRevision += 1
+            model.library.reload()
+            model.messages.show("Moved “\(url.lastPathComponent)” to Trash")
+        } catch {
+            model.messages.report(error)
+        }
+    }
+
+    /// Returns the currently focused node as a `TodayItem` when it is a note or article,
+    /// checking the focused reader paper first, then `selectedNode`.
+    func focusedTodayItem() -> TodayItem? {
+        if let focused = marks.focusedPaper {
+            switch focused {
+            case .note(let id):
+                return model.notes.note(id: id).map(TodayItem.note)
+            case .article(let id):
+                guard let article = model.feeds.article(id) else { return nil }
+                return .article(article, feed: model.feeds.feed(article.feedID))
+            default:
+                break
+            }
+        }
+        guard let selectedNode else { return nil }
+        return todayItem(for: selectedNode)
+    }
+
+    /// Converts a virtual note or article `NodeID` into a `TodayItem`.
+    func todayItem(for nodeID: NodeID) -> TodayItem? {
+        guard case .virtual(let path) = nodeID else { return nil }
+        if path.hasPrefix("note/") {
+            let id = String(path.dropFirst("note/".count))
+            return model.notes.note(id: id).map(TodayItem.note)
+        }
+        if path.hasPrefix("article/") {
+            let id = String(path.dropFirst("article/".count))
+            guard let article = model.feeds.article(id) else { return nil }
+            return .article(article, feed: model.feeds.feed(article.feedID))
+        }
+        return nil
+    }
+
+    /// Returns the focused disk file URL, checking the focused `.file` paper then `selectedNode`.
+    func focusedDiskURL() -> URL? {
+        if marks.focusedPaper == .file, let document = model.files.currentDocument {
+            return try? model.library.vault.containedURL(document.id)
+        }
+        guard case .disk = selectedNode else { return nil }
+        return router.disk.url(for: selectedNode!)
+    }
+
+    /// Returns all known folder nodes for the `Go to File` prompt.
+    func allFolderNodes() -> [Node] {
+        var result: [Node] = [
+            Node(id: .today, title: "Today", kind: .folder),
+            Node(id: .notes, title: "Notes", kind: .folder),
+            Node(id: .saved, title: "Saved", kind: .folder),
+            Node(id: .favorites, title: "Favorites", kind: .folder),
+            Node(id: .feeds, title: "Feeds", kind: .folder),
+            Node(id: .feedsUnread, title: "Unread", subtitle: "Feeds", kind: .folder)
+        ]
+        if !model.agents.runner.sessions.isEmpty {
+            result.append(Node(id: .agents, title: "Agents", kind: .folder))
+        }
+        for folder in router.database.allNoteFolders() where folder != Note.defaultFolder {
+            result.append(Node(id: .noteFolder(folder), title: folder, subtitle: "Notes", kind: .folder))
+        }
+        for feed in model.feeds.feeds {
+            result.append(Node(id: .feed(feed.id), title: feed.title, subtitle: "Feeds", kind: .folder))
+        }
+        for path in model.library.wikiPaths {
+            result.append(Node(id: .disk(root: path, relative: ""), title: URL(fileURLWithPath: path).lastPathComponent, subtitle: "Folder", kind: .folder))
+        }
+        return result
     }
 
     // MARK: - Private
 
-    /// Shows a scope. A move to another scope clears the search and the selection.
-    private func setScope(_ scope: PaperScope) {
-        let old = state.scope
-        if old != scope {
-            selectedArticle = nil
-            listKeys = []
-            today.query = ""
-            today.clearSelection()
-        }
-        state.scope = scope
+    private func navigate(to folder: NodeID, tab: PaperTab) {
+        history.push(folder)
+        selectedNode = nil
+        var next = state
+        next.tab = tab
+        next.currentFolder = folder
+        state = next
     }
 
-    /// Prepares a tab before it shows. The folder of a folder tab becomes the
-    /// active folder, because Piper scans one folder at a time.
+    private func syncAfterHistoryMove(to folder: NodeID) {
+        if case .disk(let root, _) = folder, !model.library.isActive(root) {
+            model.library.changeWiki(to: root)
+        }
+        selectedNode = nil
+        var next = state
+        next.tab = router.tab(for: folder)
+        next.currentFolder = folder
+        state = next
+    }
+
     private func enter(_ tab: PaperTab) -> Bool {
-        guard case .folder(let path) = tab, path != model.library.wikiPath else { return true }
+        guard case .folder(let path) = tab, !model.library.isActive(path) else { return true }
         model.library.changeWiki(to: path)
-        return model.library.wikiPath == path
+        return model.library.isActive(path)
     }
 }

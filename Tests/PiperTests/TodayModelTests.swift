@@ -51,7 +51,7 @@ final class TodayModelTests: XCTestCase {
     /// The first line of the capture field sits at its vertical center: the
     /// middle of the lowercase letters is as far from the top as from the bottom.
     func testTheFirstLineOfTheCaptureFieldIsAtItsCenter() {
-        let field = TodayView.Metrics.self
+        let field = FolderPaperView.Metrics.self
         let middle = CaptureEditor.Metrics.firstLineMiddle(textInset: field.composerInset)
         XCTAssertEqual(middle, field.composerHeight / 2, accuracy: 0.01)
         XCTAssertGreaterThan(field.composerInset.height, 0)
@@ -60,14 +60,14 @@ final class TodayModelTests: XCTestCase {
     /// Hide in Today turns the feed off, so its articles leave Today, and offers Undo.
     func testHideInTodayTurnsTheFeedOffWithUndo() throws {
         let feed = "https://f.example/feed"
-        XCTAssertEqual(today.list(lens: .all, scope: .today(section: nil)).groups.flatMap(\.items).count, 2)
+        XCTAssertEqual(today.list(lens: .all).groups.flatMap(\.items).count, 2)
         today.hideInToday(feed: feed)
         XCTAssertEqual(model.feeds.feed(feed)?.mode, .off)
         XCTAssertEqual(today.undo?.message, "Hid Fieldstone Weekly in Today")
-        XCTAssertTrue(today.list(lens: .all, scope: .today(section: nil)).groups.isEmpty)
+        XCTAssertTrue(today.list(lens: .all).groups.isEmpty)
         today.runUndo()
         XCTAssertEqual(model.feeds.feed(feed)?.mode, .on)
-        XCTAssertEqual(today.list(lens: .all, scope: .today(section: nil)).groups.flatMap(\.items).count, 2)
+        XCTAssertEqual(today.list(lens: .all).groups.flatMap(\.items).count, 2)
     }
 
     // MARK: - Row Time
@@ -228,18 +228,18 @@ final class TodayModelTests: XCTestCase {
     // MARK: - List & Counts
 
     func testTheListIsBuiltAgainOnlyWhenAnInputChanges() throws {
-        let first = today.list(lens: .all, scope: .today(section: nil))
+        let first = today.list(lens: .all)
         let builds = today.builds
         today.select(first.order[0])
-        today.move(1, extending: true, in: today.list(lens: .all, scope: .today(section: nil)).order)
-        _ = today.list(lens: .all, scope: .today(section: nil))
+        today.move(1, extending: true, in: today.list(lens: .all).order)
+        _ = today.list(lens: .all)
         XCTAssertEqual(today.builds, builds)
         _ = try note("Crane 3 is down")
-        XCTAssertEqual(today.list(lens: .all, scope: .today(section: nil)).groups.flatMap(\.items).count, 3)
+        XCTAssertEqual(today.list(lens: .all).groups.flatMap(\.items).count, 3)
         XCTAssertEqual(today.builds, builds + 1)
-        _ = today.list(lens: .notes, scope: .today(section: nil))
+        _ = today.list(lens: .notes)
         today.query = "crane"
-        _ = today.list(lens: .notes, scope: .today(section: nil))
+        _ = today.list(lens: .notes)
         XCTAssertEqual(today.builds, builds + 3)
     }
 
@@ -260,9 +260,9 @@ final class TodayModelTests: XCTestCase {
     func testAnOpenedArticleStaysUntilTheListShowsAgain() throws {
         today.open(article: "one")
         model.articleActions.setRead(true, ids: ["one"], undoable: false)
-        XCTAssertTrue(today.list(lens: .all, scope: .today(section: nil)).order.contains(.article("one")))
+        XCTAssertTrue(today.list(lens: .all).order.contains(.article("one")))
         today.resetKeeping()
-        XCTAssertFalse(today.list(lens: .all, scope: .today(section: nil)).order.contains(.article("one")))
+        XCTAssertFalse(today.list(lens: .all).order.contains(.article("one")))
     }
 
     // MARK: - Verbs

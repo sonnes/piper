@@ -1,32 +1,128 @@
 import AppKit
+import Observation
+import PiperDatabase
 import SwiftUI
 import Vault
+
+/// A tokenized prompt that runs inline inside the command palette's search field.
+enum PalettePromptKind: Equatable, Hashable, Sendable {
+    case goToFile
+    case newNote
+    case newFolder
+    case addFeed
+    case moveTo
+}
+
+/// Configuration for an active inline prompt token in the command palette.
+struct PalettePrompt: Equatable, Sendable {
+    let kind: PalettePromptKind
+    let title: String
+    let placeholder: String
+    let note: String?
+
+    init(kind: PalettePromptKind, title: String, placeholder: String, note: String? = nil) {
+        self.kind = kind
+        self.title = title
+        self.placeholder = placeholder
+        self.note = note
+    }
+}
+
+/// Mutable state of the command palette: query, active prompt token, inline refusal, and row selection.
+@MainActor @Observable
+final class PaletteState {
+    var query = ""
+    var activePrompt: PalettePrompt?
+    var refusal: String?
+    var selection = 0
+
+    init(initialPrompt: PalettePrompt? = nil) {
+        self.activePrompt = initialPrompt
+    }
+
+    func enter(_ prompt: PalettePrompt) {
+        activePrompt = prompt
+        query = ""
+        refusal = nil
+        selection = 0
+    }
+
+    func updateQuery(_ value: String) {
+        query = value
+        refusal = nil
+        selection = 0
+    }
+
+    /// Shows an inline refusal warning without dismissing the palette or clearing the prompt.
+    func refuse(_ message: String) {
+        refusal = message
+    }
+
+    /// Exits the active prompt back to the main palette when Backspace is pressed on an empty query.
+    /// Returns true if the event was handled.
+    func handleBackspace() -> Bool {
+        guard activePrompt != nil, query.isEmpty else { return false }
+        activePrompt = nil
+        refusal = nil
+        selection = 0
+        return true
+    }
+
+    /// Exits the active prompt back to the main palette. Returns true if a prompt was exited;
+    /// returns false when already in the main palette so the caller can dismiss the panel.
+    func handleEscape() -> Bool {
+        guard activePrompt != nil else { return false }
+        activePrompt = nil
+        query = ""
+        refusal = nil
+        selection = 0
+        return true
+    }
+}
 
 /// A command that the palette lists, with the shortcut of its menu item.
 struct PaletteCommand: Identifiable {
     var id: String { title }
     let title: String
     let shortcut: String
+    let prompt: PalettePrompt?
     let run: () -> Void
+
+    init(title: String, shortcut: String, prompt: PalettePrompt? = nil, run: @escaping () -> Void) {
+        self.title = title
+        self.shortcut = shortcut
+        self.prompt = prompt
+        self.run = run
+    }
 }
 
-/// The command palette over a paper: Go > Go to File, Command-K.
-///
-/// The design copies the palette of Hubble.md. Text finds files by name, text
-/// of three characters or more also finds lines in files, and text that starts
-/// with `/` lists the commands.
+/// Callbacks supplied by `CommandRunner` to execute tokenized prompt actions and open chosen results.
+struct PaletteActions {
+    let openDiskFile: (String) -> Void
+    let openSearchHit: (SearchHit) -> Void
+    let openNode: (Node) -> Void
+    let openNewBrowser: () -> Void
+    let folderNodes: () -> [Node]
+    let moveTargets: (String) -> [FileTarget]
+    /// Returns nil on success (dismissing the palette), or a refusal message to show inline.
+    let submitPrompt: (PalettePromptKind, String, PaletteResults.Row?) -> String?
+}
+
+/// The command palette over a paper: `⌘P` (Go to File) and `⇧⌘P` (Command Palette).
 @MainActor
 final class CommandPaletteController {
     private var panel: PalettePanel?
+    private let database: PiperDatabase?
     private let library: Library
     private let files: FileEditor
 
-    init(library: Library, files: FileEditor) {
+    init(database: PiperDatabase?, library: Library, files: FileEditor) {
+        self.database = database
         self.library = library
         self.files = files
     }
 
-    func toggle(over window: NSWindow, commands: [PaletteCommand], open: @escaping (String) -> Void) {
+    func toggle(over window: NSWindow, initialPrompt: PalettePrompt? = nil, commands: [PaletteCommand], actions: PaletteActions) {
         if let panel, panel.isVisible {
             close()
             return
@@ -39,14 +135,16 @@ final class CommandPaletteController {
         panel.hasShadow = true
         panel.isReleasedWhenClosed = false
         panel.onResign = { [weak self] in self?.close() }
-        let view = CommandPaletteView(library: library, files: files, commands: commands, open: { [weak self] path in
-            self?.close()
-            open(path)
-        }, run: { [weak self] command in
-            self?.close()
-            PaletteRecents.add(command.title)
-            command.run()
-        }, close: { [weak self] in self?.close() })
+        let state = PaletteState(initialPrompt: initialPrompt)
+        let view = CommandPaletteView(
+            state: state,
+            database: database,
+            library: library,
+            files: files,
+            commands: commands,
+            actions: actions,
+            close: { [weak self] in self?.close() }
+        )
         panel.contentView = NSHostingView(rootView: view)
         let frame = window.frame
         panel.setFrameOrigin(NSPoint(x: frame.midX - CommandPaletteController.Metrics.size.width / 2,
@@ -67,26 +165,28 @@ final class CommandPaletteController {
 
 extension CommandPaletteController {
     enum Metrics {
-        static let size = NSSize(width: 560, height: 380)
-        /// The space between the top of the paper and the palette.
+        static let size = NSSize(width: 560, height: 396)
         static let topInset: CGFloat = 90
         static let cornerRadius: CGFloat = 12
         static let queryFontSize = PiperTheme.PaperSize.row
         static let fileLimit = 20
-        /// The most files that the line search lists.
+        static let searchHitLimit = 20
         static let contentFileLimit = 50
-        static let commandLimit = 4
+        static let commandLimit = 6
         static let recentLimit = 8
-        /// The space from the edge of the palette to its text.
         static let textInset: CGFloat = 14
-        /// The space from the edge of the palette to the fill of a row. The row
-        /// pads its text by the rest of `textInset`.
         static let rowInset = textInset - PickRow.Metrics.horizontalPadding
         static let queryVerticalPadding: CGFloat = 12
+        static let querySpacing: CGFloat = 8
+        static let tokenPadding = EdgeInsets(top: 3, leading: 9, bottom: 3, trailing: 9)
+        static let tokenRadius: CGFloat = 6
+        static let noteBottomPadding: CGFloat = 8
+        static let refusalSpacing: CGFloat = 6
+        static let refusalVerticalPadding: CGFloat = 8
+        static let refusalFill = PiperTheme.danger.opacity(0.1)
         static let listVerticalPadding: CGFloat = 4
         static let sectionTop: CGFloat = 8
         static let sectionBottom: CGFloat = 3
-        /// The pause after a keystroke before the palette searches the lines of the files.
         static let lineSearchDelay = Duration.milliseconds(150)
     }
 }
@@ -117,25 +217,36 @@ enum PaletteRecents {
 /// The rows of the palette for a query. The view and the tests share it.
 struct PaletteResults {
     enum Row: Identifiable {
+        case searchHit(SearchHit)
+        case node(Node)
         case file(VaultFile)
         case line(VaultFile, PaletteSearch.Excerpt)
         case command(PaletteCommand)
+        case target(FileTarget)
+        case newBrowser
 
         var id: String {
             switch self {
+            case .searchHit(let hit): return "hit:\(hit.kind.rawValue):\(hit.refID)"
+            case .node(let node): return "node:\(node.id)"
             case .file(let file): return "file:" + file.id
             case .line(let file, let excerpt): return "line:\(file.id):\(excerpt.line)"
             case .command(let command): return "command:" + command.title
+            case .target(let target): return "target:\(target.title):\(target.detail)"
+            case .newBrowser: return "action:new-browser"
             }
         }
     }
 
+    var hits: [Row] = []
     var files: [Row] = []
+    var folders: [Row] = []
     var lines: [Row] = []
     var commands: [Row] = []
-    var all: [Row] { files + lines + commands }
+    var targets: [Row] = []
+    var all: [Row] { hits + files + folders + lines + commands + targets }
 
-    /// Ranks the files and the commands. `recent` lists the files to show first for an empty query.
+    /// Ranks disk files and commands in the main palette. `recent` lists files to show first when empty.
     static func rank(_ query: String, files: [VaultFile], recent: [String], commands: [PaletteCommand],
                      recentCommands: [String]) -> PaletteResults {
         var results = PaletteResults()
@@ -148,6 +259,9 @@ struct PaletteResults {
         if trimmed.isEmpty {
             let byID = Dictionary(files.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
             results.files = recent.compactMap { byID[$0] }.prefix(CommandPaletteController.Metrics.fileLimit).map(Row.file)
+            results.commands = rankCommands("", commands, recent: recentCommands)
+                .prefix(CommandPaletteController.Metrics.commandLimit)
+                .map(Row.command)
             return results
         }
         var scored: [(file: VaultFile, score: Double)] = []
@@ -165,6 +279,56 @@ struct PaletteResults {
             .prefix(CommandPaletteController.Metrics.commandLimit)
             .map(Row.command)
         return results
+    }
+
+    /// Searches FTS5 (`PiperDatabase.search`), mounted disk files, folders, and `New Browser`
+    /// for the `Go to File` tokenized prompt.
+    static func goToFile(_ query: String, database: PiperDatabase?, files: [VaultFile],
+                         folders: [Node], recent: [String]) -> PaletteResults {
+        var results = PaletteResults()
+        let trimmed = query.trimmingCharacters(in: .whitespacesAndNewlines)
+        if trimmed.isEmpty {
+            let byID = Dictionary(files.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
+            results.files = recent.compactMap { byID[$0] }.prefix(CommandPaletteController.Metrics.fileLimit).map(Row.file)
+            results.folders = Array(folders.prefix(CommandPaletteController.Metrics.fileLimit)).map(Row.node) + [.newBrowser]
+            return results
+        }
+        if let database, let fts = ftsQuery(for: trimmed),
+           let searchHits = try? database.search(fts, limit: CommandPaletteController.Metrics.searchHitLimit) {
+            results.hits = searchHits.map(Row.searchHit)
+        }
+        var scoredFiles: [(file: VaultFile, score: Double)] = []
+        for file in files {
+            let score = PaletteSearch.score(trimmed, path: file.id, title: file.title)
+            if score > 0 { scoredFiles.append((file, score)) }
+        }
+        scoredFiles.sort { lhs, rhs in
+            if lhs.score != rhs.score { return lhs.score > rhs.score }
+            return lhs.file.id.localizedStandardCompare(rhs.file.id) == .orderedAscending
+        }
+        results.files = scoredFiles.prefix(CommandPaletteController.Metrics.fileLimit).map { Row.file($0.file) }
+
+        var scoredFolders: [(node: Node, score: Double)] = []
+        for folder in folders {
+            let score = PaletteSearch.score(trimmed, folder.title)
+            if score > 0 { scoredFolders.append((folder, score)) }
+        }
+        scoredFolders.sort { $0.score > $1.score }
+        var folderRows = scoredFolders.prefix(CommandPaletteController.Metrics.fileLimit).map { Row.node($0.node) }
+        if PaletteSearch.score(trimmed, "New Browser") > 0 {
+            folderRows.append(.newBrowser)
+        }
+        results.folders = folderRows
+        return results
+    }
+
+    /// Converts free-form user text into a safe FTS5 prefix query.
+    static func ftsQuery(for query: String) -> String? {
+        let tokens = query
+            .components(separatedBy: CharacterSet.alphanumerics.inverted)
+            .filter { !$0.isEmpty }
+        guard !tokens.isEmpty else { return nil }
+        return tokens.map { "\"\($0)\"*" }.joined(separator: " ")
     }
 
     /// The lines in the text files that hold the query.
@@ -196,75 +360,179 @@ struct PaletteResults {
 }
 
 private struct CommandPaletteView: View {
+    @Bindable var state: PaletteState
+    let database: PiperDatabase?
     let library: Library
     let files: FileEditor
     let commands: [PaletteCommand]
-    let open: (String) -> Void
-    let run: (PaletteCommand) -> Void
+    let actions: PaletteActions
     let close: () -> Void
 
-    @State private var query = ""
-    @State private var selection = 0
     @State private var lines: [PaletteResults.Row] = []
     @FocusState private var focused: Bool
 
+    private typealias Metrics = CommandPaletteController.Metrics
+
     private var results: PaletteResults {
-        var results = PaletteResults.rank(query, files: library.files,
-                                          recent: files.workspace.history.reversed().map(\.path),
-                                          commands: commands, recentCommands: PaletteRecents.titles())
-        results.lines = lines
-        return results
+        if let prompt = state.activePrompt {
+            switch prompt.kind {
+            case .goToFile:
+                return PaletteResults.goToFile(
+                    state.query,
+                    database: database,
+                    files: library.files,
+                    folders: actions.folderNodes(),
+                    recent: files.workspace.history.reversed().map(\.path)
+                )
+            case .moveTo:
+                var res = PaletteResults()
+                res.targets = actions.moveTargets(state.query).map(PaletteResults.Row.target)
+                return res
+            case .newNote, .newFolder, .addFeed:
+                return PaletteResults()
+            }
+        }
+        var res = PaletteResults.rank(
+            state.query,
+            files: library.files,
+            recent: files.workspace.history.reversed().map(\.path),
+            commands: commands,
+            recentCommands: PaletteRecents.titles()
+        )
+        res.lines = lines
+        return res
+    }
+
+    private var placeholder: String {
+        state.activePrompt?.placeholder ?? "Search files, or type / for commands"
     }
 
     var body: some View {
-        let results = results
-        let rows = results.all
-        VStack(spacing: 0) {
-            TextField("Go to file, or type / for commands", text: $query)
-                .textFieldStyle(.plain)
-                .font(PiperTheme.paperUI(CommandPaletteController.Metrics.queryFontSize))
-                .padding(.horizontal, CommandPaletteController.Metrics.textInset)
-                .padding(.vertical, CommandPaletteController.Metrics.queryVerticalPadding)
-                .focused($focused)
-                .onKeyPress(.downArrow) { move(1, in: rows); return .handled }
-                .onKeyPress(.upArrow) { move(-1, in: rows); return .handled }
-                .onKeyPress(.escape) { close(); return .handled }
-                .onSubmit { choose(rows.indices.contains(selection) ? rows[selection] : nil) }
+        let currentResults = results
+        let rows = currentResults.all
+        VStack(alignment: .leading, spacing: 0) {
+            searchBar(rows: rows)
+            if let note = state.activePrompt?.note {
+                Text(note)
+                    .font(PiperTheme.paperUI(.body))
+                    .foregroundStyle(PiperTheme.paperFaint)
+                    .padding(.horizontal, Metrics.textInset)
+                    .padding(.bottom, Metrics.noteBottomPadding)
+            }
+            if let refusal = state.refusal {
+                HStack(spacing: Metrics.refusalSpacing) {
+                    Image(systemName: "exclamationmark.triangle.fill")
+                        .foregroundStyle(PiperTheme.danger)
+                    Text(refusal)
+                        .font(PiperTheme.paperUI(.body))
+                        .foregroundStyle(PiperTheme.danger)
+                        .lineLimit(2)
+                    Spacer(minLength: 0)
+                }
+                .padding(.horizontal, Metrics.textInset)
+                .padding(.vertical, Metrics.refusalVerticalPadding)
+                .background(Metrics.refusalFill)
+            }
             Divider()
             ScrollViewReader { proxy in
                 ScrollView {
+                    let hitOffset = 0
+                    let fileOffset = currentResults.hits.count
+                    let folderOffset = fileOffset + currentResults.files.count
+                    let lineOffset = folderOffset + currentResults.folders.count
+                    let commandOffset = lineOffset + currentResults.lines.count
+                    let targetOffset = commandOffset + currentResults.commands.count
                     LazyVStack(alignment: .leading, spacing: 0) {
-                        section("Files", results.files, offset: 0)
-                        section("Lines", results.lines, offset: results.files.count)
-                        section("Commands", results.commands, offset: results.files.count + results.lines.count)
-                        if rows.isEmpty {
-                            Text(query.isEmpty ? "Type to find a file." : "No results")
+                        section("Library", currentResults.hits, offset: hitOffset)
+                        section("Files", currentResults.files, offset: fileOffset)
+                        section("Folders", currentResults.folders, offset: folderOffset)
+                        section("Lines", currentResults.lines, offset: lineOffset)
+                        section("Commands", currentResults.commands, offset: commandOffset)
+                        section("Destinations", currentResults.targets, offset: targetOffset)
+
+                        if rows.isEmpty, showsEmptyLabel {
+                            Text(emptyMessage)
                                 .foregroundStyle(PiperTheme.paperMuted)
-                                .padding(CommandPaletteController.Metrics.textInset)
+                                .padding(Metrics.textInset)
                         }
                     }
-                    .padding(.vertical, CommandPaletteController.Metrics.listVerticalPadding)
+                    .padding(.vertical, Metrics.listVerticalPadding)
                 }
-                .onChange(of: selection) { _, value in
+                .onChange(of: state.selection) { _, value in
                     if rows.indices.contains(value) { proxy.scrollTo(rows[value].id) }
                 }
             }
         }
-        .frame(width: CommandPaletteController.Metrics.size.width, height: CommandPaletteController.Metrics.size.height)
-        .background(.regularMaterial, in: RoundedRectangle(cornerRadius: CommandPaletteController.Metrics.cornerRadius))
-        .overlay(RoundedRectangle(cornerRadius: CommandPaletteController.Metrics.cornerRadius).strokeBorder(.separator))
+        .frame(width: Metrics.size.width, height: Metrics.size.height)
+        .background(.regularMaterial, in: RoundedRectangle(cornerRadius: Metrics.cornerRadius))
+        .overlay(RoundedRectangle(cornerRadius: Metrics.cornerRadius).strokeBorder(.separator))
         .onAppear { focused = true }
-        .onChange(of: query) { _, _ in selection = 0 }
-        .task(id: query) {
+        .onChange(of: state.query) { _, newValue in
+            state.refusal = nil
+            state.selection = 0
+            _ = newValue
+        }
+        .task(id: state.query) {
             lines = []
-            let text = query.trimmingCharacters(in: .whitespaces)
+            guard state.activePrompt == nil else { return }
+            let text = state.query.trimmingCharacters(in: .whitespaces)
             guard text.count >= PaletteSearch.minimumQueryLength, !text.hasPrefix("/") else { return }
-            try? await Task.sleep(for: CommandPaletteController.Metrics.lineSearchDelay)
+            try? await Task.sleep(for: Metrics.lineSearchDelay)
             guard !Task.isCancelled else { return }
-            let files = library.files
-            let found = await Task.detached { PaletteResults.lines(text, in: files) }.value
+            let diskFiles = library.files
+            let found = await Task.detached { PaletteResults.lines(text, in: diskFiles) }.value
             if !Task.isCancelled { lines = found }
         }
+    }
+
+    private func searchBar(rows: [PaletteResults.Row]) -> some View {
+        HStack(spacing: Metrics.querySpacing) {
+            if let prompt = state.activePrompt {
+                Text(prompt.title)
+                    .font(PiperTheme.paperUI(.body, weight: .semibold))
+                    .foregroundStyle(PiperTheme.onAccent)
+                    .padding(Metrics.tokenPadding)
+                    .background(PiperTheme.indigo, in: RoundedRectangle(cornerRadius: Metrics.tokenRadius, style: .continuous))
+                    .fixedSize()
+            }
+            TextField(placeholder, text: $state.query)
+                .textFieldStyle(.plain)
+                .font(PiperTheme.paperUI(Metrics.queryFontSize))
+                .focused($focused)
+                .onKeyPress(.downArrow) { move(1, in: rows); return .handled }
+                .onKeyPress(.upArrow) { move(-1, in: rows); return .handled }
+                .onKeyPress(.delete) {
+                    state.handleBackspace() ? .handled : .ignored
+                }
+                .onKeyPress(.escape) {
+                    if !state.handleEscape() { close() }
+                    return .handled
+                }
+                .onSubmit {
+                    submit(selected: rows.indices.contains(state.selection) ? rows[state.selection] : nil)
+                }
+        }
+        .padding(.horizontal, Metrics.textInset)
+        .padding(.vertical, Metrics.queryVerticalPadding)
+    }
+
+    private var showsEmptyLabel: Bool {
+        guard let prompt = state.activePrompt else { return true }
+        switch prompt.kind {
+        case .goToFile, .moveTo: return true
+        case .newNote, .newFolder, .addFeed: return false
+        }
+    }
+
+    private var emptyMessage: String {
+        if let prompt = state.activePrompt {
+            switch prompt.kind {
+            case .goToFile: return state.query.isEmpty ? "Type to search notes, articles, and files." : "No matching files."
+            case .moveTo: return "No matching destinations."
+            default: return ""
+            }
+        }
+        return state.query.isEmpty ? "Type to find a file." : "No results"
     }
 
     @ViewBuilder
@@ -273,30 +541,69 @@ private struct CommandPaletteView: View {
             Text(title)
                 .font(PiperTheme.paperUI(.body, weight: .semibold))
                 .foregroundStyle(PiperTheme.paperMuted)
-                .padding(.horizontal, CommandPaletteController.Metrics.textInset)
-                .padding(.top, CommandPaletteController.Metrics.sectionTop)
-                .padding(.bottom, CommandPaletteController.Metrics.sectionBottom)
+                .padding(.horizontal, Metrics.textInset)
+                .padding(.top, Metrics.sectionTop)
+                .padding(.bottom, Metrics.sectionBottom)
             ForEach(Array(rows.enumerated()), id: \.element.id) { index, row in
-                PaletteRow(row: row, selected: offset + index == selection)
-                    .padding(.horizontal, CommandPaletteController.Metrics.rowInset)
+                PaletteRow(row: row, selected: offset + index == state.selection)
+                    .padding(.horizontal, Metrics.rowInset)
                     .id(row.id)
                     .contentShape(Rectangle())
-                    .onTapGesture { choose(row) }
+                    .onTapGesture { submit(selected: row) }
             }
         }
     }
 
     private func move(_ step: Int, in rows: [PaletteResults.Row]) {
         guard !rows.isEmpty else { return }
-        selection = (selection + step + rows.count) % rows.count
+        state.selection = (state.selection + step + rows.count) % rows.count
     }
 
-    private func choose(_ row: PaletteResults.Row?) {
+    private func submit(selected: PaletteResults.Row?) {
+        if let prompt = state.activePrompt {
+            if prompt.kind == .goToFile, let selected {
+                choose(selected)
+                return
+            }
+            if let refusal = actions.submitPrompt(prompt.kind, state.query, selected) {
+                state.refuse(refusal)
+            } else {
+                close()
+            }
+            return
+        }
+        if let selected { choose(selected) }
+    }
+
+    private func choose(_ row: PaletteResults.Row) {
         switch row {
-        case .file(let file): open(file.id)
-        case .line(let file, _): open(file.id)
-        case .command(let command): run(command)
-        case nil: break
+        case .searchHit(let hit):
+            close()
+            actions.openSearchHit(hit)
+        case .node(let node):
+            close()
+            actions.openNode(node)
+        case .file(let file), .line(let file, _):
+            close()
+            actions.openDiskFile(file.id)
+        case .newBrowser:
+            close()
+            actions.openNewBrowser()
+        case .target:
+            if let prompt = state.activePrompt,
+               let refusal = actions.submitPrompt(prompt.kind, state.query, row) {
+                state.refuse(refusal)
+            } else {
+                close()
+            }
+        case .command(let command):
+            PaletteRecents.add(command.title)
+            if let prompt = command.prompt {
+                state.enter(prompt)
+            } else {
+                close()
+                command.run()
+            }
         }
     }
 }
@@ -331,25 +638,42 @@ private struct PaletteRow: View {
 
     private var icon: String {
         switch row {
+        case .searchHit(let hit): return hit.kind == .note ? "doc.text" : "newspaper"
+        case .node(let node): return node.isFolder ? "folder" : "doc.text"
         case .file: return "doc.text"
         case .line: return "text.magnifyingglass"
         case .command: return "command"
+        case .target(let target):
+            switch target {
+            case .noteFolder: return "folder"
+            case .folder: return "folder.badge.plus"
+            case .file: return "doc.append"
+            }
+        case .newBrowser: return "globe"
         }
     }
 
     private var title: String {
         switch row {
+        case .searchHit(let hit): return hit.title.isEmpty ? hit.body : hit.title
+        case .node(let node): return node.title
         case .file(let file), .line(let file, _): return file.title
         case .command(let command): return command.title
+        case .target(let target): return target.title
+        case .newBrowser: return "New Browser"
         }
     }
 
     private var detail: String {
         switch row {
+        case .searchHit(let hit): return hit.kind == .note ? "Note" : "Article"
+        case .node(let node): return node.subtitle ?? "Folder"
         case .file(let file), .line(let file, _):
             let folder = (file.id as NSString).deletingLastPathComponent
             return folder.isEmpty ? "" : folder
         case .command(let command): return command.shortcut
+        case .target(let target): return target.detail
+        case .newBrowser: return "Action"
         }
     }
 
@@ -367,7 +691,6 @@ extension PaletteRow {
     enum Metrics {
         static let iconWidth: CGFloat = 16
         static let spacing: CGFloat = 8
-        /// The space between the name of a file and a line of it.
         static let lineSpacing: CGFloat = 2
     }
 }

@@ -71,111 +71,215 @@ struct ReaderPaper: View {
     /// The header: what the paper shows at the left, and a floating toolbar
     /// of symbols at the right, as in the Apple apps.
     @ViewBuilder private var header: some View {
-        HStack(spacing: Metrics.headerSpacing) {
-            switch item {
-            case .note(let id): noteHeader(model.notes.note(id: id))
-            case .article(let id): articleHeader(model.feeds.article(id))
-            case .file: fileHeader
-            case .session(let id): sessionHeader(model.agents.runner.session(id))
-            case .newSession(let folder):
-                label("New Session in " + URL(fileURLWithPath: folder).lastPathComponent)
-                PaperToolbar { closeButton }
-            case .browser(let id, let initialURL):
-                browserHeader(id: id, initialURL: initialURL)
-            }
+        ViewThatFits(in: .horizontal) {
+            headerContent(compact: false, bare: false)
+            headerContent(compact: true, bare: false)
+            headerContent(compact: true, bare: true)
         }
         .font(PiperTheme.paperUI(.body, weight: .medium))
+    }
+
+    private func headerContent(compact: Bool, bare: Bool) -> some View {
+        HStack(spacing: Metrics.headerSpacing) {
+            switch item {
+            case .note(let id): noteHeader(model.notes.note(id: id), bare: bare)
+            case .article(let id): articleHeader(model.feeds.article(id), compact: compact, bare: bare)
+            case .file: fileHeader(compact: compact, bare: bare)
+            case .session(let id): sessionHeader(model.agents.runner.session(id), bare: bare)
+            case .newSession(let folder):
+                if !bare { label("New Session in " + URL(fileURLWithPath: folder).lastPathComponent) }
+                else { Spacer(minLength: 0) }
+                PaperToolbar { closeButton }
+            case .browser(let id, let initialURL):
+                browserHeader(id: id, initialURL: initialURL, compact: compact)
+            case .sources:
+                if !bare { label("Feeds › Sources") }
+                else { Spacer(minLength: 0) }
+                PaperToolbar { closeButton }
+            }
+        }
+    }
+
+    @ViewBuilder private var showAsMenu: some View {
+        if let kind = item.fileKind(in: model), let registry = desk?.viewers {
+            let available = registry.availableViewers(for: kind)
+            if available.count > 1 {
+                let current = activeViewer(for: kind, registry: registry)
+                Menu {
+                    ForEach(available, id: \.self) { viewer in
+                        Button {
+                            selectViewer(viewer, kind: kind, registry: registry)
+                        } label: {
+                            if viewer == current {
+                                Label(viewer.title, systemImage: "checkmark")
+                            } else {
+                                Text(viewer.title)
+                            }
+                        }
+                    }
+                } label: {
+                    Image(systemName: current.symbol)
+                        .font(.system(size: Metrics.toolbarGlyph, weight: .medium))
+                        .frame(width: Metrics.toolbarButton, height: Metrics.toolbarButton)
+                        .foregroundStyle(PiperTheme.paperInk)
+                }
+                .menuStyle(.borderlessButton)
+                .menuIndicator(.hidden)
+                .fixedSize()
+                .help("Show As")
+                .accessibilityLabel("Show As")
+            }
+        }
+    }
+
+    private func activeViewer(for kind: FileKind, registry: ViewerRegistry) -> ViewerID {
+        if let override = registry.selection(for: item), registry.availableViewers(for: kind).contains(override) {
+            return override
+        }
+        switch kind {
+        case .article(let id):
+            if let article = model.feeds.article(id), let url = URL(string: article.url) {
+                return model.articleTabs.tab(for: id, url: url) == .web ? .web : .reader
+            }
+        case .disk:
+            if model.files.showsFileSource, registry.availableViewers(for: kind).contains(.source) {
+                return .source
+            }
+        default:
+            break
+        }
+        return registry.viewer(for: item, kind: kind)
+    }
+
+    private func selectViewer(_ viewer: ViewerID, kind: FileKind, registry: ViewerRegistry) {
+        registry.select(viewer, for: item)
+        switch kind {
+        case .article(let id):
+            if let article = model.feeds.article(id), let url = URL(string: article.url) {
+                let tab: ArticleTab = viewer == .web ? .web : .reader
+                model.articleTabs.choose(tab, for: id, url: url)
+                if tab != .web { desk?.browsers.release(.article(id)) }
+            }
+        case .disk:
+            model.files.showsFileSource = viewer == .source
+        default:
+            break
+        }
     }
 
     private var closeButton: some View {
         PaperButton(title: "Put Back", symbol: "xmark", help: "Put the paper back · Escape", action: close)
     }
 
-    @ViewBuilder private func noteHeader(_ note: Note?) -> some View {
-        if let note {
+    @ViewBuilder private func noteHeader(_ note: Note?, bare: Bool) -> some View {
+        if !bare, let note {
             label([note.folder, RowTime.text(note.modifiedAt)].joined(separator: " · "))
         } else {
-            label("")
+            Spacer(minLength: 0)
         }
         PaperToolbar { closeButton }
     }
 
-    @ViewBuilder private func articleHeader(_ article: Article?) -> some View {
+    @ViewBuilder private func articleHeader(_ article: Article?, compact: Bool, bare: Bool) -> some View {
         if let article {
             let feed = model.feeds.feed(article.feedID)
             let favorite = article.isFavorite
             let read = article.read
-            if let feed, !feed.isSaved {
-                SiteIcon(favicons: model.favicons, host: feed.host, title: feed.title)
+            if !bare {
+                if let feed, !feed.isSaved {
+                    SiteIcon(favicons: model.favicons, host: feed.host, title: feed.title)
+                }
+                let text = compact
+                    ? (model.articleActions.source(of: article) ?? article.title)
+                    : [model.articleActions.source(of: article), RowTime.text(article.date)].compactMap { $0 }.joined(separator: " · ")
+                label(text)
+            } else {
+                Spacer(minLength: 0)
             }
-            label([model.articleActions.source(of: article), RowTime.text(article.date)].compactMap { $0 }.joined(separator: " · "))
             PaperToolbar {
-                PaperButton(title: read ? "Mark as Unread" : "Mark as Read",
-                            symbol: read ? "circle.fill" : "circle", active: !read,
-                            help: read ? "Mark as Unread · E" : "Mark as Read · E") {
-                    model.articleActions.setRead(!read, ids: [article.id], undoable: true)
+                if !bare {
+                    showAsMenu
+                    PaperButton(title: read ? "Mark as Unread" : "Mark as Read",
+                                symbol: read ? "circle.fill" : "circle", active: !read,
+                                help: read ? "Mark as Unread · E" : "Mark as Read · E") {
+                        model.articleActions.setRead(!read, ids: [article.id], undoable: true)
+                    }
+                    PaperButton(title: favorite ? "Remove Favorite" : "Favorite",
+                                symbol: favorite ? "star.fill" : "star", active: favorite, tint: PiperTheme.star,
+                                help: favorite ? "Remove Favorite · K" : "Favorite · K") {
+                        model.articleActions.toggleFavorite(article)
+                    }
+                    PaperToolbarDivider()
                 }
-                PaperButton(title: favorite ? "Remove Favorite" : "Favorite",
-                            symbol: favorite ? "star.fill" : "star", active: favorite, tint: PiperTheme.star,
-                            help: favorite ? "Remove Favorite · K" : "Favorite · K") {
-                    model.articleActions.toggleFavorite(article)
-                }
-                PaperToolbarDivider()
                 closeButton
             }
         } else {
-            label("")
+            Spacer(minLength: 0)
             PaperToolbar { closeButton }
         }
     }
 
-    @ViewBuilder private var fileHeader: some View {
-        if let document = model.files.currentDocument {
+    @ViewBuilder private func fileHeader(compact: Bool, bare: Bool) -> some View {
+        if !bare, let document = model.files.currentDocument {
             SheetMark()
-            label(([model.library.vault.root.lastPathComponent] + document.folder.split(separator: "/").map(String.init) + [document.name])
-                .joined(separator: " › "))
+            let text = compact
+                ? document.name
+                : ([model.library.vault.root.lastPathComponent] + document.folder.split(separator: "/").map(String.init) + [document.name])
+                    .joined(separator: " › ")
+            label(text)
         } else {
-            label("")
+            Spacer(minLength: 0)
         }
         let workspace = model.files.workspace
         PaperToolbar {
-            PaperButton(title: "Back", symbol: "chevron.left", help: "Back · Command-[") { model.files.navigate(-1) }
-                .disabled(!workspace.history.indices.contains(workspace.position - 1))
-            PaperButton(title: "Forward", symbol: "chevron.right", help: "Forward · Command-]") { model.files.navigate(1) }
-                .disabled(!workspace.history.indices.contains(workspace.position + 1))
-            PaperToolbarDivider()
+            if !bare {
+                showAsMenu
+                PaperButton(title: "Back", symbol: "chevron.left", help: "Back · Command-[") { model.files.navigate(-1) }
+                    .disabled(!workspace.history.indices.contains(workspace.position - 1))
+                PaperButton(title: "Forward", symbol: "chevron.right", help: "Forward · Command-]") { model.files.navigate(1) }
+                    .disabled(!workspace.history.indices.contains(workspace.position + 1))
+                PaperToolbarDivider()
+            }
             closeButton
         }
     }
 
-    @ViewBuilder private func sessionHeader(_ session: AgentSession?) -> some View {
-        label(session?.title ?? "Session")
-        if let session { SessionStateChip(session: session) }
+    @ViewBuilder private func sessionHeader(_ session: AgentSession?, bare: Bool) -> some View {
+        if !bare {
+            label(session?.title ?? "Session")
+            if let session { SessionStateChip(session: session) }
+        } else {
+            Spacer(minLength: 0)
+        }
         PaperToolbar { closeButton }
     }
 
-    @ViewBuilder private func browserHeader(id: UUID, initialURL: URL?) -> some View {
+    @ViewBuilder private func browserHeader(id: UUID, initialURL: URL?, compact: Bool) -> some View {
         if let page = desk?.browsers.page(for: .paper(id), initialURL: initialURL) {
             BrowserAddressField(page: page)
             PaperToolbar {
-                PaperButton(title: "Back", symbol: "chevron.left", help: "Back · Command-[") { page.goBack() }
-                    .disabled(!page.canGoBack)
-                PaperButton(title: "Forward", symbol: "chevron.right", help: "Forward · Command-]") { page.goForward() }
-                    .disabled(!page.canGoForward)
-                PaperToolbarDivider()
+                if !compact {
+                    PaperButton(title: "Back", symbol: "chevron.left", help: "Back · Command-[") { page.goBack() }
+                        .disabled(!page.canGoBack)
+                    PaperButton(title: "Forward", symbol: "chevron.right", help: "Forward · Command-]") { page.goForward() }
+                        .disabled(!page.canGoForward)
+                    PaperToolbarDivider()
+                }
                 PaperButton(title: "Save Page", symbol: "bookmark", help: "Save Page · Shift-Command-S") {
                     Task { @MainActor in await desk?.commands?.saveBrowserPage(page) }
                 }
                 .disabled(!page.hasURL)
-                PaperButton(title: "Open in Default Browser", symbol: "safari", help: "Open in Default Browser") {
-                    if let url = page.currentURL { NSWorkspace.shared.open(url) }
+                if !compact {
+                    PaperButton(title: "Open in Default Browser", symbol: "safari", help: "Open in Default Browser") {
+                        if let url = page.currentURL { NSWorkspace.shared.open(url) }
+                    }
+                    .disabled(!page.hasURL)
                 }
-                .disabled(!page.hasURL)
                 PaperToolbarDivider()
                 closeButton
             }
         } else {
-            label("")
+            Spacer(minLength: 0)
             PaperToolbar { closeButton }
         }
     }
@@ -218,6 +322,12 @@ struct ReaderPaper: View {
                 BrowserView(page: page).id(id)
             } else {
                 EmptyPane(title: "Browser Unavailable")
+            }
+        case .sources:
+            if let paper = desk?.paper {
+                SourcesView(paper: paper, model: model)
+            } else {
+                EmptyPane(title: "Sources Unavailable")
             }
         }
     }

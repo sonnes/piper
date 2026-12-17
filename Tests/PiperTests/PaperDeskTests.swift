@@ -21,9 +21,7 @@ final class PaperDeskStateTests: XCTestCase {
     func testStateRestoresAfterASave() {
         var state = PaperDeskState()
         state.tab = .folder("/tmp/notes")
-        state.scope = .folder
-        state.lens = .saved
-        state.expandedFolders = ["/tmp/notes/Field Notes", "/tmp/notes/Field Notes/Essays"]
+        state.currentFolder = .disk(root: "/tmp/notes", relative: "Field Notes")
         state.folderColors = ["/tmp/notes": .rose]
         state.folderCounts = ["/tmp/notes": 12]
         state.selectedFile = "Field Notes/reading-journal.md"
@@ -32,58 +30,24 @@ final class PaperDeskStateTests: XCTestCase {
         XCTAssertEqual(PaperDeskState.restore(from: defaults), state)
     }
 
-    func testEveryScopeRestores() {
-        let scopes: [PaperScope] = [.today(section: nil), .today(section: "Work"), .allUnread, .feed("a"),
-                                    .folder, .sessions("/tmp/a")]
-        for scope in scopes {
-            var state = PaperDeskState()
-            state.scope = scope
-            state.save(to: defaults)
-            XCTAssertEqual(PaperDeskState.restore(from: defaults).scope, scope)
-        }
-    }
-
     func testNoSavedStateOrABadStateOpensOnToday() {
         XCTAssertEqual(PaperDeskState.restore(from: defaults), PaperDeskState())
         defaults.set(Data("not json".utf8), forKey: AppDefaults.Key.paperDeskState)
         let state = PaperDeskState.restore(from: defaults)
         XCTAssertEqual(state.tab, .today)
-        XCTAssertEqual(state.scope, .today(section: nil))
-        XCTAssertEqual(state.lens, .all)
+        XCTAssertEqual(state.currentFolder, .today)
     }
 
     /// A key that this version cannot read takes its default, and the other keys stay.
     func testAStateWithATabThatNoLongerExistsOpensOnToday() throws {
-        let old = [#"{"tab":{"inbox":{}},"scope":{"clipboard":{}},"expandedFolders":["/n/a"]}"#]
+        let old = [#"{"tab":{"inbox":{}},"selectedFile":"a.md"}"#]
         for json in old {
             defaults.set(Data(json.utf8), forKey: AppDefaults.Key.paperDeskState)
             let state = PaperDeskState.restore(from: defaults)
             XCTAssertEqual(state.tab, .today)
-            XCTAssertEqual(state.scope, .today(section: nil))
-            XCTAssertEqual(state.expandedFolders, ["/n/a"])
+            XCTAssertEqual(state.currentFolder, .today)
+            XCTAssertEqual(state.selectedFile, "a.md")
             XCTAssertEqual(state.folderColors, [:])
-        }
-    }
-
-    /// A feed scope restores on the Feeds tab, and the Feeds tab restores with a feed scope.
-    func testAFeedScopeRestoresOnTheFeedsTab() {
-        let saved: [(PaperTab, PaperScope, PaperTab, PaperScope)] = [
-            (.today, .sources, .feeds, .allUnread),
-            (.feeds, .sources, .feeds, .allUnread),
-            (.today, .feed("a"), .feeds, .feed("a")),
-            (.folder("/n/a"), .feed("a"), .feeds, .feed("a")),
-            (.feeds, .today(section: nil), .feeds, .allUnread),
-            (.today, .allUnread, .feeds, .allUnread),
-            (.feeds, .feed("a"), .feeds, .feed("a")),
-        ]
-        for (tab, scope, restoredTab, restoredScope) in saved {
-            var state = PaperDeskState()
-            state.tab = tab
-            state.scope = scope
-            state.save(to: defaults)
-            let restored = PaperDeskState.restore(from: defaults)
-            XCTAssertEqual(restored.tab, restoredTab)
-            XCTAssertEqual(restored.scope, restoredScope)
         }
     }
 
@@ -92,21 +56,20 @@ final class PaperDeskStateTests: XCTestCase {
     func testTheColumnHasTheFixedTabsThenOneTabForEachFolder() {
         let folders = ["/n/a", "/n/b", "/n/c"]
         XCTAssertEqual(PaperTab.column(folders: folders, showsAgents: true),
-                       [.today, .feeds, .agents, .folder("/n/a"), .folder("/n/b"), .folder("/n/c")])
+                       [.today, .notes, .saved, .feeds, .agents, .folder("/n/a"), .folder("/n/b"), .folder("/n/c")])
         XCTAssertEqual(PaperTab.column(folders: folders, showsAgents: false),
-                       [.today, .feeds, .folder("/n/a"), .folder("/n/b"), .folder("/n/c")])
+                       [.today, .notes, .saved, .feeds, .folder("/n/a"), .folder("/n/b"), .folder("/n/c")])
         let many = (1...12).map { "/n/\($0)" }
-        XCTAssertEqual(PaperTab.column(folders: many, showsAgents: false).count, 14, "The column has no limit.")
+        XCTAssertEqual(PaperTab.column(folders: many, showsAgents: false).count, 16, "The column has no limit.")
         XCTAssertEqual(PaperTab.folder("/n/Field Notes").title, "Field Notes")
     }
 
     func testNewFoldersTakeTheFolderColorsInOrderAndNoFixedTabColor() {
         var state = PaperDeskState()
         state.assignColors(to: ["/n/a", "/n/b", "/n/c"])
-        XCTAssertEqual(state.folderColors, ["/n/a": .teal, "/n/b": .rose, "/n/c": .clay])
-        state.assignColors(to: ["/n/a", "/n/b", "/n/c", "/n/d", "/n/e"])
-        XCTAssertEqual(state.folderColors["/n/d"], .emerald)
-        XCTAssertEqual(state.folderColors["/n/e"], .teal, "When each color is in use, the colors go round.")
+        XCTAssertEqual(state.folderColors, ["/n/a": .rose, "/n/b": .clay, "/n/c": .zinc])
+        state.assignColors(to: ["/n/a", "/n/b", "/n/c", "/n/d"])
+        XCTAssertEqual(state.folderColors["/n/d"], .rose, "When each color is in use, the colors go round.")
         XCTAssertTrue(Set(TabColor.folderOrder).isDisjoint(with: PaperTab.fixed.map { $0.color(folders: [:]) }))
     }
 
@@ -116,10 +79,10 @@ final class PaperDeskStateTests: XCTestCase {
         state.assignColors(to: ["/n/a", "/n/b"])
         state.folderCounts = ["/n/a": 3, "/n/b": 4]
         state.assignColors(to: ["/n/b"])
-        XCTAssertEqual(state.folderColors, ["/n/b": .rose])
+        XCTAssertEqual(state.folderColors, ["/n/b": .clay])
         XCTAssertEqual(state.folderCounts, ["/n/b": 4])
         state.assignColors(to: ["/n/b", "/n/c"])
-        XCTAssertEqual(state.folderColors["/n/c"], .teal)
+        XCTAssertEqual(state.folderColors["/n/c"], .rose)
     }
 
     func testAChosenTabColorRestoresAfterASave() {
@@ -131,44 +94,6 @@ final class PaperDeskStateTests: XCTestCase {
         state.save(to: defaults)
         let restored = PaperDeskState.restore(from: defaults)
         XCTAssertEqual(PaperTab.folder("/n/a").color(folders: restored.folderColors), .clay)
-    }
-
-    // MARK: - Scope Title
-
-    func testTheTitleShowsTheScopeAfterADot() {
-        func title(_ tab: PaperTab, _ scope: PaperScope, lens: TodayLens = .all) -> String {
-            PaperDeskState(tab: tab, scope: scope, lens: lens).title { $0 == "f" ? "Felix" : nil }.text
-        }
-        XCTAssertEqual(title(.today, .today(section: nil)), "Today")
-        XCTAssertEqual(title(.today, .today(section: nil), lens: .saved), "Today · Saved")
-        XCTAssertEqual(title(.today, .today(section: "Piper")), "Today · Piper")
-        XCTAssertEqual(title(.feeds, .allUnread), "Feeds · All Unread")
-        XCTAssertEqual(title(.feeds, .feed("f")), "Feeds · Felix")
-        XCTAssertEqual(title(.feeds, .feed("g")), "Feeds · Feed")
-        XCTAssertEqual(title(.feeds, .sources), "Feeds · Sources")
-        XCTAssertEqual(title(.agents, .sessions("/n/Talks")), "Agents · Talks")
-    }
-
-    /// Escape goes back to All on Today and to All Unread on Feeds.
-    func testTheFirstScopeOfATabIsAllOrAllUnread() {
-        XCTAssertTrue(PaperDeskState(tab: .today, scope: .today(section: nil)).isAtBase)
-        XCTAssertFalse(PaperDeskState(tab: .today, scope: .today(section: nil), lens: .saved).isAtBase)
-        XCTAssertFalse(PaperDeskState(tab: .today, scope: .today(section: "Piper")).isAtBase)
-        XCTAssertTrue(PaperDeskState(tab: .feeds, scope: .allUnread).isAtBase)
-        XCTAssertFalse(PaperDeskState(tab: .feeds, scope: .feed("f")).isAtBase)
-        XCTAssertFalse(PaperDeskState(tab: .feeds, scope: .sources).isAtBase)
-        XCTAssertTrue(PaperDeskState(tab: .agents, scope: .sessions("/n")).isAtBase)
-        XCTAssertEqual(PaperDeskState(tab: .today).baseEntry, .lens(.all))
-        XCTAssertEqual(PaperDeskState(tab: .feeds).baseEntry, .scope(.allUnread))
-    }
-
-    func testEachTabHasItsDefaultScope() {
-        let state = PaperDeskState()
-        XCTAssertEqual(state.defaultScope(for: .folder("/tmp/a"), root: "/tmp/root", sessionFolders: []), .folder)
-        XCTAssertEqual(state.defaultScope(for: .today, root: "/tmp/root", sessionFolders: []), .today(section: nil))
-        XCTAssertEqual(state.defaultScope(for: .feeds, root: "/tmp/root", sessionFolders: []), .allUnread)
-        XCTAssertEqual(state.defaultScope(for: .agents, root: "/tmp/root", sessionFolders: ["/tmp/s"]), .sessions("/tmp/s"))
-        XCTAssertEqual(state.defaultScope(for: .agents, root: "/tmp/root", sessionFolders: []), .sessions("/tmp/root"))
     }
 
     // MARK: - Placement
@@ -443,72 +368,6 @@ final class PaperDeskStateTests: XCTestCase {
         XCTAssertEqual(TabColumn.countText(PaperTabs.Metrics.countLimit + 1), "\(PaperTabs.Metrics.countLimit)+")
     }
 
-    // MARK: - Folder Tree
-
-    private let paths = ["index.md", "Field Notes/journal.md", "Field Notes/Essays/margins.md", "Work Log/sync.md"]
-
-    private func tree(expanded: Set<String> = []) -> [FolderTreeRow] {
-        FolderTree.rows(paths: paths, folders: ["Talks"], root: "/n", expanded: expanded)
-    }
-
-    func testTheTreeShowsOnlyTheOpenFolders() {
-        let closed = tree()
-        XCTAssertEqual(closed.map(\.name), ["Field Notes", "Talks", "Work Log", "index.md"])
-        XCTAssertEqual(closed.map(\.count), [2, 0, 1, 1])
-        XCTAssertEqual(closed.first?.id, "/n/Field Notes")
-
-        let open = tree(expanded: ["/n/Field Notes", "/n/Field Notes/Essays"])
-        XCTAssertEqual(open.map(\.path), ["Field Notes", "Field Notes/Essays", "Field Notes/Essays/margins.md",
-                                          "Field Notes/journal.md", "Talks", "Work Log", "index.md"])
-        XCTAssertEqual(open.map(\.depth), [0, 1, 2, 1, 0, 0, 0])
-        XCTAssertEqual(open[2].parent, "/n/Field Notes/Essays")
-        XCTAssertNil(open[0].parent)
-    }
-
-    // MARK: - Tree Keys
-
-    func testUpAndDownMoveThroughTheRowsThatShowAndStopAtTheEnds() {
-        let rows = tree()
-        XCTAssertEqual(FolderTree.action(.down, cursor: nil, rows: rows), .select("/n/Field Notes"))
-        XCTAssertEqual(FolderTree.action(.down, cursor: "/n/Field Notes", rows: rows), .select("/n/Talks"))
-        XCTAssertEqual(FolderTree.action(.up, cursor: "/n/Field Notes", rows: rows), .select("/n/Field Notes"))
-        XCTAssertEqual(FolderTree.action(.down, cursor: "/n/index.md", rows: rows), .select("/n/index.md"))
-        XCTAssertEqual(FolderTree.action(.down, cursor: nil, rows: []), FolderTreeAction.none)
-    }
-
-    func testRightOpensAFolderThenStepsIn() {
-        XCTAssertEqual(FolderTree.action(.right, cursor: "/n/Field Notes", rows: tree()), .expand("/n/Field Notes"))
-        let open = tree(expanded: ["/n/Field Notes"])
-        XCTAssertEqual(FolderTree.action(.right, cursor: "/n/Field Notes", rows: open), .select("/n/Field Notes/Essays"))
-        XCTAssertEqual(FolderTree.action(.right, cursor: "/n/index.md", rows: open), FolderTreeAction.none)
-        // An open folder with nothing in it has no row to step into.
-        let empty = tree(expanded: ["/n/Talks"])
-        XCTAssertEqual(FolderTree.action(.right, cursor: "/n/Talks", rows: empty), FolderTreeAction.none)
-    }
-
-    func testLeftClosesAFolderThenStepsToItsParent() {
-        let open = tree(expanded: ["/n/Field Notes", "/n/Field Notes/Essays"])
-        XCTAssertEqual(FolderTree.action(.left, cursor: "/n/Field Notes/Essays", rows: open), .collapse("/n/Field Notes/Essays"))
-        XCTAssertEqual(FolderTree.action(.left, cursor: "/n/Field Notes/Essays/margins.md", rows: open),
-                       .select("/n/Field Notes/Essays"))
-        XCTAssertEqual(FolderTree.action(.left, cursor: "/n/Field Notes/journal.md", rows: open), .select("/n/Field Notes"))
-        XCTAssertEqual(FolderTree.action(.left, cursor: "/n/Talks", rows: open), FolderTreeAction.none)
-    }
-
-    func testReturnOpensAFileAndTogglesAFolder() {
-        let open = tree(expanded: ["/n/Field Notes"])
-        XCTAssertEqual(FolderTree.action(.enter, cursor: "/n/Field Notes", rows: open), .collapse("/n/Field Notes"))
-        XCTAssertEqual(FolderTree.action(.enter, cursor: "/n/Work Log", rows: open), .expand("/n/Work Log"))
-        XCTAssertEqual(FolderTree.action(.enter, cursor: "/n/index.md", rows: open), .openFile("/n/index.md"))
-    }
-
-    func testFoldersComeBeforeFilesInNaturalOrder() {
-        let rows = FolderTree.rows(paths: ["page10.md", "page2.md", "Zeta/a.md", "alpha/b.md", "docs/docs/deep.md", "docs/top.md"],
-                                   folders: [], root: "/n", expanded: ["/n/docs"])
-        XCTAssertEqual(rows.map(\.path), ["alpha", "docs", "docs/docs", "docs/top.md", "Zeta", "page2.md", "page10.md"])
-        XCTAssertEqual(rows.map(\.count), [1, 2, 1, 1, 1, 1, 1])
-    }
-
 }
 
 @MainActor
@@ -569,43 +428,33 @@ final class PaperDeskTests: XCTestCase {
         XCTAssertFalse(noteItem.isArticle)
     }
 
-    /// Window > Feeds, the command palette, and a pasted feed address open
-    /// Sources on the Feeds tab. A pasted address waits for Sources to look it up.
-    func testShowSourcesOpensSourcesOnTheFeedsTabWithTheAddress() async throws {
+    func testShowSourcesOpensSourcesPaperWithOptionalAddress() async throws {
         let model = AppModel(databaseURL: root.appendingPathComponent(".captures.sqlite"), wikiPath: root.path, preferences: temporaryDefaults())
         let suite = "piper-paper-desk-sources-tests-" + UUID().uuidString
         let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
         defer { defaults.removePersistentDomain(forName: suite) }
         let desk = PaperDesk(model: model, defaults: defaults)
         defer { desk.hide() }
-        desk.paper.state.tab = .agents
+        desk.paper.choose(.agents)
         desk.showSources()
         XCTAssertTrue(desk.isVisible)
-        XCTAssertEqual(desk.paper.state.tab, .feeds)
-        XCTAssertEqual(desk.paper.state.scope, .sources)
+        XCTAssertTrue(desk.paper.marks.isOpen(.sources))
         XCTAssertNil(desk.paper.sourcesAddress)
 
-        desk.paper.pick(.today(section: nil))
+        desk.paper.openFolder(.today)
         XCTAssertEqual(desk.paper.state.tab, .today)
-        desk.paper.pick(.feed("https://tides.example/feed.xml"))
-        XCTAssertEqual(desk.paper.state.tab, .feeds, "A feed shows on the Feeds tab.")
-        desk.paper.choose(.folder(model.library.wikiPath))
-        desk.paper.pick(.sources)
-        XCTAssertEqual(desk.paper.state.tab, .feeds, "Sources leaves a folder tab for the Feeds tab.")
+        desk.paper.openFolder(.feed("https://tides.example/feed.xml"))
+        XCTAssertEqual(desk.paper.state.tab, .feeds)
 
         let request = desk.paper.addressRequest
         desk.addFeed()
-        XCTAssertEqual(desk.paper.state.scope, .sources)
-        XCTAssertNotEqual(desk.paper.addressRequest, request, "Add Feed asks for the cursor in the address field.")
+        XCTAssertNotEqual(desk.paper.addressRequest, request)
 
-        desk.paper.pick(.today(section: nil))
+        desk.paper.openFolder(.today)
         desk.paper.showSources(address: "https://tides.example/feed.xml")
-        XCTAssertEqual(desk.paper.state.scope, .sources)
         XCTAssertEqual(desk.paper.sourcesAddress, "https://tides.example/feed.xml")
     }
 
-    /// New Capture, Window > Today, and the menu bar item show the feed paper
-    /// on Today with an empty search and a request for the capture field.
     func testNewCaptureShowsTodayWithTheCaptureField() async throws {
         let model = AppModel(databaseURL: root.appendingPathComponent(".captures.sqlite"), wikiPath: root.path, preferences: temporaryDefaults())
         let suite = "piper-paper-desk-capture-tests-" + UUID().uuidString
@@ -613,31 +462,24 @@ final class PaperDeskTests: XCTestCase {
         defer { defaults.removePersistentDomain(forName: suite) }
         let desk = PaperDesk(model: model, defaults: defaults)
         defer { desk.hide() }
-        XCTAssertNoThrow(try model.notes.add(body: "Fictional note"))
-        desk.paper.pickLens(.saved)
+        desk.paper.choose(.saved)
         desk.paper.today.query = "fictional"
-        desk.paper.today.selection = Set(model.notes.all().map { .note($0.id) })
         XCTAssertNil(desk.paper.composerRequest)
 
         desk.newCapture()
         XCTAssertTrue(desk.isVisible)
         XCTAssertEqual(desk.paper.state.tab, .today)
-        XCTAssertEqual(desk.paper.state.scope, .today(section: nil))
-        XCTAssertFalse(desk.paper.showsIndex)
+        XCTAssertEqual(desk.paper.currentFolder, .today)
         XCTAssertEqual(desk.paper.today.query, "")
-        XCTAssertTrue(desk.paper.today.selection.isEmpty)
         let first = try XCTUnwrap(desk.paper.composerRequest)
 
         desk.newCapture()
-        XCTAssertNotEqual(desk.paper.composerRequest, first, "Each request focuses the add field again.")
+        XCTAssertNotEqual(desk.paper.composerRequest, first)
     }
 
-    /// The tree keys of the feed paper: Right Arrow opens and steps in, Left
-    /// Arrow closes, and Return opens a file.
-    /// Today and Feeds have the scope menu, so a click on their tab shows the list and never the index.
-    func testAClickOnTodayOrFeedsShowsTheListAndNotTheIndex() throws {
+    func testChoosingTabsUpdatesCurrentFolderAndHistory() throws {
         let model = AppModel(databaseURL: root.appendingPathComponent(".captures.sqlite"), wikiPath: root.path, preferences: temporaryDefaults())
-        let suite = "piper-paper-scope-menu-tests-" + UUID().uuidString
+        let suite = "piper-paper-nav-tests-" + UUID().uuidString
         let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
         defer { defaults.removePersistentDomain(forName: suite) }
         let desk = PaperDesk(model: model, defaults: defaults)
@@ -645,62 +487,17 @@ final class PaperDeskTests: XCTestCase {
         let paper = desk.paper
 
         paper.choose(.feeds)
-        XCTAssertEqual(paper.state.scope, .allUnread)
-        XCTAssertFalse(paper.showsIndex)
-        paper.pick(.sources)
+        XCTAssertEqual(paper.currentFolder, .feeds)
+        paper.openFolder(.feedsUnread)
+        XCTAssertEqual(paper.currentFolder, .feedsUnread)
+        XCTAssertTrue(paper.goBack())
+        XCTAssertEqual(paper.currentFolder, .feeds)
+        XCTAssertTrue(paper.goForward())
+        XCTAssertEqual(paper.currentFolder, .feedsUnread)
         paper.choose(.feeds)
-        XCTAssertEqual(paper.state.scope, .allUnread, "A click on the active Feeds tab shows All Unread.")
-        XCTAssertFalse(paper.showsIndex)
-
-        paper.choose(.today)
-        XCTAssertEqual(paper.state.scope, .today(section: nil))
-        XCTAssertFalse(paper.showsIndex)
-        paper.pickLens(.saved)
-        paper.choose(.today)
-        XCTAssertEqual(paper.state.lens, .all, "A click on the active Today tab shows All.")
-        XCTAssertFalse(paper.showsIndex)
-
-        paper.showIndex()
-        XCTAssertTrue(paper.showsIndex, "Left Arrow still shows the index.")
-        paper.choose(.today)
-        XCTAssertFalse(paper.showsIndex)
+        XCTAssertEqual(paper.currentFolder, .feeds)
     }
 
-    func testTheTreeKeysOpenAndCloseFolders() async throws {
-        for folder in ["a", "b"] {
-            try FileManager.default.createDirectory(at: root.appendingPathComponent(folder), withIntermediateDirectories: true)
-            try Data("x\n".utf8).write(to: root.appendingPathComponent("\(folder)/x.md"))
-        }
-        let model = AppModel(databaseURL: root.appendingPathComponent(".captures.sqlite"), wikiPath: root.path, preferences: temporaryDefaults())
-        model.library.reload()
-        try await waitFor("The scan finds the files.") { !model.library.loading && !model.library.files.isEmpty }
-        let suite = "piper-paper-tree-tests-" + UUID().uuidString
-        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
-        defer { defaults.removePersistentDomain(forName: suite) }
-        let desk = PaperDesk(model: model, defaults: defaults)
-        defer { desk.hide() }
-        let paper = desk.paper
-        paper.choose(.folder(model.library.wikiPath))
-        XCTAssertEqual(paper.state.scope, .folder)
-        XCTAssertFalse(paper.showsIndex, "A folder tab has no index.")
-
-        let a = URL(fileURLWithPath: model.library.wikiPath).appendingPathComponent("a").path
-        XCTAssertEqual(paper.treeCursor(in: paper.treeRows), a)
-        paper.treeKey(.right)
-        XCTAssertEqual(paper.state.expandedFolders, [a])
-        paper.treeKey(.right)
-        XCTAssertEqual(paper.treeCursor(in: paper.treeRows), a + "/x.md")
-        paper.treeKey(.enter)
-        XCTAssertTrue(paper.marks.isOpen(.file))
-        XCTAssertEqual(model.files.selectedDocument, "a/x.md")
-        paper.treeKey(.left)
-        paper.treeKey(.left)
-        XCTAssertEqual(paper.state.expandedFolders, [])
-        XCTAssertEqual(FeedPaperModel(model: model, defaults: defaults).state.expandedFolders, [], "The open folders save.")
-    }
-
-    /// A click on a folder tab makes its folder the active folder, and the
-    /// tree shows the files of that folder. Each folder keeps its color.
     func testAFolderTabMakesItsFolderTheActiveFolder() async throws {
         let roots = ["Field Notes", "Talks", "Work Log"].map { root.appendingPathComponent($0) }
         for (index, folder) in roots.enumerated() {
@@ -715,7 +512,7 @@ final class PaperDeskTests: XCTestCase {
         model.library.addWikiFolders(roots.dropFirst().map(\.path))
         let paper = FeedPaperModel(model: model, defaults: preferences)
         XCTAssertEqual(paper.tabs.filter(\.isFolder), roots.map { .folder($0.path) })
-        XCTAssertEqual(roots.map { paper.color(of: .folder($0.path)) }, [.teal, .rose, .clay])
+        XCTAssertEqual(roots.map { paper.color(of: .folder($0.path)) }, [.rose, .clay, .zinc])
 
         for (index, folder) in roots.enumerated() {
             paper.choose(.folder(folder.path))
@@ -724,7 +521,7 @@ final class PaperDeskTests: XCTestCase {
             }
             XCTAssertEqual(model.library.wikiPath, folder.path)
             XCTAssertEqual(paper.state.tab, .folder(folder.path))
-            XCTAssertEqual(paper.treeRows.map(\.name), (0...index).map { "\($0).md" })
+            XCTAssertEqual(paper.router.children(of: paper.currentFolder).map(\.title), (0...index).map { "\($0).md" })
             paper.recordFileCount()
             XCTAssertEqual(paper.fileCount(of: folder.path), index + 1)
         }
@@ -732,7 +529,7 @@ final class PaperDeskTests: XCTestCase {
 
         paper.setTabColor(.plum)
         XCTAssertEqual(paper.color(of: .folder(roots[2].path)), .plum)
-        XCTAssertEqual(paper.color(of: .folder(roots[0].path)), .teal)
+        XCTAssertEqual(paper.color(of: .folder(roots[0].path)), .rose)
         model.library.removeWikiFolder(roots[2].path)
         paper.assignColors()
         XCTAssertEqual(paper.state.tab, .folder(model.library.wikiPath), "The tab moves to the next active folder.")
