@@ -128,8 +128,8 @@ final class TodayModelTests: XCTestCase {
         XCTAssertEqual(model.feeds.article("one")?.read, false)
     }
 
-    /// A subscribed feed article cannot be deleted from Today, while a note and a saved link can.
-    func testDeleteIgnoresSubscribedArticleAndRemovesNoteAndSavedWithUndo() throws {
+    /// A subscribed feed article cannot be deleted from Today, while a note and a saved link note can.
+    func testDeleteIgnoresSubscribedArticleAndRemovesNotesWithUndo() throws {
         let feedArticle = try article("one")
         XCTAssertFalse(TodayModel.canDelete(feedArticle))
         today.delete([feedArticle])
@@ -137,17 +137,17 @@ final class TodayModelTests: XCTestCase {
         XCTAssertNil(today.undo)
 
         let item = try note("Delete me")
-        let saved = try XCTUnwrap(model.feeds.saveLink(url: "https://example.com/saved", uniqueID: "https://example.com/saved", title: "Saved")).article
-        let savedItem = TodayItem.article(saved, feed: model.feeds.savedFeed)
+        let saved = try model.notes.saveLink(url: try XCTUnwrap(URL(string: "https://example.com/saved")), title: "Saved").note
+        let savedItem = TodayItem.note(saved)
         XCTAssertTrue(TodayModel.canDelete(item))
         XCTAssertTrue(TodayModel.canDelete(savedItem))
 
         today.delete([item, savedItem])
         XCTAssertNil(stored(item))
-        XCTAssertNil(model.feeds.article(saved.id))
+        XCTAssertNil(model.notes.note(id: saved.id))
         today.runUndo()
         XCTAssertNotNil(stored(item))
-        XCTAssertNotNil(model.feeds.article(saved.id))
+        XCTAssertNotNil(model.notes.note(id: saved.id))
     }
 
     func testEditUndoAndRedoGoThroughTheSameStackAsTheUndoButton() throws {
@@ -243,16 +243,15 @@ final class TodayModelTests: XCTestCase {
         XCTAssertEqual(today.builds, builds + 3)
     }
 
-    func testTheCountsTrackNotesSavedAndFavorites() throws {
+    func testTheCountsTrackNotesAndFavorites() throws {
         _ = try note("Crane 3 is down")
         _ = try note("Harbor note", folder: "Harbor")
-        _ = model.feeds.saveLink(url: "https://example.com/saved", uniqueID: "https://example.com/saved", title: "Saved")
+        _ = try model.notes.saveLink(url: try XCTUnwrap(URL(string: "https://example.com/saved")), title: "Saved")
         today.toggleFavorite([try article("one")])
         let counts = today.counts()
-        XCTAssertEqual(counts.lenses[.notes], 2)
-        XCTAssertEqual(counts.lenses[.saved], 1)
+        XCTAssertEqual(counts.lenses[.notes], 3)
         XCTAssertEqual(counts.lenses[.favorites], 1)
-        XCTAssertEqual(counts.folders["Notes"], 1)
+        XCTAssertEqual(counts.folders["Notes"], 2)
         XCTAssertEqual(counts.folders["Harbor"], 1)
         XCTAssertEqual(counts.open, 3)
     }

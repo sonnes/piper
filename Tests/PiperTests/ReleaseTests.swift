@@ -23,7 +23,6 @@ final class ReleaseTests: XCTestCase {
         XCTAssertTrue(model.notes.all().isEmpty)
         XCTAssertTrue(model.library.files.isEmpty)
         XCTAssertTrue(model.feeds.feeds.isEmpty)
-        XCTAssertNotNil(model.feeds.savedFeed)
         XCTAssertFalse(FileManager.default.fileExists(atPath: model.library.wikiPath))
     }
 

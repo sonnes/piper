@@ -1,6 +1,5 @@
 import AppKit
 import ApplicationServices
-import Feeds
 import Notes
 import Observation
 import PiperCore
@@ -81,7 +80,6 @@ final class CaptureService {
     private var monitoredShortcut: CaptureShortcut?
     private var gesture = ShiftGesture()
     private let notes: NotesStore
-    private let feeds: FeedStore
     private let messages: Messages
     private let shortcut: () -> CaptureShortcut
     private let isTrusted: () -> Bool
@@ -93,10 +91,9 @@ final class CaptureService {
     /// - Parameters:
     ///   - shortcut: The capture shortcut that Settings shows.
     ///   - isTrusted: Reads the Accessibility access of Piper.
-    init(notes: NotesStore, feeds: FeedStore, messages: Messages, shortcut: @escaping () -> CaptureShortcut,
+    init(notes: NotesStore, messages: Messages, shortcut: @escaping () -> CaptureShortcut,
          isTrusted: @escaping () -> Bool = { AXIsProcessTrusted() }) {
         self.notes = notes
-        self.feeds = feeds
         self.messages = messages
         self.shortcut = shortcut
         self.isTrusted = isTrusted
@@ -192,7 +189,7 @@ final class CaptureService {
                 guard let self else { return }
                 defer { self.busy = false }
                 do {
-                    let outcome = try await Self.save(result.get(), notes: self.notes, feeds: self.feeds)
+                    let outcome = try await Self.save(result.get(), notes: self.notes)
                     self.didCapture?(outcome)
                 } catch {
                     self.messages.report(error)
@@ -201,35 +198,34 @@ final class CaptureService {
         }
     }
 
-    /// The result of saving a web link to the built-in `saved` feed.
+    /// The result of saving a web link as a note.
     struct SavedLink: Equatable {
-        let article: Article
+        let note: Note
         let isNew: Bool
         let isTweet: Bool
     }
 
-    /// Saves a web link into the built-in `saved` feed, deduplicating by canonical URL.
+    /// Saves a web link into `notes`, deduplicating by canonical URL.
     ///
     /// When `text` is non-empty, caches it in `pages` (capped at `pageTextLimit`) and
-    /// stores it on the saved article. When `text` is empty on a tweet URL, tries
+    /// stores it as the note body. When `text` is empty on a tweet URL, tries
     /// `fetchOEmbed` and saves the returned author, text, and HTML; if oEmbed fails,
     /// the link is still saved.
     static func saveExternalLink(
         url: URL,
         title: String? = nil,
         text: String? = nil,
+        folder: String = Note.defaultFolder,
         notes: NotesStore,
-        feeds: FeedStore,
         fetchOEmbed: (URL) async -> TweetOEmbed? = { await TweetCapture.fetchOEmbed(for: $0) }
     ) async throws -> SavedLink {
         guard url.isWeb else {
             throw PiperError("Only web pages can be saved.")
         }
-        let canonical = CaptureLinks.canonical(url)
         var resolvedTitle = trimmed(title)
         var resolvedText = trimmed(text).map { String($0.prefix(pageTextLimit)) }
         var resolvedHTML: String?
-        var resolvedAuthors: String?
+        var resolvedSource: String?
         let isTweet = TweetCapture.isTweetURL(url)
 
         if let resolvedText {
@@ -241,32 +237,27 @@ final class CaptureService {
                 resolvedText = capped
             }
             resolvedHTML = oEmbed.html
-            resolvedAuthors = oEmbed.authorsJSON
+            resolvedSource = oEmbed.authorName
             if resolvedTitle == nil { resolvedTitle = oEmbed.authorName }
         }
 
-        let summary = resolvedText.map { String(CaptureText.normalized($0).prefix(Article.summaryLimit)) } ?? ""
-        guard let saved = feeds.saveLink(
-            url: url.absoluteString,
-            uniqueID: canonical,
+        let saved = try notes.saveLink(
+            url: url,
             title: resolvedTitle,
-            contentText: resolvedText,
+            body: resolvedText ?? "",
+            source: resolvedSource,
             contentHTML: resolvedHTML,
-            authors: resolvedAuthors,
-            summary: summary
-        ) else {
-            throw PiperError("Cannot save the web page.")
-        }
-        return SavedLink(article: saved.article, isNew: saved.isNew, isTweet: isTweet)
+            folder: folder
+        )
+        return SavedLink(note: saved.note, isNew: saved.isNew, isTweet: isTweet)
     }
 
-    /// Saves a capture. On a web page, saves the page to the built-in `saved` feed,
+    /// Saves a capture. On a web page, saves the page as a link note,
     /// using the selected text when non-empty or else the web area text.
     /// Otherwise, saves the selected text as a note in `Notes`.
     static func save(
         _ selection: CapturedSelection,
         notes: NotesStore,
-        feeds: FeedStore,
         fetchOEmbed: (URL) async -> TweetOEmbed? = { await TweetCapture.fetchOEmbed(for: $0) }
     ) async throws -> CaptureOutcome {
         if let url = selection.sourceURL.flatMap(URL.init(string:)), url.isWeb {
@@ -276,10 +267,9 @@ final class CaptureService {
                 title: selection.title,
                 text: text,
                 notes: notes,
-                feeds: feeds,
                 fetchOEmbed: fetchOEmbed
             )
-            return .article(saved.article.id, isNew: saved.isNew, isTweet: saved.isTweet)
+            return .link(saved.note, isNew: saved.isNew, isTweet: saved.isTweet)
         }
         guard !CaptureText.normalized(selection.text).isEmpty else {
             throw PiperError("Select text in another app first")
@@ -396,8 +386,8 @@ final class CaptureService {
 enum CaptureOutcome: Equatable {
     /// A plain note.
     case note(Note)
-    /// A web page saved to the built-in `saved` feed.
-    case article(String, isNew: Bool, isTweet: Bool = false)
+    /// A web page saved as a link note.
+    case link(Note, isNew: Bool, isTweet: Bool = false)
 }
 
 struct CapturedSelection {

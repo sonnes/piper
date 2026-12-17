@@ -162,7 +162,6 @@ final class TodayModel {
         let value = TodayListBuilder.Input(
             notes: notes.all(),
             unreadArticles: feeds.articles(.allUnread, keeping: keeping),
-            savedArticles: feeds.articles(.saved),
             favoriteArticles: feeds.articles(.favorites),
             feeds: feeds.feeds
         )
@@ -305,8 +304,7 @@ final class TodayModel {
     }
 
     static func canDelete(_ item: TodayItem) -> Bool {
-        if item.note != nil { return true }
-        return item.article?.isSaved == true
+        item.note != nil
     }
 
     func delete(_ items: [TodayItem]) {
@@ -321,10 +319,6 @@ final class TodayModel {
         } catch {
             return messages.report(error)
         }
-        let savedArticles = deletable.compactMap(\.article).filter(\.isSaved)
-        if !savedArticles.isEmpty {
-            model.articleActions.delete(savedArticles)
-        }
         selection.subtract(deletable.map(\.id))
         offerUndo("Deleted \(Self.count(deletable.count))")
     }
@@ -332,7 +326,7 @@ final class TodayModel {
     // MARK: - Feeds
 
     func hideInToday(feed id: String) {
-        guard let feed = feeds.feed(id), !feed.isSaved, feed.mode == .on else { return }
+        guard let feed = feeds.feed(id), feed.mode == .on else { return }
         setMode(.off, of: id)
         offerUndo("Hid \(feed.title) in Today")
     }

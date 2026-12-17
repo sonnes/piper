@@ -72,7 +72,6 @@ extension DatabaseSource: NodeSource {
         switch path {
         case "today": return "Today"
         case "notes": return "Notes"
-        case "saved": return "Saved"
         case "favorites": return "Favorites"
         case "feeds": return "Feeds"
         case "feeds/unread": return "Unread"
@@ -94,7 +93,7 @@ extension DatabaseSource: NodeSource {
 
     func breadcrumbs(of folder: NodeID) -> [NodeBreadcrumb] {
         guard case .virtual(let path) = folder else { return [] }
-        if path == "today" || path == "saved" || path == "favorites" || path == "feeds" || path == "agents" || path == "notes" {
+        if path == "today" || path == "favorites" || path == "feeds" || path == "agents" || path == "notes" {
             return [NodeBreadcrumb(id: folder, title: title(of: folder)) { [weak self] in
                 self?.rootFolderNodes() ?? []
             }]
@@ -133,8 +132,6 @@ extension DatabaseSource: NodeSource {
             return todayChildren()
         case "notes":
             return noteChildren(in: Note.defaultFolder)
-        case "saved":
-            return articleNodes(feeds.articles(.saved), section: nil)
         case "favorites", "feeds/favorites":
             return articleNodes(feeds.articles(.favorites), section: nil)
         case "feeds":
@@ -169,7 +166,6 @@ private extension DatabaseSource {
         var roots = [
             Node(id: .today, title: "Today", kind: .folder),
             Node(id: .notes, title: "Notes", kind: .folder),
-            Node(id: .saved, title: "Saved", kind: .folder),
             Node(id: .favorites, title: "Favorites", kind: .folder),
             Node(id: .feeds, title: "Feeds", kind: .folder)
         ]
@@ -191,15 +187,11 @@ private extension DatabaseSource {
         let kept = keptUnread()
         let activeFeedIDs = Set(feeds.feeds.filter { $0.mode == .on }.map(\.id))
         let unreadArticles = feeds.articles(.allUnread, keeping: kept)
-            .filter { !$0.isSaved && activeFeedIDs.contains($0.feedID) && $0.date >= cutoff }
-        let unreadSaved = feeds.articles(.saved)
-            .filter { $0.state == .unread || kept.contains($0.id) }
-
-        let combinedUnread = (unreadArticles + unreadSaved)
+            .filter { activeFeedIDs.contains($0.feedID) && $0.date >= cutoff }
             .sorted { $0.date > $1.date }
             .map { articleNode($0, section: "Unread") }
 
-        return recentNotes + combinedUnread
+        return recentNotes + unreadArticles
     }
 
     func noteChildren(in folderPath: String) -> [Node] {
@@ -271,7 +263,7 @@ private extension DatabaseSource {
         let currentDate = now()
         let calendar = Calendar.current
         let kept = keptUnread()
-        let activeFeedIDs = Set(feeds.feeds.filter { !$0.isSaved && $0.mode == .on }.map(\.id))
+        let activeFeedIDs = Set(feeds.feeds.filter { $0.mode == .on }.map(\.id))
         let unread = feeds.articles(.allUnread, keeping: kept)
             .filter { activeFeedIDs.contains($0.feedID) }
             .sorted { $0.date > $1.date }
@@ -297,11 +289,17 @@ private extension DatabaseSource {
     }
 
     func noteNode(_ note: Note, section: String?) -> Node {
-        Node(
+        let subtitle: String
+        if let urlString = note.url {
+            subtitle = URL(string: urlString).flatMap(Site.init)?.key ?? note.source ?? urlString
+        } else {
+            subtitle = "Note"
+        }
+        return Node(
             id: .note(note.id),
             title: note.displayTitle,
-            subtitle: "Note",
-            kind: .file(.note(id: note.id)),
+            subtitle: subtitle,
+            kind: .file(.note(id: note.id, hasURL: note.isLink)),
             date: note.modifiedAt,
             section: section
         )
@@ -312,12 +310,7 @@ private extension DatabaseSource {
     }
 
     func articleNode(_ article: Article, section: String?) -> Node {
-        let subtitle: String?
-        if article.isSaved {
-            subtitle = URL(string: article.url).flatMap(Site.init)?.key ?? "Saved"
-        } else {
-            subtitle = feeds.feed(article.feedID)?.title ?? URL(string: article.url).flatMap(Site.init)?.key
-        }
+        let subtitle = feeds.feed(article.feedID)?.title ?? URL(string: article.url).flatMap(Site.init)?.key
         return Node(
             id: .article(article.id),
             title: article.title,

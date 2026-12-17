@@ -58,4 +58,45 @@ import Testing
         try store.savePage(url: url, text: "Cached article text")
         #expect(try store.pageText(for: clean) == "Cached article text")
     }
+
+    @Test func saveLinkDeduplicatesByCanonicalURLAndPreservesMetadata() throws {
+        let (store, _) = try makeStore()
+        let url = try #require(URL(string: "https://www.example.com/read/?utm_source=rss#intro"))
+        let first = try store.saveLink(url: url, title: "Read", body: "Summary", source: "Example",
+                                       contentHTML: "<p>Summary</p>", folder: "Notes/Reading")
+        #expect(first.isNew)
+        #expect(first.note.isLink)
+        #expect(first.note.url == "https://example.com/read")
+        #expect(first.note.source == "Example")
+        #expect(first.note.contentHTML == "<p>Summary</p>")
+        #expect(first.note.folder == "Notes/Reading")
+
+        let duplicateURL = try #require(URL(string: "http://example.com/read"))
+        let second = try store.saveLink(url: duplicateURL, title: "Different", body: "Other")
+        #expect(!second.isNew)
+        #expect(second.note.id == first.note.id)
+        #expect(second.note.title == "Read")
+        #expect(second.note.body == "Summary")
+        #expect(store.all().count == 1)
+
+        // Update and move preserve url/source/contentHTML.
+        let updated = try store.update(id: first.note.id, body: "Updated body")
+        #expect(updated.url == "https://example.com/read")
+        #expect(updated.source == "Example")
+        #expect(updated.contentHTML == "<p>Summary</p>")
+
+        try store.move(id: first.note.id, to: "Notes")
+        let moved = try #require(store.note(id: first.note.id))
+        #expect(moved.url == "https://example.com/read")
+        #expect(moved.source == "Example")
+
+        // Delete and undo restore url/source/contentHTML.
+        try store.delete(id: first.note.id)
+        #expect(store.all().isEmpty)
+        store.undoManager.undo()
+        let restored = try #require(store.note(id: first.note.id))
+        #expect(restored.url == "https://example.com/read")
+        #expect(restored.source == "Example")
+        #expect(restored.contentHTML == "<p>Summary</p>")
+    }
 }

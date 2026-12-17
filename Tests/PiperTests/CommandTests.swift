@@ -36,7 +36,8 @@ final class CommandTests: XCTestCase {
         XCTAssertEqual(command(for: try event("p", [.command])), .goToFile)
         XCTAssertEqual(command(for: try event("P", [.shift, .command])), .commandPalette)
         XCTAssertEqual(command(for: try event("K", [.shift, .command])), .markAllAsRead)
-        XCTAssertNil(command(for: try event("3", [.command])))
+        XCTAssertEqual(command(for: try event("3", [.command])), .feeds)
+        XCTAssertNil(command(for: try event("4", [.command])))
     }
 
     func testKeypadEnterIsReturnAndForwardDeleteIsDelete() throws {

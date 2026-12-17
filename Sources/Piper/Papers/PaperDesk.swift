@@ -177,6 +177,10 @@ final class PaperDesk {
                   let url = URL(string: article.url),
                   model.articleTabs.tab(for: id, url: url) == .web else { return nil }
             return browsers.existingPage(for: .article(id))
+        case .note(let id):
+            guard let note = model.notes.note(id: id), note.isLink else { return nil }
+            guard viewers.viewer(for: item, kind: .note(id: id, hasURL: true)) == .web else { return nil }
+            return browsers.existingPage(for: .note(id))
         default:
             return nil
         }
@@ -307,7 +311,8 @@ final class PaperDesk {
     /// a file take the size of the Write paper. A short note and a session take less.
     static func kind(of item: PaperItem, model: AppModel) -> PaperKind {
         switch item {
-        case .note: return .note
+        case .note(let id):
+            return model.notes.note(id: id)?.isLink == true ? .reader : .note
         case .article, .file, .sources: return .reader
         case .session, .newSession: return .session
         case .browser: return .browser
@@ -423,6 +428,7 @@ extension PaperDesk: ReaderPaperControllerDelegate {
         switch item {
         case .browser(let id, _): browsers.release(.paper(id))
         case .article(let id): browsers.release(.article(id))
+        case .note(let id): browsers.release(.note(id))
         default: break
         }
     }

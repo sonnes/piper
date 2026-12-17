@@ -298,7 +298,7 @@ public extension PiperDatabase {
         }
     }
 
-    func olderUnreadCount(before date: Date, excludingFeedID: String? = PiperDatabase.savedFeedID) throws -> Int {
+    func olderUnreadCount(before date: Date, excludingFeedID: String? = nil) throws -> Int {
         let sql: String
         if excludingFeedID != nil {
             sql = """
@@ -496,14 +496,14 @@ public extension PiperDatabase {
         let sql: String
         if folder != nil {
             sql = """
-            SELECT id, folder, title, body, created_at, modified_at, search_rowid
+            SELECT id, folder, title, body, url, source, content_html, created_at, modified_at, search_rowid
             FROM notes
             WHERE folder = ?
             ORDER BY modified_at DESC, id
             """
         } else {
             sql = """
-            SELECT id, folder, title, body, created_at, modified_at, search_rowid
+            SELECT id, folder, title, body, url, source, content_html, created_at, modified_at, search_rowid
             FROM notes
             ORDER BY modified_at DESC, id
             """
@@ -522,7 +522,7 @@ public extension PiperDatabase {
 
     func note(id: String) throws -> NoteRecord? {
         let statement = try prepare("""
-        SELECT id, folder, title, body, created_at, modified_at, search_rowid
+        SELECT id, folder, title, body, url, source, content_html, created_at, modified_at, search_rowid
         FROM notes
         WHERE id = ?
         """)
@@ -534,14 +534,32 @@ public extension PiperDatabase {
         return noteRow(statement)
     }
 
+    func note(byURL url: String) throws -> NoteRecord? {
+        let statement = try prepare("""
+        SELECT id, folder, title, body, url, source, content_html, created_at, modified_at, search_rowid
+        FROM notes
+        WHERE url = ?
+        LIMIT 1
+        """)
+        defer { sqlite3_finalize(statement) }
+        bind(url, at: 1, in: statement)
+        let code = sqlite3_step(statement)
+        if code == SQLITE_DONE { return nil }
+        guard code == SQLITE_ROW else { throw failure("reading note by URL") }
+        return noteRow(statement)
+    }
+
     func saveNote(_ note: NoteRecord, indexInSearch: Bool = true) throws {
         let statement = try prepare("""
-        INSERT INTO notes (id, folder, title, body, created_at, modified_at, search_rowid)
-        VALUES (?, ?, ?, ?, ?, ?, ?)
+        INSERT INTO notes (id, folder, title, body, url, source, content_html, created_at, modified_at, search_rowid)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
         ON CONFLICT(id) DO UPDATE SET
             folder = excluded.folder,
             title = excluded.title,
             body = excluded.body,
+            url = excluded.url,
+            source = excluded.source,
+            content_html = excluded.content_html,
             created_at = excluded.created_at,
             modified_at = excluded.modified_at
         """)
@@ -550,12 +568,15 @@ public extension PiperDatabase {
         bind(note.folder, at: 2, in: statement)
         bind(note.title, at: 3, in: statement)
         bind(note.body, at: 4, in: statement)
-        sqlite3_bind_double(statement, 5, note.createdAt.timeIntervalSince1970)
-        sqlite3_bind_double(statement, 6, note.modifiedAt.timeIntervalSince1970)
+        bind(note.url, at: 5, in: statement)
+        bind(note.source, at: 6, in: statement)
+        bind(note.contentHTML, at: 7, in: statement)
+        sqlite3_bind_double(statement, 8, note.createdAt.timeIntervalSince1970)
+        sqlite3_bind_double(statement, 9, note.modifiedAt.timeIntervalSince1970)
         if let searchRowID = note.searchRowID {
-            sqlite3_bind_int64(statement, 7, searchRowID)
+            sqlite3_bind_int64(statement, 10, searchRowID)
         } else {
-            sqlite3_bind_null(statement, 7)
+            sqlite3_bind_null(statement, 10)
         }
         try step(statement, context: "saving note")
         if indexInSearch {
@@ -853,9 +874,12 @@ private extension PiperDatabase {
             folder: text(statement, 1),
             title: optionalText(statement, 2),
             body: text(statement, 3),
-            createdAt: Date(timeIntervalSince1970: sqlite3_column_double(statement, 4)),
-            modifiedAt: Date(timeIntervalSince1970: sqlite3_column_double(statement, 5)),
-            searchRowID: optionalInt64(statement, 6)
+            url: optionalText(statement, 4),
+            source: optionalText(statement, 5),
+            contentHTML: optionalText(statement, 6),
+            createdAt: Date(timeIntervalSince1970: sqlite3_column_double(statement, 7)),
+            modifiedAt: Date(timeIntervalSince1970: sqlite3_column_double(statement, 8)),
+            searchRowID: optionalInt64(statement, 9)
         )
     }
 

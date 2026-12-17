@@ -9,7 +9,7 @@ final class PaperKeysTests: XCTestCase {
     // MARK: - Step
 
     func testTheCursorStartsAtAnEndAndStopsAtTheLastRow() {
-        let rows: [NodeID] = [.today, .notes, .saved, .feeds]
+        let rows: [NodeID] = [.today, .notes, .feeds]
         XCTAssertEqual(rows.step(from: nil, by: 1), rows.first)
         XCTAssertEqual(rows.step(from: nil, by: -1), rows.last)
         XCTAssertEqual(rows.step(from: rows[1], by: 1), rows[2])
@@ -22,17 +22,16 @@ final class PaperKeysTests: XCTestCase {
 
     func testFixedTabsPrecedeMountedFolders() {
         let tabs = PaperTab.column(folders: ["/notes", "/talks"], showsAgents: false)
-        XCTAssertEqual(tabs, [.today, .notes, .saved, .feeds, .folder("/notes"), .folder("/talks")])
+        XCTAssertEqual(tabs, [.today, .notes, .feeds, .folder("/notes"), .folder("/talks")])
         XCTAssertEqual(PaperTab.number(of: .today, in: tabs), 1)
         XCTAssertEqual(PaperTab.number(of: .notes, in: tabs), 2)
-        XCTAssertEqual(PaperTab.number(of: .saved, in: tabs), 3)
-        XCTAssertEqual(PaperTab.number(of: .feeds, in: tabs), 4)
-        XCTAssertEqual(PaperTab.number(of: .folder("/notes"), in: tabs), 5)
+        XCTAssertEqual(PaperTab.number(of: .feeds, in: tabs), 3)
+        XCTAssertEqual(PaperTab.number(of: .folder("/notes"), in: tabs), 4)
         XCTAssertNil(PaperTab.number(of: .agents, in: tabs))
         let withAgents = PaperTab.column(folders: ["/notes"], showsAgents: true)
-        XCTAssertEqual(withAgents, [.today, .notes, .saved, .feeds, .agents, .folder("/notes")])
-        XCTAssertEqual(PaperTab.number(of: .agents, in: withAgents), 5)
-        XCTAssertEqual(PaperTab.number(of: .folder("/notes"), in: withAgents), 6)
+        XCTAssertEqual(withAgents, [.today, .notes, .feeds, .agents, .folder("/notes")])
+        XCTAssertEqual(PaperTab.number(of: .agents, in: withAgents), 4)
+        XCTAssertEqual(PaperTab.number(of: .folder("/notes"), in: withAgents), 5)
     }
 
     // MARK: - Scroll

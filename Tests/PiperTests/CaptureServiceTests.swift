@@ -1,4 +1,3 @@
-import Feeds
 import Notes
 import PiperDatabase
 import XCTest
@@ -18,75 +17,74 @@ final class CaptureServiceTests: XCTestCase {
 
     override func tearDownWithError() throws { try FileManager.default.removeItem(at: folder) }
 
-    private func makeStores() throws -> (NotesStore, FeedStore) {
+    private func makeStore() throws -> NotesStore {
         let database = try PiperDatabase(url: folder.appendingPathComponent("piper.sqlite"))
-        return (NotesStore(database: database), FeedStore(database: database) { XCTFail("\($0)") })
+        return NotesStore(database: database)
     }
 
-    func testACaptureOnAWebPageSavesToSavedFeedAndDeduplicates() async throws {
-        let (notes, feeds) = try makeStores()
-        let first = try await CaptureService.save(CapturedSelection(text: "", sourceURL: page.absoluteString, title: "WAL"), notes: notes, feeds: feeds)
-        guard case .article(let id, isNew: true, isTweet: false) = first else {
-            return XCTFail("Expected new saved article")
+    func testACaptureOnAWebPageSavesAsLinkNoteAndDeduplicates() async throws {
+        let notes = try makeStore()
+        let first = try await CaptureService.save(CapturedSelection(text: "", sourceURL: page.absoluteString, title: "WAL"), notes: notes)
+        guard case .link(let note, isNew: true, isTweet: false) = first else {
+            return XCTFail("Expected new saved link note")
         }
-        XCTAssertEqual(feeds.articles(.saved).map(\.id), [id])
+        XCTAssertEqual(notes.all().map(\.id), [note.id])
+        XCTAssertTrue(note.isLink)
 
         let samePage = URL(string: "https://example.dev/notes/wal#intro")!
-        let second = try await CaptureService.save(CapturedSelection(text: "", sourceURL: samePage.absoluteString, title: "WAL"), notes: notes, feeds: feeds)
-        XCTAssertEqual(second, .article(id, isNew: false, isTweet: false))
-        XCTAssertEqual(feeds.articles(.saved).count, 1)
+        let second = try await CaptureService.save(CapturedSelection(text: "", sourceURL: samePage.absoluteString, title: "WAL"), notes: notes)
+        guard case .link(let secondNote, isNew: false, isTweet: false) = second else {
+            return XCTFail("Expected duplicate link note")
+        }
+        XCTAssertEqual(secondNote.id, note.id)
+        XCTAssertEqual(notes.all().count, 1)
     }
 
     func testACaptureOutsideABrowserIsANote() async throws {
-        let (notes, feeds) = try makeStores()
-        guard case .note(let note) = try await CaptureService.save(CapturedSelection(text: "a plain selection", sourceURL: nil), notes: notes, feeds: feeds) else {
+        let notes = try makeStore()
+        guard case .note(let note) = try await CaptureService.save(CapturedSelection(text: "a plain selection", sourceURL: nil), notes: notes) else {
             return XCTFail("Expected a plain note")
         }
         XCTAssertEqual(notes.note(id: note.id)?.body, "a plain selection")
         XCTAssertEqual(notes.note(id: note.id)?.folder, "Notes")
         do {
-            _ = try await CaptureService.save(CapturedSelection(text: "   ", sourceURL: nil), notes: notes, feeds: feeds)
+            _ = try await CaptureService.save(CapturedSelection(text: "   ", sourceURL: nil), notes: notes)
             XCTFail("Expected empty selection to throw")
         } catch {
             XCTAssertEqual(error.localizedDescription, "Select text in another app first")
         }
     }
 
-    func testSaveExternalLinkDeduplicatesAndPreservesFavStatus() async throws {
+    func testSaveExternalLinkDeduplicatesWithoutClobberingExistingNote() async throws {
         let model = AppModel(databaseURL: folder.appendingPathComponent("model.sqlite"))
         let first = await model.saveExternalLink(url: page, title: "WAL")
         let saved = try XCTUnwrap(first)
         XCTAssertTrue(saved.isNew)
         XCTAssertEqual(model.messages.last?.text, "Saved")
 
-        model.feeds.setArticleState(.fav, ids: [saved.article.id])
-
         let samePage = URL(string: "http://example.dev/notes/wal/#section")!
         let secondResult = await model.saveExternalLink(url: samePage, title: "WAL Updated")
         let second = try XCTUnwrap(secondResult)
         XCTAssertFalse(second.isNew)
-        XCTAssertEqual(second.article.id, saved.article.id)
-        XCTAssertEqual(second.article.state, .fav)
-        XCTAssertEqual(model.feeds.articles(.saved).count, 1)
-        XCTAssertEqual(model.feeds.article(saved.article.id)?.state, .fav)
+        XCTAssertEqual(second.note.id, saved.note.id)
+        XCTAssertEqual(second.note.title, "WAL")
+        XCTAssertEqual(model.notes.all().count, 1)
         XCTAssertEqual(model.messages.last?.text, "Already saved")
     }
 
     func testWebCapturePrefersSelectedTextOverPageTextAndCapsLength() async throws {
-        let (notes, feeds) = try makeStores()
+        let notes = try makeStore()
         let selected = String(repeating: "a", count: CaptureService.pageTextLimit + 50)
         _ = try await CaptureService.save(
             CapturedSelection(text: selected, sourceURL: page.absoluteString, title: "WAL", pageText: "full page"),
-            notes: notes,
-            feeds: feeds
+            notes: notes
         )
         let cached = try XCTUnwrap(try notes.pageText(for: page))
         XCTAssertEqual(cached.count, CaptureService.pageTextLimit)
 
         _ = try await CaptureService.save(
             CapturedSelection(text: "   ", sourceURL: otherPage.absoluteString, title: "Other", pageText: "full page body"),
-            notes: notes,
-            feeds: feeds
+            notes: notes
         )
         XCTAssertEqual(try notes.pageText(for: otherPage), "full page body")
     }
@@ -104,10 +102,10 @@ final class CaptureServiceTests: XCTestCase {
         let saved = try XCTUnwrap(savedResult)
         XCTAssertTrue(saved.isNew)
         XCTAssertTrue(saved.isTweet)
-        XCTAssertEqual(saved.article.title, "Alice")
-        XCTAssertEqual(saved.article.contentText, "Hello world")
-        XCTAssertEqual(saved.article.contentHTML, embed.html)
-        XCTAssertEqual(saved.article.authors, embed.authorsJSON)
+        XCTAssertEqual(saved.note.title, "Alice")
+        XCTAssertEqual(saved.note.body, "Hello world")
+        XCTAssertEqual(saved.note.contentHTML, embed.html)
+        XCTAssertEqual(saved.note.source, "Alice")
         XCTAssertEqual(try model.notes.pageText(for: tweetURL), "Hello world")
         XCTAssertEqual(model.messages.last?.text, "Saved tweet")
 
@@ -116,7 +114,7 @@ final class CaptureServiceTests: XCTestCase {
         let fallback = try XCTUnwrap(fallbackResult)
         XCTAssertTrue(fallback.isNew)
         XCTAssertTrue(fallback.isTweet)
-        XCTAssertEqual(fallback.article.url, secondTweet.absoluteString)
+        XCTAssertEqual(fallback.note.url, secondTweet.absoluteString)
         XCTAssertNil(try model.notes.pageText(for: secondTweet))
     }
 
@@ -129,9 +127,9 @@ final class CaptureServiceTests: XCTestCase {
     }
 
     func testACaptureWithPiperInFrontAsksForAnotherApp() throws {
-        let (notes, feeds) = try makeStores()
+        let notes = try makeStore()
         let messages = Messages()
-        let service = CaptureService(notes: notes, feeds: feeds, messages: messages, shortcut: { .shiftShift }, isTrusted: { true })
+        let service = CaptureService(notes: notes, messages: messages, shortcut: { .shiftShift }, isTrusted: { true })
         service.capture(frontmost: nil)
         XCTAssertEqual(messages.last?.text, "Select text in another app first")
         service.capture(frontmost: .current)
@@ -140,10 +138,10 @@ final class CaptureServiceTests: XCTestCase {
     }
 
     func testACaptureAfterARevokeChecksTheAccessAgain() throws {
-        let (notes, feeds) = try makeStores()
+        let notes = try makeStore()
         let messages = Messages()
         var trusted = true
-        let service = CaptureService(notes: notes, feeds: feeds, messages: messages, shortcut: { .shiftShift }, isTrusted: { trusted })
+        let service = CaptureService(notes: notes, messages: messages, shortcut: { .shiftShift }, isTrusted: { trusted })
         defer { service.stop() }
         service.start()
         XCTAssertTrue(service.isAccessibilityEnabled)

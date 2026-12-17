@@ -20,7 +20,7 @@ final class AppModel {
     /// The folders with skills, which Send runs.
     let skills: SkillFolders
     let send: Send
-    /// The subscriptions, their articles, and the built-in `saved` feed.
+    /// The subscriptions and their articles.
     let feeds: FeedStore
     /// State changes, open in the browser, copy link, and save as file for articles.
     let articleActions: ArticleActions
@@ -166,13 +166,14 @@ final class AppModel {
         }
     }
 
-    /// Saves a web link into the built-in `saved` feed, deduplicating by canonical URL,
+    /// Saves a web link into `notes`, deduplicating by canonical URL,
     /// and shows a concise non-activating toast confirmation.
     @discardableResult
     func saveExternalLink(
         url: URL,
         title: String? = nil,
         text: String? = nil,
+        folder: String = Note.defaultFolder,
         fetchOEmbed: (URL) async -> TweetOEmbed? = { await TweetCapture.fetchOEmbed(for: $0) }
     ) async -> CaptureService.SavedLink? {
         do {
@@ -180,8 +181,8 @@ final class AppModel {
                 url: url,
                 title: title,
                 text: text,
+                folder: folder,
                 notes: notes,
-                feeds: feeds,
                 fetchOEmbed: fetchOEmbed
             )
             let message = saved.isNew ? (saved.isTweet ? "Saved tweet" : "Saved") : "Already saved"

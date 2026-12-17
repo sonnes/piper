@@ -71,14 +71,18 @@ public final class NotesStore {
     // MARK: - Writing
 
     @discardableResult
-    public func add(title: String? = nil, body: String, folder: String = Note.defaultFolder, now: Date = Date()) throws -> Note {
-        guard !body.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
-            throw PiperError("The note is empty.")
+    public func add(title: String? = nil, body: String, url: String? = nil, source: String? = nil,
+                    contentHTML: String? = nil, folder: String = Note.defaultFolder, now: Date = Date()) throws -> Note {
+        if url == nil {
+            guard !body.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
+                throw PiperError("The note is empty.")
+            }
         }
         let targetFolder = folder.trimmingCharacters(in: .whitespacesAndNewlines)
         let resolvedFolder = targetFolder.isEmpty ? Note.defaultFolder : targetFolder
-        let note = Note(folder: resolvedFolder, title: title?.trimmingCharacters(in: .whitespacesAndNewlines),
-                        body: body, createdAt: now, modifiedAt: now)
+        let note = Note(folder: resolvedFolder, title: trimmed(title), body: body,
+                        url: trimmed(url), source: trimmed(source), contentHTML: trimmed(contentHTML),
+                        createdAt: now, modifiedAt: now)
         let db = try openDatabase()
         try db.saveNote(note.record)
         reload()
@@ -88,18 +92,45 @@ public final class NotesStore {
         return note
     }
 
+    /// Saves a web link as a note, deduplicating by canonical URL.
+    /// If a note with the same canonical URL already exists, returns it with `isNew: false` without modifying it.
+    @discardableResult
+    public func saveLink(url: URL, title: String? = nil, body: String = "", source: String? = nil,
+                         contentHTML: String? = nil, folder: String = Note.defaultFolder,
+                         now: Date = Date()) throws -> (note: Note, isNew: Bool) {
+        let canonical = CaptureLinks.canonical(url)
+        let db = try openDatabase()
+        if let existing = try db.note(byURL: canonical).map(Note.init) {
+            return (existing, false)
+        }
+        let targetFolder = folder.trimmingCharacters(in: .whitespacesAndNewlines)
+        let resolvedFolder = targetFolder.isEmpty ? Note.defaultFolder : targetFolder
+        let note = Note(folder: resolvedFolder, title: trimmed(title), body: body,
+                        url: canonical, source: trimmed(source), contentHTML: trimmed(contentHTML),
+                        createdAt: now, modifiedAt: now)
+        try db.saveNote(note.record)
+        reload()
+        registerUndo { store in
+            try store.delete(id: note.id)
+        }
+        return (note, true)
+    }
+
     @discardableResult
     public func update(id: String, title: String? = nil, body: String, now: Date = Date()) throws -> Note {
-        guard !body.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
-            throw PiperError("The note is empty.")
-        }
         let db = try openDatabase()
         guard let previous = try db.note(id: id).map(Note.init) else {
             throw PiperError("The note no longer exists.")
         }
+        if !previous.isLink {
+            guard !body.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
+                throw PiperError("The note is empty.")
+            }
+        }
         let updated = Note(id: previous.id, folder: previous.folder,
-                           title: title?.trimmingCharacters(in: .whitespacesAndNewlines) ?? previous.title,
-                           body: body, createdAt: previous.createdAt, modifiedAt: now)
+                           title: trimmed(title) ?? previous.title,
+                           body: body, url: previous.url, source: previous.source,
+                           contentHTML: previous.contentHTML, createdAt: previous.createdAt, modifiedAt: now)
         guard updated.title != previous.title || updated.body != previous.body else { return previous }
         try db.saveNote(updated.record)
         reload()
@@ -118,6 +149,7 @@ public final class NotesStore {
         }
         guard previous.folder != resolvedFolder else { return }
         let moved = Note(id: previous.id, folder: resolvedFolder, title: previous.title, body: previous.body,
+                         url: previous.url, source: previous.source, contentHTML: previous.contentHTML,
                          createdAt: previous.createdAt, modifiedAt: now)
         try db.saveNote(moved.record)
         reload()
@@ -161,6 +193,13 @@ public final class NotesStore {
     }
 
     // MARK: - Private
+
+    private func trimmed(_ value: String?) -> String? {
+        guard let value = value?.trimmingCharacters(in: .whitespacesAndNewlines), !value.isEmpty else {
+            return nil
+        }
+        return value
+    }
 
     private func replace(with note: Note) throws {
         let db = try openDatabase()

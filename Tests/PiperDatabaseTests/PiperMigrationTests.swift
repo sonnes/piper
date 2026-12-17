@@ -60,7 +60,7 @@ final class PiperMigrationTests: XCTestCase {
 
         let db = try PiperDatabase(url: destinationURL)
         XCTAssertNotNil(try db.metaValue(for: PiperMigration.migratedAtKey))
-        XCTAssertNotNil(try db.feed(id: PiperDatabase.savedFeedID))
+        XCTAssertNil(try db.feed(id: "saved"))
 
         // Feeds.sqlite data.
         let feed = try db.feed(id: "https://daringfireball.net/feeds/main")
@@ -79,14 +79,20 @@ final class PiperMigrationTests: XCTestCase {
         XCTAssertNil(try db.note(id: ids.childHighlight.uuidString))
         XCTAssertNil(try db.article(id: ids.childHighlight.uuidString))
 
-        // Saved links.
-        XCTAssertEqual(try db.article(id: ids.linkUnread.uuidString)?.feedID, PiperDatabase.savedFeedID)
-        XCTAssertEqual(try db.article(id: ids.linkUnread.uuidString)?.title, "Unread Link Title")
-        XCTAssertEqual(try db.status(articleID: ids.linkUnread.uuidString)?.state, .unread)
+        // Saved links are migrated directly into notes.
+        let linkUnread = try XCTUnwrap(try db.note(id: ids.linkUnread.uuidString))
+        XCTAssertEqual(linkUnread.folder, "Inbox")
+        XCTAssertEqual(linkUnread.title, "Unread Link Title")
+        XCTAssertEqual(linkUnread.url, "https://example.com/unread")
+        XCTAssertEqual(linkUnread.source, "Example")
 
-        XCTAssertEqual(try db.status(articleID: ids.linkDone.uuidString)?.state, .read)
-        XCTAssertEqual(try db.status(articleID: ids.linkKeptUnread.uuidString)?.state, .fav)
-        XCTAssertEqual(try db.status(articleID: ids.linkKeptDone.uuidString)?.state, .read)
+        let linkDone = try XCTUnwrap(try db.note(id: ids.linkDone.uuidString))
+        XCTAssertEqual(linkDone.title, "Done Site")
+        XCTAssertEqual(linkDone.url, "https://example.com/done")
+        XCTAssertEqual(linkDone.source, "Done Site")
+
+        XCTAssertEqual(try db.note(id: ids.linkKeptUnread.uuidString)?.url, "https://example.com/kept")
+        XCTAssertEqual(try db.note(id: ids.linkKeptDone.uuidString)?.url, "https://example.com/kept-done")
 
         // Pages.
         XCTAssertEqual(try db.page(url: "https://example.com/unread")?.text, "Cached article text")

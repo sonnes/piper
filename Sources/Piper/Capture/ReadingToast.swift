@@ -1,4 +1,3 @@
-import Feeds
 import Notes
 import PiperCore
 import SwiftUI
@@ -10,21 +9,21 @@ import SwiftUI
 final class ReadingToast {
 
     enum Content: Equatable {
-        case article(String, isNew: Bool, isTweet: Bool = false)
+        case note(String, isNew: Bool, isTweet: Bool = false)
     }
 
     // MARK: - Properties
 
     private(set) var content: Content?
-    private let feeds: FeedStore
+    private let notes: NotesStore
     private let toast: Toast
-    /// Opens an article as a reader paper.
+    /// Opens a link note as a reader paper.
     var open: (String) -> Void = { _ in }
 
     // MARK: - Initialization
 
-    init(feeds: FeedStore, toast: Toast) {
-        self.feeds = feeds
+    init(notes: NotesStore, toast: Toast) {
+        self.notes = notes
         self.toast = toast
     }
 
@@ -48,27 +47,27 @@ private extension ReadingToast {
 
     func view(for content: Content) -> AnyView? {
         switch content {
-        case .article(let articleID, let isNew, let isTweet):
-            guard let article = feeds.article(articleID) else { return nil }
-            let savedUnread = feeds.unreadCounts()[Feed.savedID] ?? 0
-            let minutes = article.contentText.map { "\(ReadingTime.minutes(words: ReadingTime.words(in: $0))) min read" }
+        case .note(let noteID, let isNew, let isTweet):
+            guard let note = notes.note(id: noteID) else { return nil }
+            let minutes: String? = note.body.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+                ? nil
+                : "\(ReadingTime.minutes(words: ReadingTime.words(in: note.body))) min read"
             let heading = isNew ? (isTweet ? "Saved tweet" : "Saved") : "Already Saved"
             return AnyView(ToastCard {
-                ToastHeader(title: heading,
-                            detail: savedUnread > 0 ? "\(savedUnread) unread" : nil)
-                ToastArticle(article: article, detail: minutes)
+                ToastHeader(title: heading, detail: nil)
+                ToastNote(note: note, detail: minutes)
                 HStack {
                     Spacer()
-                    Button("Read Now") { [weak self] in self?.continueReading(articleID) }
+                    Button("Read Now") { [weak self] in self?.continueReading(noteID) }
                         .buttonStyle(ToastButtonStyle())
                 }
             })
         }
     }
 
-    func continueReading(_ articleID: String) {
+    func continueReading(_ noteID: String) {
         close()
-        open(articleID)
+        open(noteID)
     }
 }
 
@@ -93,17 +92,17 @@ private struct ToastHeader: View {
     }
 }
 
-private struct ToastArticle: View {
-    let article: Article
+private struct ToastNote: View {
+    let note: Note
     let detail: String?
 
     var body: some View {
-        let host = URL(string: article.url).flatMap(Site.init)?.key ?? ""
+        let host = note.url.flatMap(URL.init(string:)).flatMap(Site.init)?.key ?? ""
         HStack(spacing: ReadingToast.Metrics.articleSpacing) {
             ArticleBadge(host: host, size: ReadingToast.Metrics.badgeSize)
             VStack(alignment: .leading, spacing: ReadingToast.Metrics.articleLineSpacing) {
-                Text(article.title).font(PiperTheme.paperUI(.body, weight: .semibold)).lineLimit(2)
-                Text([host, detail].compactMap { $0 }.joined(separator: " · "))
+                Text(note.displayTitle).font(PiperTheme.paperUI(.body, weight: .semibold)).lineLimit(2)
+                Text([host.isEmpty ? nil : host, detail].compactMap { $0 }.joined(separator: " · "))
                     .font(PiperTheme.paperUI(.body)).foregroundStyle(PiperTheme.paperMuted).lineLimit(1)
             }
             Spacer(minLength: 0)

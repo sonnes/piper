@@ -7,20 +7,18 @@ import PiperCore
 enum TodayLens: String, CaseIterable, Codable, Sendable {
     case all
     case notes
-    case saved
     case favorites
 
     var title: String {
         switch self {
         case .all: return "All"
         case .notes: return "Notes"
-        case .saved: return "Saved"
         case .favorites: return "Favorites"
         }
     }
 }
 
-/// One row of Today: either a note or an article (including manually saved links).
+/// One row of Today: either a note (including saved links) or an article.
 struct TodayItem: Identifiable, Equatable {
 
     enum Kind: Equatable, Sendable {
@@ -47,15 +45,16 @@ struct TodayItem: Identifiable, Equatable {
     var isFavorite: Bool { article?.state == .fav }
 
     static func note(_ note: Note) -> TodayItem {
-        TodayItem(id: .note(note.id), kind: .note, title: note.displayTitle,
-                  source: note.folder, url: nil, date: note.modifiedAt, note: note, article: nil)
+        let url = note.url.flatMap(URL.init(string:))
+        let source = note.isLink ? (url.flatMap(Site.init)?.key ?? note.source ?? note.folder) : note.folder
+        return TodayItem(id: .note(note.id), kind: .note, title: note.displayTitle,
+                         source: source, url: url, date: note.modifiedAt, note: note, article: nil)
     }
 
     static func article(_ article: Article, feed: Feed?) -> TodayItem {
         let url = URL(string: article.url)
-        let source = article.isSaved ? (url.flatMap(Site.init)?.key ?? "Saved") : feed?.title
         return TodayItem(id: .article(article.id), kind: .article, title: article.title,
-                         source: source, url: url, date: article.date, note: nil, article: article)
+                         source: feed?.title, url: url, date: article.date, note: nil, article: article)
     }
 }
 
@@ -72,7 +71,7 @@ struct TodayCounts: Equatable {
     let open: Int
 }
 
-/// Builds the combined Today list from notes, subscribed feeds, saved articles, and favorites.
+/// Builds the combined Today list from notes, subscribed feeds, and favorites.
 enum TodayListBuilder {
 
     static let articleDays = 7
@@ -80,7 +79,6 @@ enum TodayListBuilder {
     struct Input {
         var notes: [Note]
         var unreadArticles: [Article]
-        var savedArticles: [Article]
         var favoriteArticles: [Article]
         var feeds: [Feed]
     }
@@ -99,24 +97,17 @@ enum TodayListBuilder {
         let recentFeedItems = folder == nil
             ? feedItems(from: input.unreadArticles, feedsByID: feedsByID, query: needle, now: now)
             : []
-        let unreadSavedItems = folder == nil
-            ? input.savedArticles.filter { $0.state == .unread && matches($0, query: needle) }
-                .map { TodayItem.article($0, feed: feedsByID[$0.feedID]) }
-            : []
-        let allSavedItems = input.savedArticles.filter { matches($0, query: needle) }
-            .map { TodayItem.article($0, feed: feedsByID[$0.feedID]) }
         let allFavoriteItems = input.favoriteArticles.filter { matches($0, query: needle) }
             .map { TodayItem.article($0, feed: feedsByID[$0.feedID]) }
 
         let counts = TodayCounts(
             lenses: [
-                .all: allNoteItems.count + unreadSavedItems.count + feedItems(from: input.unreadArticles, feedsByID: feedsByID, query: "", now: now).count,
+                .all: allNoteItems.count + feedItems(from: input.unreadArticles, feedsByID: feedsByID, query: "", now: now).count,
                 .notes: allNoteItems.count,
-                .saved: input.savedArticles.count,
                 .favorites: input.favoriteArticles.count
             ],
             folders: Dictionary(grouping: input.notes, by: \.folder).mapValues(\.count),
-            open: allNoteItems.count + input.savedArticles.filter { $0.state == .unread }.count
+            open: allNoteItems.count
         )
 
         let chosen: [TodayItem]
@@ -124,9 +115,8 @@ enum TodayListBuilder {
             chosen = filteredNotes
         } else {
             switch lens {
-            case .all: chosen = filteredNotes + unreadSavedItems + recentFeedItems
+            case .all: chosen = filteredNotes + recentFeedItems
             case .notes: chosen = filteredNotes
-            case .saved: chosen = allSavedItems
             case .favorites: chosen = allFavoriteItems
             }
         }
@@ -136,7 +126,7 @@ enum TodayListBuilder {
     private static func feedItems(from articles: [Article], feedsByID: [String: Feed], query: String, now: Date) -> [TodayItem] {
         let since = now.addingTimeInterval(-Double(articleDays) * 86_400)
         return articles.compactMap { article in
-            guard !article.isSaved, article.date >= since else { return nil }
+            guard article.date >= since else { return nil }
             let feed = feedsByID[article.feedID]
             if query.isEmpty {
                 guard feed?.mode == .on else { return nil }

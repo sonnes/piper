@@ -349,7 +349,7 @@ struct FolderPaperView: View {
         if !completions.isEmpty { return "Tab completes · ↑↓ choose" }
         switch CaptureDraft(model.composerDraft) {
         case .note, .section: return nil
-        case .link: return "Return saves to Saved"
+        case .link: return "Return saves to Notes"
         case .source: return "Return subscribes · ⌥Return saves link"
         }
     }
@@ -403,7 +403,7 @@ struct FolderPaperView: View {
         case .link(let url), .source(let url):
             clearComposer()
             Task { @MainActor in
-                await model.saveExternalLink(url: url)
+                await model.saveExternalLink(url: url, folder: target)
             }
         case .section(let name):
             guard !name.isEmpty else { return }
@@ -516,8 +516,6 @@ struct FolderPaperView: View {
                 PaperEmpty(symbol: "tray", title: "Nothing Today", detail: "Write a note above, or paste a link to save.")
             case .notes:
                 PaperEmpty(symbol: "doc.text", title: "No Notes", detail: "Write a note above.")
-            case .saved:
-                PaperEmpty(symbol: "bookmark", title: "Nothing Saved", detail: "Paste a link in Today or press Shift twice on a web page.")
             case .favorites, .feedsFavorites:
                 PaperEmpty(symbol: "star", title: "No Favorites", detail: "Favorite an article to keep it here.")
             case .feedsUnread:
@@ -578,7 +576,7 @@ struct FolderPaperView: View {
         guard case .file(let kind) = node.kind else { return nil }
         switch kind {
         case .article(let id): return .article(id)
-        case .note(let id): return .note(id)
+        case .note(let id, _): return .note(id)
         case .session(let id): return UUID(uuidString: id).map(PaperItem.session)
         case .sources: return .sources
         case .browser(let id): return .browser(id: id, initialURL: nil)
@@ -625,10 +623,18 @@ struct FolderPaperView: View {
                         .font(.system(size: Metrics.starGlyph))
                         .foregroundStyle(PiperTheme.star)
                 }
-            case .note:
-                Image(systemName: "doc.text")
-                    .font(.system(size: Metrics.symbolGlyph))
-                    .foregroundStyle(PiperTheme.paperFaint)
+            case .note(let id, let hasURL):
+                if hasURL, let host = model.notes.note(id: id)?.url.flatMap(URL.init(string:)).flatMap(Site.init)?.key {
+                    SiteIcon(favicons: model.favicons, host: host, title: node.title)
+                } else if hasURL {
+                    Image(systemName: "link")
+                        .font(.system(size: Metrics.symbolGlyph))
+                        .foregroundStyle(PiperTheme.paperFaint)
+                } else {
+                    Image(systemName: "doc.text")
+                        .font(.system(size: Metrics.symbolGlyph))
+                        .foregroundStyle(PiperTheme.paperFaint)
+                }
             case .disk:
                 SheetMark()
             case .session:
@@ -666,7 +672,7 @@ struct FolderPaperView: View {
                         paper.today.toggleFavorite([.article(article, feed: model.feeds.feed(article.feedID))])
                     }
                 }
-            case .note(let id):
+            case .note(let id, _):
                 if let note = model.notes.note(id: id) {
                     RowAction(symbol: "arrow.turn.down.right", title: "Move") {
                         paper.selectedNode = node.id
@@ -713,12 +719,8 @@ struct FolderPaperView: View {
                     Divider()
                     Button("Open in Browser") { model.articleActions.openInBrowser(article) }
                     Button("Copy Link") { model.articleActions.copyLink(article) }
-                    if article.isSaved {
-                        Divider()
-                        Button("Delete", role: .destructive) { paper.today.delete([todayItem]) }
-                    }
                 }
-            case .note(let id):
+            case .note(let id, _):
                 if let note = model.notes.note(id: id) {
                     let todayItem = TodayItem.note(note)
                     Button("Open") { desk?.open(.note(id)) }

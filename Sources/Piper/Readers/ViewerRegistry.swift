@@ -55,8 +55,8 @@ final class ViewerRegistry {
         switch kind {
         case .article:
             return [.reader, .web]
-        case .note:
-            return [.editor]
+        case .note(_, let hasURL):
+            return hasURL ? [.reader, .web, .editor] : [.editor]
         case .session:
             return [.chat]
         case .browser:

@@ -42,6 +42,10 @@ struct ReaderPaper: View {
         case .article(let id):
             guard let article = model.feeds.article(id), let url = URL(string: article.url) else { return false }
             return model.articleTabs.tab(for: id, url: url) == .web
+        case .note(let id):
+            guard let note = model.notes.note(id: id), note.isLink,
+                  let registry = desk?.viewers else { return false }
+            return activeViewer(for: .note(id: id, hasURL: true), registry: registry) == .web
         default:
             return false
         }
@@ -53,8 +57,8 @@ struct ReaderPaper: View {
     }
 
     private var shortNote: Note? {
-        guard case .note = item else { return nil }
-        return item.note(in: model)
+        guard case .note = item, let note = item.note(in: model), !note.isLink else { return nil }
+        return note
     }
 
     private var noteFoot: some View {
@@ -89,7 +93,7 @@ struct ReaderPaper: View {
     private func headerContent(compact: Bool, bare: Bool) -> some View {
         HStack(spacing: Metrics.headerSpacing) {
             switch item {
-            case .note(let id): noteHeader(model.notes.note(id: id), bare: bare)
+            case .note(let id): noteHeader(model.notes.note(id: id), compact: compact, bare: bare)
             case .article(let id): articleHeader(model.feeds.article(id), compact: compact, bare: bare)
             case .file: fileHeader(compact: compact, bare: bare)
             case .session(let id): sessionHeader(model.agents.runner.session(id), bare: bare)
@@ -167,6 +171,8 @@ struct ReaderPaper: View {
                 model.articleTabs.choose(tab, for: id, url: url)
                 if tab != .web { desk?.browsers.release(.article(id)) }
             }
+        case .note(let id, let hasURL) where hasURL:
+            if viewer != .web { desk?.browsers.release(.note(id)) }
         case .disk:
             model.files.showsFileSource = viewer == .source
         default:
@@ -178,13 +184,58 @@ struct ReaderPaper: View {
         PaperButton(title: "Put Back", symbol: "xmark", help: "Put the paper back · Escape", action: close)
     }
 
-    @ViewBuilder private func noteHeader(_ note: Note?, bare: Bool) -> some View {
-        if !bare, let note {
-            label([note.folder, RowTime.text(note.modifiedAt)].joined(separator: " · "))
+    @ViewBuilder private func noteHeader(_ note: Note?, compact: Bool, bare: Bool) -> some View {
+        if let note, note.isLink, let url = note.url.flatMap(URL.init(string:)) {
+            if showsBrowserBar, let page = desk?.browsers.page(for: .note(note.id), initialURL: url) {
+                if !compact {
+                    browserNavButtons(page: page)
+                }
+                if !bare {
+                    BrowserAddressField(page: page)
+                } else {
+                    Spacer(minLength: 0)
+                }
+                PaperToolbar {
+                    if !bare {
+                        showAsMenu
+                        if !compact {
+                            PaperButton(title: "Open in Default Browser", symbol: "safari", help: "Open in Default Browser") {
+                                if let current = page.currentURL { NSWorkspace.shared.open(current) }
+                            }
+                            .disabled(!page.hasURL)
+                        }
+                        PaperToolbarDivider()
+                    }
+                    closeButton
+                }
+            } else {
+                if !bare {
+                    let host = Site(url)?.key
+                    if let host {
+                        SiteIcon(favicons: model.favicons, host: host, title: note.displayTitle)
+                    }
+                    let subtitle = host ?? note.source ?? note.folder
+                    let text = compact ? subtitle : [subtitle, RowTime.text(note.modifiedAt)].joined(separator: " · ")
+                    label(text)
+                } else {
+                    Spacer(minLength: 0)
+                }
+                PaperToolbar {
+                    if !bare {
+                        showAsMenu
+                        PaperToolbarDivider()
+                    }
+                    closeButton
+                }
+            }
         } else {
-            Spacer(minLength: 0)
+            if !bare, let note {
+                label([note.folder, RowTime.text(note.modifiedAt)].joined(separator: " · "))
+            } else {
+                Spacer(minLength: 0)
+            }
+            PaperToolbar { closeButton }
         }
-        PaperToolbar { closeButton }
     }
 
     @ViewBuilder private func articleHeader(_ article: Article?, compact: Bool, bare: Bool) -> some View {
@@ -228,7 +279,7 @@ struct ReaderPaper: View {
                 }
             } else {
                 if !bare {
-                    if let feed, !feed.isSaved {
+                    if let feed {
                         SiteIcon(favicons: model.favicons, host: feed.host, title: feed.title)
                     }
                     let text = compact

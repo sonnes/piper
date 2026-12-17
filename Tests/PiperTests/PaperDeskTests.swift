@@ -51,25 +51,33 @@ final class PaperDeskStateTests: XCTestCase {
         }
     }
 
+    func testRestoringRemovedSavedFolderFallsBackToNotes() throws {
+        let json = #"{"tab":{"saved":{}},"currentFolder":{"virtual":{"_0":"saved"}}}"#
+        defaults.set(Data(json.utf8), forKey: AppDefaults.Key.paperDeskState)
+        let state = PaperDeskState.restore(from: defaults)
+        XCTAssertEqual(state.tab, .notes)
+        XCTAssertEqual(state.currentFolder, .notes)
+    }
+
     // MARK: - Folder Tabs
 
     func testTheColumnHasTheFixedTabsThenOneTabForEachFolder() {
         let folders = ["/n/a", "/n/b", "/n/c"]
         XCTAssertEqual(PaperTab.column(folders: folders, showsAgents: true),
-                       [.today, .notes, .saved, .feeds, .agents, .folder("/n/a"), .folder("/n/b"), .folder("/n/c")])
+                       [.today, .notes, .feeds, .agents, .folder("/n/a"), .folder("/n/b"), .folder("/n/c")])
         XCTAssertEqual(PaperTab.column(folders: folders, showsAgents: false),
-                       [.today, .notes, .saved, .feeds, .folder("/n/a"), .folder("/n/b"), .folder("/n/c")])
+                       [.today, .notes, .feeds, .folder("/n/a"), .folder("/n/b"), .folder("/n/c")])
         let many = (1...12).map { "/n/\($0)" }
-        XCTAssertEqual(PaperTab.column(folders: many, showsAgents: false).count, 16, "The column has no limit.")
+        XCTAssertEqual(PaperTab.column(folders: many, showsAgents: false).count, 15, "The column has no limit.")
         XCTAssertEqual(PaperTab.folder("/n/Field Notes").title, "Field Notes")
     }
 
     func testNewFoldersTakeTheFolderColorsInOrderAndNoFixedTabColor() {
         var state = PaperDeskState()
-        state.assignColors(to: ["/n/a", "/n/b", "/n/c"])
-        XCTAssertEqual(state.folderColors, ["/n/a": .rose, "/n/b": .clay, "/n/c": .zinc])
         state.assignColors(to: ["/n/a", "/n/b", "/n/c", "/n/d"])
-        XCTAssertEqual(state.folderColors["/n/d"], .rose, "When each color is in use, the colors go round.")
+        XCTAssertEqual(state.folderColors, ["/n/a": .teal, "/n/b": .rose, "/n/c": .clay, "/n/d": .zinc])
+        state.assignColors(to: ["/n/a", "/n/b", "/n/c", "/n/d", "/n/e"])
+        XCTAssertEqual(state.folderColors["/n/e"], .teal, "When each color is in use, the colors go round.")
         XCTAssertTrue(Set(TabColor.folderOrder).isDisjoint(with: PaperTab.fixed.map { $0.color(folders: [:]) }))
     }
 
@@ -79,10 +87,10 @@ final class PaperDeskStateTests: XCTestCase {
         state.assignColors(to: ["/n/a", "/n/b"])
         state.folderCounts = ["/n/a": 3, "/n/b": 4]
         state.assignColors(to: ["/n/b"])
-        XCTAssertEqual(state.folderColors, ["/n/b": .clay])
+        XCTAssertEqual(state.folderColors, ["/n/b": .rose])
         XCTAssertEqual(state.folderCounts, ["/n/b": 4])
         state.assignColors(to: ["/n/b", "/n/c"])
-        XCTAssertEqual(state.folderColors["/n/c"], .rose)
+        XCTAssertEqual(state.folderColors["/n/c"], .teal)
     }
 
     func testAChosenTabColorRestoresAfterASave() {
@@ -462,7 +470,7 @@ final class PaperDeskTests: XCTestCase {
         defer { defaults.removePersistentDomain(forName: suite) }
         let desk = PaperDesk(model: model, defaults: defaults)
         defer { desk.hide() }
-        desk.paper.choose(.saved)
+        desk.paper.choose(.feeds)
         desk.paper.today.query = "fictional"
         XCTAssertNil(desk.paper.composerRequest)
 
@@ -512,7 +520,7 @@ final class PaperDeskTests: XCTestCase {
         model.library.addWikiFolders(roots.dropFirst().map(\.path))
         let paper = FeedPaperModel(model: model, defaults: preferences)
         XCTAssertEqual(paper.tabs.filter(\.isFolder), roots.map { .folder($0.path) })
-        XCTAssertEqual(roots.map { paper.color(of: .folder($0.path)) }, [.rose, .clay, .zinc])
+        XCTAssertEqual(roots.map { paper.color(of: .folder($0.path)) }, [.teal, .rose, .clay])
 
         for (index, folder) in roots.enumerated() {
             paper.choose(.folder(folder.path))
@@ -529,7 +537,7 @@ final class PaperDeskTests: XCTestCase {
 
         paper.setTabColor(.plum)
         XCTAssertEqual(paper.color(of: .folder(roots[2].path)), .plum)
-        XCTAssertEqual(paper.color(of: .folder(roots[0].path)), .rose)
+        XCTAssertEqual(paper.color(of: .folder(roots[0].path)), .teal)
         model.library.removeWikiFolder(roots[2].path)
         paper.assignColors()
         XCTAssertEqual(paper.state.tab, .folder(model.library.wikiPath), "The tab moves to the next active folder.")

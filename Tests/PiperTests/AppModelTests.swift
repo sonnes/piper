@@ -40,7 +40,7 @@ final class AppModelTests: XCTestCase {
 
         XCTAssertTrue(model.database === database)
         let note = try model.notes.add(body: "Shared DB note")
-        let saved = try XCTUnwrap(model.feeds.saveLink(url: "https://example.com/shared", uniqueID: "https://example.com/shared", title: "Shared")).article
+        let saved = try model.notes.saveLink(url: try XCTUnwrap(URL(string: "https://example.com/shared")), title: "Shared").note
 
         let sessionID = UUID()
         let payload = Data(#"{"agentID":"claude-code","state":"idle","unread":false}"#.utf8)
@@ -49,7 +49,7 @@ final class AppModelTests: XCTestCase {
 
         let reopened = try PiperDatabase(url: dbURL)
         XCTAssertEqual(try reopened.note(id: note.id)?.body, "Shared DB note")
-        XCTAssertEqual(try reopened.articleWithStatus(id: saved.id)?.article.title, "Shared")
+        XCTAssertEqual(try reopened.note(id: saved.id)?.title, "Shared")
         XCTAssertEqual(try DatabaseSessionStorage(database: reopened).loadSessions(), [payload])
     }
 }

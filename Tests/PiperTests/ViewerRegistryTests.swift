@@ -8,6 +8,7 @@ final class ViewerRegistryTests: XCTestCase {
         let registry = ViewerRegistry()
         XCTAssertEqual(registry.availableViewers(for: .article(id: "a1")), [.reader, .web])
         XCTAssertEqual(registry.availableViewers(for: .note(id: "n1")), [.editor])
+        XCTAssertEqual(registry.availableViewers(for: .note(id: "n2", hasURL: true)), [.reader, .web, .editor])
         XCTAssertEqual(registry.availableViewers(for: .session(id: "s1")), [.chat])
         XCTAssertEqual(registry.availableViewers(for: .browser(id: UUID())), [.browser])
         XCTAssertEqual(registry.availableViewers(for: .sources), [.sources])

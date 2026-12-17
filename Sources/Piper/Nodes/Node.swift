@@ -10,7 +10,6 @@ enum NodeID: Hashable, Codable, Sendable {
 
     static let today = NodeID.virtual("today")
     static let notes = NodeID.virtual("notes")
-    static let saved = NodeID.virtual("saved")
     static let favorites = NodeID.virtual("favorites")
     static let feeds = NodeID.virtual("feeds")
     static let feedsUnread = NodeID.virtual("feeds/unread")
@@ -67,7 +66,7 @@ enum NodeID: Hashable, Codable, Sendable {
 /// The concrete kind of a file node, used to open a paper and select a viewer.
 enum FileKind: Hashable, Sendable {
     case article(id: String)
-    case note(id: String)
+    case note(id: String, hasURL: Bool = false)
     case session(id: String)
     case sources
     case disk(url: URL)

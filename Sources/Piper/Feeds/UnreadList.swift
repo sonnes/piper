@@ -50,7 +50,7 @@ struct UnreadList: Equatable {
 
     init(articles: [Article], feeds: [Feed], expanded: Set<String> = [], now: Date = Date(),
          calendar: Calendar = .current) {
-        let shown = Set(feeds.filter { !$0.isSaved && $0.mode != .off }.map(\.id))
+        let shown = Set(feeds.filter { $0.mode != .off }.map(\.id))
         let sorted = articles.filter { shown.contains($0.feedID) }.sorted { $0.date > $1.date }
         let grouped = Dictionary(grouping: sorted) { DayGroup.title(of: $0.date, now: now, calendar: calendar) }
         groups = DayGroup.titles.compactMap { title in

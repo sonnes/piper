@@ -1,9 +1,106 @@
 import AppKit
 import Notes
+import PiperCore
 import SwiftUI
 
-/// A plain note in a reader paper, shown in an editor.
+/// A note in a reader paper: plain notes show the editor; link notes switch
+/// between Reader, Web, and Editor via `ViewerRegistry` and `TabIsland`.
 struct NoteDetail: View {
+
+    // MARK: Properties
+
+    @Bindable var model: AppModel
+    let note: Note
+
+    var body: some View {
+        if let url = note.url.flatMap(URL.init(string:)) {
+            LinkNoteDetail(model: model, note: note, url: url)
+        } else {
+            PlainNoteEditor(model: model, note: note)
+        }
+    }
+}
+
+private struct LinkNoteDetail: View {
+    @Bindable var model: AppModel
+    let note: Note
+    let url: URL
+
+    @State private var loader = ArticleLoader()
+    @Environment(\.paperDesk) private var desk
+
+    private var item: PaperItem { .note(note.id) }
+    private var kind: FileKind { .note(id: note.id, hasURL: true) }
+
+    private var activeViewer: ViewerID {
+        desk?.viewers.viewer(for: item, kind: kind) ?? .reader
+    }
+
+    var body: some View {
+        let viewer = activeViewer
+        Group {
+            switch viewer {
+            case .web:
+                if let page = desk?.browsers.page(for: .note(note.id), initialURL: url) {
+                    BrowserView(page: page).id(note.id)
+                } else {
+                    EmptyPane(title: "Browser Unavailable")
+                }
+            case .editor:
+                PlainNoteEditor(model: model, note: note)
+            default:
+                ReaderTabPage(model: model, state: loader.state, url: url, title: note.displayTitle,
+                              perform: perform, showWebPage: { select(.web) })
+                    .onAppear { load(url) }
+                    .onChange(of: url) { _, next in load(next) }
+            }
+        }
+        .background(PiperTheme.paper)
+        .overlay(alignment: .bottom) {
+            TabIsland(viewers: [.reader, .web, .editor], selection: Binding(
+                get: { activeViewer },
+                set: { select($0) }
+            ), cardPresented: model.sessionPresentation == .card)
+        }
+        .onChange(of: viewer) { oldViewer, newViewer in
+            if oldViewer == .web, newViewer != .web {
+                desk?.browsers.release(.note(note.id))
+            }
+        }
+    }
+
+    private func select(_ viewer: ViewerID) {
+        desk?.viewers.select(viewer, for: item)
+        if viewer != .web {
+            desk?.browsers.release(.note(note.id))
+        }
+    }
+
+    private func load(_ url: URL) {
+        let fallback = note.body.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? nil : note.body
+        let cached: String?
+        do {
+            cached = try model.notes.pageText(for: url) ?? fallback
+        } catch {
+            model.messages.report(error)
+            cached = fallback
+        }
+        loader.load(url, title: note.displayTitle, pageText: cached)
+    }
+
+    private func perform(_ action: ReaderAction) {
+        if case .capture(let text) = action {
+            do {
+                let captured = try model.notes.add(body: text)
+                model.messages.show("Saved to \(captured.folder)")
+            } catch {
+                model.messages.report(error)
+            }
+        }
+    }
+}
+
+private struct PlainNoteEditor: View {
 
     // MARK: Properties
 
@@ -35,13 +132,13 @@ struct NoteDetail: View {
                     session.text = text
                     scheduleSave()
                 }), font: CaptureText.looksLikeCode(note.body)
-                    ? PiperTheme.manuscript(size: Metrics.codeFontSize)
+                    ? PiperTheme.manuscript(size: NoteDetail.Metrics.codeFontSize)
                     : PiperTheme.paperUINS(.reading))
-                .padding(.horizontal, Metrics.editorInsetOffset)
+                .padding(.horizontal, NoteDetail.Metrics.editorInsetOffset)
                 .accessibilityLabel("Note text")
             }
         }
-        .padding(Metrics.bodyPadding)
+        .padding(NoteDetail.Metrics.bodyPadding)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
     }
 
@@ -60,7 +157,7 @@ struct NoteDetail: View {
     private func finish() {
         pendingSave?.cancel()
         guard let session else { return }
-        if session.hasChanges, !session.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+        if session.hasChanges, (note.isLink || !session.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty) {
             model.saveNoteEdit(session)
         }
         model.noteEdits.removeValue(forKey: session.id)

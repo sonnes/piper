@@ -45,8 +45,9 @@ final class CommandPalettePromptTests: XCTestCase {
         defer { try? FileManager.default.removeItem(at: root) }
 
         let database = try PiperDatabase(url: root.appendingPathComponent("piper.sqlite"))
+        try database.saveFeed(FeedRecord(id: "https://example.com/rss", title: "Example"))
         try database.saveNote(NoteRecord(id: "n1", folder: "Notes", title: "Harbor Schedule", body: "Tide tables for Thursday"))
-        try database.saveArticle(ArticleRecord(articleID: "a1", feedID: PiperDatabase.savedFeedID, uniqueID: "u1",
+        try database.saveArticle(ArticleRecord(articleID: "a1", feedID: "https://example.com/rss", uniqueID: "u1",
                                                title: "Harbor Guide", url: "https://example.com/harbor"))
 
         let diskFiles = [makeFile("# Harbor Notes\n", path: "Harbor.md")]

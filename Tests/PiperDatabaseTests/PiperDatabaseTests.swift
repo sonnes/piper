@@ -33,12 +33,9 @@ final class PiperDatabaseTests: XCTestCase {
 
     func testSchemaCreationWALModeAndSeededDefaults() throws {
         XCTAssertEqual(try db.journalMode().lowercased(), "wal")
-        XCTAssertEqual(try db.metaValue(for: "schema_version"), "1")
+        XCTAssertEqual(try db.metaValue(for: "schema_version"), "2")
 
-        let saved = try db.feed(id: PiperDatabase.savedFeedID)
-        XCTAssertEqual(saved?.id, "saved")
-        XCTAssertEqual(saved?.title, "Saved")
-        XCTAssertEqual(saved?.mode, .on)
+        XCTAssertNil(try db.feed(id: "saved"))
 
         let tables = try sqliteObjects(type: "table")
         for expected in ["feeds", "articles", "statuses", "suggestions", "notes", "pages", "sessions", "search", "meta"] {
@@ -46,7 +43,7 @@ final class PiperDatabaseTests: XCTestCase {
         }
 
         let indexes = try sqliteObjects(type: "index")
-        for expected in ["articles_feed_date", "articles_search_rowid", "statuses_state", "notes_folder", "sessions_folder"] {
+        for expected in ["articles_feed_date", "articles_search_rowid", "statuses_state", "notes_folder", "notes_url", "sessions_folder"] {
             XCTAssertTrue(indexes.contains(expected), "Missing index \(expected)")
         }
 
@@ -54,6 +51,67 @@ final class PiperDatabaseTests: XCTestCase {
         for expected in ["articles_after_delete", "notes_after_delete"] {
             XCTAssertTrue(triggers.contains(expected), "Missing trigger \(expected)")
         }
+    }
+
+    func testSchemaV1MigratesSavedArticlesToNotesAndDropsSavedFeed() throws {
+        let v1URL = directory.appendingPathComponent("v1.sqlite")
+        var raw: OpaquePointer?
+        XCTAssertEqual(sqlite3_open(v1URL.path, &raw), SQLITE_OK)
+        let setupSQL = """
+        PRAGMA foreign_keys = ON;
+        CREATE TABLE feeds (
+            id TEXT PRIMARY KEY, folder TEXT, title TEXT NOT NULL, home_url TEXT,
+            mode TEXT NOT NULL DEFAULT 'on', etag TEXT, last_modified TEXT,
+            failures INTEGER NOT NULL DEFAULT 0, next_fetch REAL NOT NULL DEFAULT 0, error TEXT
+        );
+        CREATE TABLE articles (
+            article_id TEXT PRIMARY KEY, feed_id TEXT NOT NULL REFERENCES feeds(id) ON DELETE CASCADE,
+            unique_id TEXT NOT NULL, title TEXT, summary TEXT, content_html TEXT, content_text TEXT,
+            url TEXT, image_url TEXT, authors TEXT, attachments TEXT,
+            date_published REAL, date_modified REAL, search_rowid INTEGER
+        );
+        CREATE TABLE statuses (
+            article_id TEXT PRIMARY KEY, state TEXT NOT NULL DEFAULT 'unread', date_arrived REAL NOT NULL
+        );
+        CREATE TABLE notes (
+            id TEXT PRIMARY KEY, folder TEXT NOT NULL DEFAULT 'Notes', title TEXT,
+            body TEXT NOT NULL DEFAULT '', created_at REAL NOT NULL, modified_at REAL NOT NULL,
+            search_rowid INTEGER
+        );
+        CREATE TABLE meta (key TEXT PRIMARY KEY, value TEXT NOT NULL);
+        INSERT INTO meta VALUES ('schema_version', '1');
+        INSERT INTO feeds (id, title, mode) VALUES ('saved', 'Saved', 'on');
+        INSERT INTO feeds (id, title, mode) VALUES ('https://example.com/rss', 'Example', 'on');
+        INSERT INTO articles (article_id, feed_id, unique_id, title, summary, content_html, content_text, url, date_published, date_modified)
+            VALUES ('saved-1', 'saved', 'https://example.com/p1', 'Saved One', 'Sum', '<p>Hi</p>', 'Body text starlightv1', 'https://example.com/p1', 1700000000, 1700000500);
+        INSERT INTO statuses (article_id, state, date_arrived) VALUES ('saved-1', 'fav', 1700000100);
+        INSERT INTO articles (article_id, feed_id, unique_id, title, url, date_published)
+            VALUES ('feed-1', 'https://example.com/rss', 'f1', 'Feed Post', 'https://example.com/f1', 1700000000);
+        INSERT INTO statuses (article_id, state, date_arrived) VALUES ('feed-1', 'unread', 1700000000);
+        """
+        XCTAssertEqual(sqlite3_exec(raw, setupSQL, nil, nil, nil), SQLITE_OK)
+        sqlite3_close(raw)
+
+        let upgraded = try PiperDatabase(url: v1URL)
+        defer { upgraded.close() }
+
+        XCTAssertEqual(try upgraded.metaValue(for: "schema_version"), "2")
+        XCTAssertNil(try upgraded.feed(id: "saved"))
+        XCTAssertNil(try upgraded.article(id: "saved-1"))
+        XCTAssertNil(try upgraded.status(articleID: "saved-1"))
+        XCTAssertNotNil(try upgraded.article(id: "feed-1"))
+
+        let migrated = try XCTUnwrap(try upgraded.note(id: "saved-1"))
+        XCTAssertEqual(migrated.folder, "Notes")
+        XCTAssertEqual(migrated.title, "Saved One")
+        XCTAssertEqual(migrated.body, "Body text starlightv1")
+        XCTAssertEqual(migrated.url, "https://example.com/p1")
+        XCTAssertNil(migrated.source)
+        XCTAssertEqual(migrated.contentHTML, "<p>Hi</p>")
+        XCTAssertEqual(migrated.createdAt.timeIntervalSince1970, 1_700_000_100, accuracy: 0.001)
+        XCTAssertEqual(migrated.modifiedAt.timeIntervalSince1970, 1_700_000_500, accuracy: 0.001)
+        XCTAssertEqual(try upgraded.note(byURL: "https://example.com/p1")?.id, "saved-1")
+        XCTAssertEqual(try upgraded.search("starlightv1", kind: .note).map(\.refID), ["saved-1"])
     }
 
     // MARK: - Status Preservation & Constraint
@@ -119,8 +177,6 @@ final class PiperDatabaseTests: XCTestCase {
         try insertArticle("old-unread", feedID: feed.id, title: "OldUnread", url: "https://example.com/old-unread", state: .unread, arrived: daysAgo(60))
         // 4. Old fav (120d) -> kept
         try insertArticle("old-fav", feedID: feed.id, title: "OldFav", url: "https://example.com/old-fav", state: .fav, arrived: daysAgo(120))
-        // 5. Saved feed read (120d) -> kept (both article and status)
-        try insertArticle("saved-old-read", feedID: PiperDatabase.savedFeedID, title: "SavedOld", url: "https://example.com/saved-old", state: .read, arrived: daysAgo(120))
 
         // Orphan statuses (no row in articles):
         try db.setStatus(.read, for: "orphan-read-old", dateArrived: daysAgo(95))
@@ -131,6 +187,7 @@ final class PiperDatabaseTests: XCTestCase {
         // Pages:
         try db.savePage(PageRecord(url: "https://example.com/old-read", text: "Pruned article page", savedAt: daysAgo(35)))
         try db.savePage(PageRecord(url: "https://example.com/recent-read", text: "Kept article page", savedAt: daysAgo(20)))
+        try db.savePage(PageRecord(url: "https://example.com/note-link", text: "Kept note page", savedAt: daysAgo(10)))
         try db.savePage(PageRecord(url: "https://example.com/orphan-page", text: "Orphan page", savedAt: now))
 
         // Sessions: insert 505, expect 500 newest to survive.
@@ -143,12 +200,13 @@ final class PiperDatabaseTests: XCTestCase {
             ))
         }
 
-        // Old note: must never be pruned.
+        // Old note with URL: must never be pruned, and keeps its cached page alive.
         try db.saveNote(NoteRecord(
             id: "old-note",
             folder: "Notes",
             title: "Forever",
             body: "Keep this note forever",
+            url: "https://example.com/note-link",
             createdAt: daysAgo(400),
             modifiedAt: daysAgo(400)
         ))
@@ -164,21 +222,19 @@ final class PiperDatabaseTests: XCTestCase {
         XCTAssertNotNil(try db.article(id: "recent-read"))
         XCTAssertNotNil(try db.article(id: "old-unread"))
         XCTAssertNotNil(try db.article(id: "old-fav"))
-        XCTAssertNotNil(try db.article(id: "saved-old-read"))
 
         // Pruned article's FTS5 entry was removed by the delete trigger.
         XCTAssertTrue(try db.search("OldReadUniqueToken").isEmpty)
 
         // Verify surviving statuses.
         XCTAssertNotNil(try db.status(articleID: "old-read")) // only 35d old, kept until 90d
-        XCTAssertNotNil(try db.status(articleID: "saved-old-read")) // article still exists
         XCTAssertNil(try db.status(articleID: "orphan-read-old"))
         XCTAssertNotNil(try db.status(articleID: "orphan-read-recent"))
         XCTAssertNotNil(try db.status(articleID: "orphan-fav-old"))
         XCTAssertNotNil(try db.status(articleID: "orphan-unread-old"))
 
         // Verify surviving pages.
-        XCTAssertEqual(try db.pageURLs(), ["https://example.com/recent-read"])
+        XCTAssertEqual(Set(try db.pageURLs()), ["https://example.com/recent-read", "https://example.com/note-link"])
 
         // Verify surviving sessions (005..504).
         let survivingSessions = try db.sessions()

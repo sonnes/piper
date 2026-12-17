@@ -42,7 +42,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenu
         self.model = model
         let desk = PaperDesk(model: model)
         self.desk = desk
-        let capture = CaptureService(notes: model.notes, feeds: model.feeds, messages: model.messages,
+        let capture = CaptureService(notes: model.notes, messages: model.messages,
                                      shortcut: { [weak model] in model?.captureShortcut ?? .shiftShift })
         self.capture = capture
         commands = CommandRunner(model: model, desk: desk, capture: capture)
@@ -56,8 +56,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenu
         if model.sessionPresentation == .detached { DispatchQueue.main.async { [weak self] in self?.desk.showSessionPanel() } }
         model.messages.present = { [toast] message in toast.show(message) }
         if let message = model.messages.last { toast.show(message) }
-        let readingToast = ReadingToast(feeds: model.feeds, toast: toast)
-        readingToast.open = { [weak self] id in self?.desk.open(.article(id)) }
+        let readingToast = ReadingToast(notes: model.notes, toast: toast)
+        readingToast.open = { [weak self] id in self?.desk.open(.note(id)) }
         self.readingToast = readingToast
         capture.didCapture = { [weak self] outcome in self?.captured(outcome) }
         let sendShortcut = SendShortcut { [weak self] in self?.commands.perform(.sendClipboard) }
@@ -165,8 +165,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenu
         switch outcome {
         case .note(let note):
             captured(note)
-        case .article(let id, let isNew, let isTweet):
-            readingToast?.show(.article(id, isNew: isNew, isTweet: isTweet))
+        case .link(let note, let isNew, let isTweet):
+            readingToast?.show(.note(note.id, isNew: isNew, isTweet: isTweet))
         }
     }
 

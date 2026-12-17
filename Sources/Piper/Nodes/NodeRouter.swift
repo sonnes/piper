@@ -46,7 +46,6 @@ final class NodeRouter {
         switch tab {
         case .today: return .today
         case .notes: return .notes
-        case .saved: return .saved
         case .feeds: return .feeds
         case .agents: return .agents
         case .folder(let path): return .disk(root: path, relative: "")
@@ -60,7 +59,6 @@ final class NodeRouter {
             return .folder(root)
         case .virtual(let path):
             if path == "notes" || path.hasPrefix("notes/") { return .notes }
-            if path == "saved" { return .saved }
             if path == "feeds" || path.hasPrefix("feeds/") || path == "favorites" { return .feeds }
             if path == "agents" { return .agents }
             return .today

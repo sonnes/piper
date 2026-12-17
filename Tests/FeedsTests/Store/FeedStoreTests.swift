@@ -144,7 +144,7 @@ private func temporaryDatabase() -> URL {
         #expect(store.articles(.feed("f")).isEmpty)
     }
 
-    @Test func pruneRemovesOnlyOldReadNonSavedNonFavArticles() throws {
+    @Test func pruneRemovesOnlyOldReadNonFavArticles() throws {
         let (store, database) = try makeStore()
         try database.saveFeed(Feed(id: "f", title: "F").record)
         let now = Date()
@@ -154,24 +154,14 @@ private func temporaryDatabase() -> URL {
         try database.saveArticle(Article(id: "old-unread", feedID: "f", url: "u2", title: "2", summary: "", published: nil, arrived: old).record, initialState: .unread, dateArrived: old)
         try database.saveArticle(Article(id: "old-fav", feedID: "f", url: "u3", title: "3", summary: "", published: nil, arrived: old).record, initialState: .fav, dateArrived: old)
         try database.saveArticle(Article(id: "recent-read", feedID: "f", url: "u4", title: "4", summary: "", published: nil, arrived: recent).record, initialState: .read, dateArrived: recent)
-        try database.saveArticle(Article(id: "old-saved", feedID: Feed.savedID, url: "u5", title: "5", summary: "", published: nil, arrived: old).record, initialState: .read, dateArrived: old)
 
         store.prune(now: now)
         #expect(Set(store.articles(.feed("f")).map(\.id)) == ["old-unread", "old-fav", "recent-read"])
-        #expect(store.articles(.saved).map(\.id) == ["old-saved"])
     }
 
-    @Test func savedFeedIsSeededAndExcludedFromRefresh() async throws {
+    @Test func freshStoreStartsWithNoFeeds() throws {
         let (store, _) = try makeStore()
-        #expect(store.savedFeed?.id == Feed.savedID)
         #expect(store.feeds.isEmpty)
-        store.saveLink(url: "https://example.com/post", uniqueID: "https://example.com/post", title: "Saved Post")
-        #expect(store.articles(.saved).count == 1)
-        await store.refreshAll().value
-        #expect(store.savedFeed?.failures == 0)
-        #expect(store.savedFeed?.error == nil)
-        store.unsubscribe(Feed.savedID)
-        #expect(store.savedFeed != nil)
     }
 
     @Test func allUnreadHasNoLimitAndFeedStopsAtFeedLimit() throws {
@@ -188,13 +178,13 @@ private func temporaryDatabase() -> URL {
         #expect(store.articles(.feed("f")).count == Article.feedLimit)
     }
 
-    @Test func olderUnreadCountSkipsReadRecentOffAndSavedArticles() throws {
+    @Test func olderUnreadCountSkipsReadRecentAndOffArticles() throws {
         let (store, database) = try makeStore()
         try database.saveFeed(Feed(id: "on", title: "On").record)
         try database.saveFeed(Feed(id: "off", title: "Off", mode: .off).record)
         let now = Date()
         let old = now.addingTimeInterval(-10 * 86_400)
-        try database.insertOrUpdateArticles([("a", "on", old), ("b", "on", old), ("c", "on", now), ("d", "off", old), ("e", Feed.savedID, old)].map {
+        try database.insertOrUpdateArticles([("a", "on", old), ("b", "on", old), ("c", "on", now), ("d", "off", old)].map {
             Article(id: $0.0, feedID: $0.1, url: $0.0, title: $0.0, summary: "", published: $0.2, arrived: now).record
         }, dateArrived: now)
         store.setRead(true, ids: ["b"])

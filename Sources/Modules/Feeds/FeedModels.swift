@@ -4,11 +4,10 @@ import PiperDatabase
 @_exported import enum PiperDatabase.FeedMode
 @_exported import enum PiperDatabase.ArticleState
 
-/// One subscription, or the built-in `saved` feed.
+/// One subscription.
 public struct Feed: Equatable, Hashable, Identifiable, Sendable {
-    public static let savedID = PiperDatabase.savedFeedID
 
-    /// The feed URL, or `saved` for manually saved links.
+    /// The feed URL.
     public let id: String
     public var folder: String?
     public var title: String
@@ -50,9 +49,6 @@ public struct Feed: Equatable, Hashable, Identifiable, Sendable {
                    lastModified: lastModified, failures: failures, nextFetch: nextFetch, error: error)
     }
 
-    /// True for the built-in feed that holds manually saved links.
-    public var isSaved: Bool { id == Self.savedID }
-
     /// The host of the site, or of the feed if the feed names no site.
     public var host: String {
         URL(string: home ?? id).flatMap(Site.init)?.key ?? id
@@ -66,7 +62,7 @@ public struct Feed: Equatable, Hashable, Identifiable, Sendable {
     public static func placeholderTitle(for url: String) -> String { URL(string: url)?.host ?? url }
 }
 
-/// One article of a feed, or one manually saved link.
+/// One article of a feed.
 public struct Article: Equatable, Hashable, Identifiable, Sendable {
     public static let summaryLimit = 500
     /// The most articles that the list of one feed reads.
@@ -128,7 +124,6 @@ public struct Article: Equatable, Hashable, Identifiable, Sendable {
     }
 
     public var isFavorite: Bool { state == .fav }
-    public var isSaved: Bool { feedID == Feed.savedID }
 
     /// The date that the list shows and sorts by.
     public var date: Date { published ?? arrived }
@@ -138,7 +133,6 @@ public struct Article: Equatable, Hashable, Identifiable, Sendable {
 public enum FeedFilter: Equatable, Hashable, Sendable {
     case allUnread
     case feed(String)
-    case saved
     case favorites
 }
 

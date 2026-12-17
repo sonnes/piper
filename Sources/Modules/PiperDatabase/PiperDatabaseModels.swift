@@ -163,6 +163,9 @@ public struct NoteRecord: Equatable, Hashable, Identifiable, Sendable {
     public var folder: String
     public var title: String?
     public var body: String
+    public var url: String?
+    public var source: String?
+    public var contentHTML: String?
     public let createdAt: Date
     public var modifiedAt: Date
     public var searchRowID: Int64?
@@ -172,6 +175,9 @@ public struct NoteRecord: Equatable, Hashable, Identifiable, Sendable {
         folder: String = "Notes",
         title: String? = nil,
         body: String = "",
+        url: String? = nil,
+        source: String? = nil,
+        contentHTML: String? = nil,
         createdAt: Date = Date(),
         modifiedAt: Date = Date(),
         searchRowID: Int64? = nil
@@ -180,6 +186,9 @@ public struct NoteRecord: Equatable, Hashable, Identifiable, Sendable {
         self.folder = folder
         self.title = title
         self.body = body
+        self.url = url
+        self.source = source
+        self.contentHTML = contentHTML
         self.createdAt = createdAt
         self.modifiedAt = modifiedAt
         self.searchRowID = searchRowID

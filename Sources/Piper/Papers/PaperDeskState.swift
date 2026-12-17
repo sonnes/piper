@@ -13,29 +13,27 @@ enum TabColor: String, Codable, CaseIterable, Identifiable {
 
     /// The colors of the folder tabs, in the order that new folders take
     /// them. The fixed tabs use none of these colors.
-    static let folderOrder: [TabColor] = [.rose, .clay, .zinc]
+    static let folderOrder: [TabColor] = [.teal, .rose, .clay, .zinc]
 }
 
 /// One tab on the left edge of the feed paper.
 ///
-/// Today, Notes, Saved, Feeds, and Agents (when sessions exist) come first,
+/// Today, Notes, Feeds, and Agents (when sessions exist) come first,
 /// followed by each mounted disk folder in the order added.
 enum PaperTab: Codable, Hashable {
     case today
     case notes
-    case saved
     case feeds
     case agents
     case folder(String)
 
     /// The fixed tabs, in the order of the column.
-    static let fixed: [PaperTab] = [.today, .notes, .saved, .feeds, .agents]
+    static let fixed: [PaperTab] = [.today, .notes, .feeds, .agents]
 
     var title: String {
         switch self {
         case .today: return "Today"
         case .notes: return "Notes"
-        case .saved: return "Saved"
         case .feeds: return "Feeds"
         case .agents: return "Agents"
         case .folder(let path): return URL(fileURLWithPath: path).lastPathComponent
@@ -53,7 +51,6 @@ enum PaperTab: Codable, Hashable {
         switch self {
         case .today: return .indigo
         case .notes: return .emerald
-        case .saved: return .teal
         case .feeds: return .sky
         case .agents: return .plum
         case .folder(let path): return folders[path] ?? .rose
@@ -65,7 +62,6 @@ enum PaperTab: Codable, Hashable {
         switch self {
         case .today: return .today
         case .notes: return .notes
-        case .saved: return .saved
         case .feeds: return .feeds
         case .agents: return .agents
         case .folder(let path): return .disk(root: path, relative: "")
@@ -143,12 +139,19 @@ extension PaperDeskState {
     /// Reads a saved state, falling back to defaults for missing or unrecognized keys.
     init(from decoder: Decoder) throws {
         let container = try decoder.container(keyedBy: CodingKeys.self)
-        let decodedTab = (try? container.decodeIfPresent(PaperTab.self, forKey: .tab)) ?? .today
-        tab = decodedTab
-        if let decodedFolder = try? container.decodeIfPresent(NodeID.self, forKey: .currentFolder) {
-            currentFolder = decodedFolder == .feedsSources ? .feeds : decodedFolder
+        let rawTab = try? container.decodeIfPresent(PaperTab.self, forKey: .tab)
+        let rawFolder = try? container.decodeIfPresent(NodeID.self, forKey: .currentFolder)
+        if rawFolder == .virtual("saved") {
+            tab = rawTab ?? .notes
+            currentFolder = .notes
         } else {
-            currentFolder = decodedTab.rootNode
+            let decodedTab = rawTab ?? .today
+            tab = decodedTab
+            if let rawFolder {
+                currentFolder = rawFolder == .feedsSources ? .feeds : rawFolder
+            } else {
+                currentFolder = decodedTab.rootNode
+            }
         }
         folderColors = (try? container.decodeIfPresent([String: TabColor].self, forKey: .folderColors)) ?? [:]
         folderCounts = (try? container.decodeIfPresent([String: Int].self, forKey: .folderCounts)) ?? [:]

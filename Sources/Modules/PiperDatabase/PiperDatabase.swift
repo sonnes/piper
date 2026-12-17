@@ -10,9 +10,7 @@ public final class PiperDatabase {
 
     // MARK: - Constants
 
-    public static let savedFeedID = "saved"
-    public static let savedFeedTitle = "Saved"
-    public static let schemaVersion = "1"
+    public static let schemaVersion = "2"
     public static let defaultBusyTimeoutMS: Int32 = 3000
     public static let maxRetainedSessions = 500
     public static let readArticleRetentionDays: TimeInterval = 30
@@ -39,6 +37,7 @@ public final class PiperDatabase {
             try execute("PRAGMA journal_mode = WAL")
             try execute("PRAGMA foreign_keys = ON")
             try createSchema()
+            try migrateSchema()
             try seedDefaults()
         } catch {
             close()
@@ -196,11 +195,11 @@ public final class PiperDatabase {
 
     /// Applies NetNewsWire-style `feedBased` retention in one transaction.
     ///
-    /// - Deletes `articles` where `statuses.state = 'read'`, `statuses.date_arrived`
-    ///   is older than 30 days, and `feed_id != 'saved'`.
+    /// - Deletes `articles` where `statuses.state = 'read'` and `statuses.date_arrived`
+    ///   is older than 30 days.
     /// - Deletes orphan `statuses` where `state = 'read'`, `date_arrived` is older
     ///   than 90 days, and no matching row exists in `articles`.
-    /// - Deletes `pages` not referenced by any `articles.url`.
+    /// - Deletes `pages` not referenced by any `articles.url` or `notes.url`.
     /// - Keeps only the 500 most recently updated `sessions`.
     /// - Never deletes `notes`.
     @discardableResult
@@ -211,15 +210,13 @@ public final class PiperDatabase {
         return try transaction {
             let articlesStatement = try prepare("""
             DELETE FROM articles
-            WHERE feed_id != ?
-              AND article_id IN (
-                  SELECT article_id FROM statuses
-                  WHERE state = 'read' AND date_arrived < ?
-              )
+            WHERE article_id IN (
+                SELECT article_id FROM statuses
+                WHERE state = 'read' AND date_arrived < ?
+            )
             """)
             defer { sqlite3_finalize(articlesStatement) }
-            bind(Self.savedFeedID, at: 1, in: articlesStatement)
-            sqlite3_bind_double(articlesStatement, 2, articleCutoff)
+            sqlite3_bind_double(articlesStatement, 1, articleCutoff)
             try step(articlesStatement, context: "pruning articles")
             let articlesDeleted = Int(sqlite3_changes(handle))
 
@@ -236,7 +233,11 @@ public final class PiperDatabase {
 
             try execute("""
             DELETE FROM pages
-            WHERE url NOT IN (SELECT url FROM articles WHERE url IS NOT NULL)
+            WHERE url NOT IN (
+                SELECT url FROM articles WHERE url IS NOT NULL
+                UNION
+                SELECT url FROM notes WHERE url IS NOT NULL
+            )
             """)
             let pagesDeleted = Int(sqlite3_changes(handle))
 
@@ -401,6 +402,9 @@ public final class PiperDatabase {
             folder       TEXT NOT NULL DEFAULT 'Notes',
             title        TEXT,
             body         TEXT NOT NULL DEFAULT '',
+            url          TEXT,
+            source       TEXT,
+            content_html TEXT,
             created_at   REAL NOT NULL,
             modified_at  REAL NOT NULL,
             search_rowid INTEGER
@@ -447,15 +451,87 @@ public final class PiperDatabase {
         """)
     }
 
-    private func seedDefaults() throws {
-        let feedStatement = try prepare("""
-        INSERT OR IGNORE INTO feeds (id, title, mode) VALUES (?, ?, 'on')
-        """)
-        defer { sqlite3_finalize(feedStatement) }
-        bind(Self.savedFeedID, at: 1, in: feedStatement)
-        bind(Self.savedFeedTitle, at: 2, in: feedStatement)
-        try step(feedStatement, context: "seeding saved feed")
+    private func migrateSchema() throws {
+        let columns = try tableColumns("notes")
+        var addedColumn = false
+        if !columns.contains("url") {
+            try execute("ALTER TABLE notes ADD COLUMN url TEXT")
+            addedColumn = true
+        }
+        if !columns.contains("source") {
+            try execute("ALTER TABLE notes ADD COLUMN source TEXT")
+            addedColumn = true
+        }
+        if !columns.contains("content_html") {
+            try execute("ALTER TABLE notes ADD COLUMN content_html TEXT")
+            addedColumn = true
+        }
+        try execute("CREATE INDEX IF NOT EXISTS notes_url ON notes (url)")
 
+        let currentVersion = try metaValue(for: "schema_version").flatMap(Int.init)
+        guard addedColumn || (currentVersion != nil && currentVersion! < 2) else { return }
+
+        let now = Date().timeIntervalSince1970
+        try transaction {
+            let statement = try prepare("""
+            SELECT a.article_id,
+                   a.title,
+                   COALESCE(a.content_text, a.summary, ''),
+                   COALESCE(a.url, a.unique_id),
+                   a.content_html,
+                   COALESCE(s.date_arrived, a.date_published, ?),
+                   COALESCE(a.date_modified, a.date_published, s.date_arrived, ?)
+            FROM articles a
+            LEFT JOIN statuses s ON s.article_id = a.article_id
+            WHERE a.feed_id = 'saved'
+            """)
+            var migrated: [NoteRecord] = []
+            do {
+                defer { sqlite3_finalize(statement) }
+                sqlite3_bind_double(statement, 1, now)
+                sqlite3_bind_double(statement, 2, now)
+                while true {
+                    let code = sqlite3_step(statement)
+                    if code == SQLITE_DONE { break }
+                    guard code == SQLITE_ROW else { throw failure("migrating saved articles") }
+                    migrated.append(NoteRecord(
+                        id: text(statement, 0),
+                        folder: "Notes",
+                        title: optionalText(statement, 1),
+                        body: text(statement, 2),
+                        url: optionalText(statement, 3),
+                        source: nil,
+                        contentHTML: optionalText(statement, 4),
+                        createdAt: Date(timeIntervalSince1970: sqlite3_column_double(statement, 5)),
+                        modifiedAt: Date(timeIntervalSince1970: sqlite3_column_double(statement, 6))
+                    ))
+                }
+            }
+            for note in migrated {
+                try saveNote(note, indexInSearch: true)
+            }
+            try execute("""
+            DELETE FROM statuses
+            WHERE article_id IN (SELECT article_id FROM articles WHERE feed_id = 'saved')
+            """)
+            try execute("DELETE FROM feeds WHERE id = 'saved'")
+            try setMetaValue(Self.schemaVersion, for: "schema_version")
+        }
+    }
+
+    private func tableColumns(_ table: String) throws -> Set<String> {
+        let statement = try prepare("PRAGMA table_info(\(table))")
+        defer { sqlite3_finalize(statement) }
+        var names: Set<String> = []
+        while true {
+            let code = sqlite3_step(statement)
+            if code == SQLITE_DONE { return names }
+            guard code == SQLITE_ROW else { throw failure("reading columns of \(table)") }
+            names.insert(text(statement, 1))
+        }
+    }
+
+    private func seedDefaults() throws {
         let metaStatement = try prepare("""
         INSERT OR IGNORE INTO meta (key, value) VALUES ('schema_version', ?)
         """)

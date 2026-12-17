@@ -124,7 +124,6 @@ private extension PiperMigration {
             """
             try reader.query(sql) { statement in
                 let feedID = reader.text(statement, 0)
-                if feedID == PiperDatabase.savedFeedID { return }
                 let feed = FeedRecord(
                     id: feedID,
                     folder: nil,
@@ -199,35 +198,26 @@ private extension PiperMigration {
                 let savedState = try JSONDecoder().decode(LegacySavedState.self, from: stateData)
                 for note in savedState.notes {
                     if note.parent != nil { continue }
+                    let folder = note.section.isEmpty ? "Notes" : note.section
                     if let linkURL = linkCaptureURL(for: note) {
-                        let title = note.reading?.title ?? note.sources.first.flatMap { source in
-                            let trimmed = source.trimmingCharacters(in: .whitespacesAndNewlines)
+                        let source = note.sources.first.flatMap { value in
+                            let trimmed = value.trimmingCharacters(in: .whitespacesAndNewlines)
                             return trimmed.isEmpty || isSingleWebURL(trimmed) ? nil : trimmed
                         }
-                        let state: ArticleState
-                        if note.tags.contains("kept") && !note.isDone {
-                            state = .fav
-                        } else {
-                            state = note.isDone ? .read : .unread
-                        }
-                        let article = ArticleRecord(
-                            articleID: note.id.uuidString,
-                            feedID: PiperDatabase.savedFeedID,
-                            uniqueID: linkURL,
+                        let title = note.reading?.title ?? source
+                        let record = NoteRecord(
+                            id: note.id.uuidString,
+                            folder: folder,
                             title: title,
+                            body: note.text,
                             url: linkURL,
-                            datePublished: note.createdAt,
-                            dateModified: note.modifiedAt
+                            source: source,
+                            createdAt: note.createdAt,
+                            modifiedAt: note.modifiedAt
                         )
-                        try database.saveArticle(
-                            article,
-                            initialState: state,
-                            dateArrived: note.createdAt,
-                            indexInSearch: true
-                        )
+                        try database.saveNote(record, indexInSearch: true)
                         report.savedLinks += 1
                     } else {
-                        let folder = note.section.isEmpty ? "Notes" : note.section
                         let record = NoteRecord(
                             id: note.id.uuidString,
                             folder: folder,

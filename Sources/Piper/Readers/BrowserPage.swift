@@ -7,6 +7,7 @@ import WebKit
 enum BrowserPageID: Hashable {
     case paper(UUID)
     case article(String)
+    case note(String)
 }
 
 /// Owns live `BrowserPage` instances so they stay alive across layout updates

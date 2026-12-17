@@ -48,17 +48,19 @@ final class DatabaseSourceTests: XCTestCase {
         try? FileManager.default.removeItem(at: root)
     }
 
-    func testTodayReturnsRecentNotesAndRecentUnreadPlusSaved() throws {
+    func testTodayReturnsRecentNotesIncludingSavedLinksAndRecentUnread() throws {
         let rootNote = try notes.add(body: "Root note", folder: "Notes", now: fixedNow)
         _ = try notes.add(body: "Nested note", folder: "Notes/Projects", now: fixedNow)
-        let saved = try XCTUnwrap(feeds.saveLink(url: "https://example.com/saved", uniqueID: "https://example.com/saved",
-                                                 title: "Saved Link", now: fixedNow)).article
+        let saved = try notes.saveLink(url: try XCTUnwrap(URL(string: "https://example.com/saved")),
+                                       title: "Saved Link", now: fixedNow).note
 
         let children = source.children(of: .today)
         XCTAssertTrue(source.supportsCapture(in: .today))
-        XCTAssertEqual(children.filter { $0.section == "Notes" }.map(\.id), [.note(rootNote.id)])
+        let noteRows = children.filter { $0.section == "Notes" }
+        XCTAssertEqual(Set(noteRows.map(\.id)), [.note(rootNote.id), .note(saved.id)])
+        XCTAssertEqual(noteRows.first { $0.id == .note(saved.id) }?.subtitle, "example.com")
         let unreadIDs = Set(children.filter { $0.section == "Unread" }.map(\.id))
-        XCTAssertEqual(unreadIDs, [.article("a-recent"), .article(saved.id)])
+        XCTAssertEqual(unreadIDs, [.article("a-recent")])
         XCTAssertFalse(unreadIDs.contains(.article("a-old")))
         XCTAssertFalse(unreadIDs.contains(.article("a-off")))
     }
@@ -80,10 +82,10 @@ final class DatabaseSourceTests: XCTestCase {
         XCTAssertEqual(source.breadcrumbs(of: .noteFolder("Notes/Projects/Alpha")).map(\.title), ["Notes", "Projects", "Alpha"])
     }
 
-    func testSavedAndFavoritesReturnMatchingArticles() throws {
-        let saved = try XCTUnwrap(feeds.saveLink(url: "https://example.com/s", uniqueID: "https://example.com/s",
-                                                 title: "Saved Page", now: fixedNow)).article
-        XCTAssertEqual(source.children(of: .saved).map(\.id), [.article(saved.id)])
+    func testFavoritesReturnMatchingArticles() throws {
+        let saved = try notes.saveLink(url: try XCTUnwrap(URL(string: "https://example.com/s")),
+                                       title: "Saved Page", now: fixedNow).note
+        XCTAssertEqual(source.children(of: .notes).map(\.id), [.note(saved.id)])
         XCTAssertEqual(source.children(of: .favorites).map(\.id), [.article("a-fav")])
         XCTAssertEqual(source.children(of: .feedsFavorites).map(\.id), [.article("a-fav")])
         XCTAssertEqual(source.children(of: .favorites).first?.state, .fav)

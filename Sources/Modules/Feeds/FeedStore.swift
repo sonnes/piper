@@ -3,8 +3,7 @@ import Observation
 import PiperCore
 import PiperDatabase
 
-/// The subscriptions, their articles, and the built-in `saved` feed, backed by
-/// one shared `PiperDatabase`.
+/// The subscriptions and their articles, backed by one shared `PiperDatabase`.
 ///
 /// The database calls run on the main thread. A fetch and its parse run in a
 /// detached task, and the result comes back to the main thread. Each database
@@ -17,12 +16,8 @@ public final class FeedStore {
     nonisolated public static let keepDays = Int(PiperDatabase.readArticleRetentionDays)
     static let parallelFetches = 4
 
-    /// Every feed row, including the built-in `saved` feed.
-    private var allFeeds: [Feed] = []
-    /// Subscribed feeds, excluding the built-in `saved` feed.
-    public var feeds: [Feed] { allFeeds.filter { !$0.isSaved } }
-    /// The built-in `saved` feed that holds manually saved links.
-    public var savedFeed: Feed? { allFeeds.first(where: \.isSaved) }
+    /// Subscribed feeds.
+    public private(set) var feeds: [Feed] = []
     public private(set) var suggestions: [Suggestion] = []
     /// The IDs of the feeds that a fetch holds now.
     public private(set) var fetching: Set<String> = []
@@ -70,13 +65,13 @@ public final class FeedStore {
 
     // MARK: - Subscriptions
 
-    /// Returns a feed by ID, including the built-in `saved` feed.
-    public func feed(_ id: String) -> Feed? { allFeeds.first { $0.id == id } }
+    /// Returns a feed by ID.
+    public func feed(_ id: String) -> Feed? { feeds.first { $0.id == id } }
 
     /// Adds the feed and fetches it now. Returns the fetch, or nil if the feed exists.
     @discardableResult
     public func subscribe(url: String, title: String?, home: String? = nil) -> Task<Void, Never>? {
-        guard url != Feed.savedID, feed(url) == nil else { return nil }
+        guard feed(url) == nil else { return nil }
         let feed = Feed(id: url, title: title?.nilIfEmptyOrWhitespace ?? Feed.placeholderTitle(for: url), home: home)
         write { try $0.saveFeed(feed.record) }
         return refresh([feed])
@@ -85,7 +80,7 @@ public final class FeedStore {
     /// Adds each feed that Piper does not have. Returns the count of new feeds.
     @discardableResult
     public func subscribe(_ specifiers: [OPMLFeedSpecifier]) -> Int {
-        let new = specifiers.filter { $0.feedURL != Feed.savedID && feed($0.feedURL) == nil }
+        let new = specifiers.filter { feed($0.feedURL) == nil }
             .map { Feed(id: $0.feedURL, title: $0.title?.nilIfEmptyOrWhitespace ?? $0.feedURL, home: $0.homePageURL) }
         guard !new.isEmpty else { return 0 }
         write { database in try new.forEach { try database.saveFeed($0.record) } }
@@ -94,7 +89,6 @@ public final class FeedStore {
     }
 
     public func unsubscribe(_ id: String) {
-        guard id != Feed.savedID else { return }
         write { try $0.deleteFeed(id: id) }
     }
 
@@ -114,8 +108,6 @@ public final class FeedStore {
                 return try database.articlesWithStatus(state: .unread, keeping: keeping).map(Article.init)
             case .feed(let id):
                 return try database.articlesWithStatus(feedID: id, keeping: keeping, limit: Article.feedLimit).map(Article.init)
-            case .saved:
-                return try database.articlesWithStatus(feedID: Feed.savedID, keeping: keeping).map(Article.init)
             case .favorites:
                 return try database.articlesWithStatus(state: .fav, keeping: keeping).map(Article.init)
             }
@@ -125,42 +117,6 @@ public final class FeedStore {
     /// The article with the ID, with its current state.
     public func article(_ id: String) -> Article? {
         read(nil) { try $0.articleWithStatus(id: id).map(Article.init) }
-    }
-
-    /// Saves a link into the built-in `saved` feed, deduplicating by `uniqueID`.
-    /// Existing saved articles keep their current `state`.
-    @discardableResult
-    public func saveLink(url: String, uniqueID: String, title: String? = nil, contentText: String? = nil,
-                         contentHTML: String? = nil, authors: String? = nil,
-                         summary: String = "", now: Date = Date()) -> (article: Article, isNew: Bool)? {
-        var result: (Article, Bool)?
-        write { database in
-            if let existing = try database.articleWithStatus(feedID: Feed.savedID, uniqueID: uniqueID) {
-                var record = existing.article
-                if let title = title?.nilIfEmptyOrWhitespace { record.title = title }
-                if let contentText = contentText?.nilIfEmptyOrWhitespace { record.contentText = contentText }
-                if let contentHTML = contentHTML?.nilIfEmptyOrWhitespace { record.contentHTML = contentHTML }
-                if let authors = authors?.nilIfEmptyOrWhitespace { record.authors = authors }
-                if !summary.isEmpty { record.summary = String(summary.prefix(Article.summaryLimit)) }
-                record.dateModified = now
-                try database.saveArticle(record, initialState: existing.status.state, dateArrived: existing.status.dateArrived)
-                result = (Article(ArticleWithStatus(article: record, status: existing.status)), false)
-                return
-            }
-            let articleID = (Feed.savedID + "\n" + uniqueID).md5String
-            let record = ArticleRecord(articleID: articleID, feedID: Feed.savedID, uniqueID: uniqueID,
-                                       title: title?.nilIfEmptyOrWhitespace ?? url,
-                                       summary: String(summary.prefix(Article.summaryLimit)),
-                                       contentHTML: contentHTML?.nilIfEmptyOrWhitespace,
-                                       contentText: contentText?.nilIfEmptyOrWhitespace,
-                                       url: url,
-                                       authors: authors?.nilIfEmptyOrWhitespace,
-                                       datePublished: now)
-            try database.saveArticle(record, initialState: .unread, dateArrived: now)
-            let status = ArticleStatus(articleID: articleID, state: .unread, dateArrived: now)
-            result = (Article(ArticleWithStatus(article: record, status: status)), true)
-        }
-        return result
     }
 
     public func setArticleState(_ state: ArticleState, ids: [String]) {
@@ -240,10 +196,10 @@ public final class FeedStore {
         refresh(feeds, showsRound: true)
     }
 
-    /// A feed that a fetch holds now is skipped, and the built-in `saved` feed is never fetched.
+    /// A feed that a fetch holds now is skipped.
     @discardableResult
     private func refresh(_ due: [Feed], showsRound: Bool = false) -> Task<Void, Never> {
-        let waiting = due.filter { !$0.isSaved && !fetching.contains($0.id) }
+        let waiting = due.filter { !fetching.contains($0.id) }
         guard !waiting.isEmpty else { return Task {} }
         fetching.formUnion(waiting.map(\.id))
         if showsRound {
@@ -330,7 +286,7 @@ public final class FeedStore {
     }
 
     private func reload() {
-        allFeeds = read([]) { try $0.feeds().map(Feed.init) }
+        feeds = read([]) { try $0.feeds().map(Feed.init) }
         suggestions = read([]) { try $0.suggestions().map(Suggestion.init) }
         revision += 1
     }

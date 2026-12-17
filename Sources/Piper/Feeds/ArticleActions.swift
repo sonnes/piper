@@ -103,12 +103,9 @@ final class ArticleActions {
 
     // MARK: - Metadata
 
-    /// The source label of the article: the feed title, or the host for manually saved links.
+    /// The source label of the article: the feed title.
     func source(of article: Article) -> String? {
-        if article.isSaved {
-            return URL(string: article.url).flatMap(Site.init)?.key ?? "Saved"
-        }
-        return feeds.feed(article.feedID)?.title
+        feeds.feed(article.feedID)?.title
     }
 
     // MARK: - Open

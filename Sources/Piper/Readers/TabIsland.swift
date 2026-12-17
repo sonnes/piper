@@ -74,6 +74,23 @@ extension TabIsland where Tab == ArticleTab {
     }
 }
 
+extension TabIsland where Tab == ViewerID {
+    /// Reader, Web, and Editor tabs for a saved link note.
+    init(viewers: [ViewerID], selection: Binding<ViewerID>, cardPresented: Bool) {
+        let items = viewers.map { viewer in
+            let help: String
+            switch viewer {
+            case .reader: help = "Show the page as clean text"
+            case .web: help = "Show the original page"
+            case .editor: help = "Edit the note"
+            default: help = viewer.title
+            }
+            return Item(tab: viewer, title: viewer.title, help: help)
+        }
+        self.init(items: items, selection: selection, cardPresented: cardPresented)
+    }
+}
+
 extension TabIsland where Tab == Bool {
     /// Preview and Source. True selects Source.
     init(showsSource: Binding<Bool>, cardPresented: Bool) {

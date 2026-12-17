@@ -37,7 +37,7 @@ extension PaperItem {
     func fileKind(in model: AppModel) -> FileKind? {
         switch self {
         case .note(let id):
-            return .note(id: id)
+            return .note(id: id, hasURL: model.notes.note(id: id)?.isLink == true)
         case .article(let id):
             return .article(id: id)
         case .file:
@@ -183,7 +183,6 @@ final class FeedPaperModel {
         switch tab {
         case .today: return today.counts().open
         case .notes: return model.notes.all().count
-        case .saved: return model.feeds.articles(.saved).filter { $0.state == .unread }.count
         case .feeds: return allUnreadCount
         case .agents: return model.agents.runner.sessions.filter { $0.state == .needsYou }.count
         case .folder(let path): return fileCount(of: path)
@@ -340,7 +339,7 @@ final class FeedPaperModel {
             } else {
                 model.papers.open(.article(id))
             }
-        case .note(let id):
+        case .note(let id, _):
             model.papers.open(.note(id))
         case .session(let id):
             if let uuid = UUID(uuidString: id) {
@@ -486,7 +485,6 @@ final class FeedPaperModel {
         var result: [Node] = [
             Node(id: .today, title: "Today", kind: .folder),
             Node(id: .notes, title: "Notes", kind: .folder),
-            Node(id: .saved, title: "Saved", kind: .folder),
             Node(id: .favorites, title: "Favorites", kind: .folder),
             Node(id: .feeds, title: "Feeds", kind: .folder),
             Node(id: .feedsUnread, title: "Unread", subtitle: "Feeds", kind: .folder)

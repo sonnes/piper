@@ -128,7 +128,7 @@ final class CommandRunner: NSObject {
         }
     }
 
-    /// Saves the current web page of `page` into the built-in `saved` feed and caches its text.
+    /// Saves the current web page of `page` into `notes` and caches its text.
     func saveBrowserPage(_ page: BrowserPage) async {
         guard let url = page.currentURL, url.isWeb else {
             model.messages.report(PiperError("Only web pages can be saved."))
