@@ -1,12 +1,12 @@
 # Piper
 
-Piper is a native macOS application for capturing text. It saves selected text and clipboard entries as local notes on a paper that floats beside the application you work in. The same paper browses and edits a folder of files, such as a Markdown wiki.
+Piper is a native macOS application for capturing text. It saves selected text and links as local notes on a paper that floats beside the application you work in. The same paper browses and edits a folder of files, such as a Markdown wiki.
 
-Capture and browsing need no account, cloud service, telemetry, or network connection. Feeds connect only to the sites that you subscribe to, and to the home pages of the sites of your history that Sources checks. Notes stay in a local SQLite database. Wiki files stay on disk as they are. The web reader connects to the pages you open.
+Capture and browsing need no account, cloud service, telemetry, or network connection. Feeds connect only to the sites that you subscribe to, and to the home pages of the sites of your history that Sites You Read Often checks. Notes stay in a local SQLite database. Wiki files stay on disk as they are. The web reader connects to the pages you open.
 
-![The feed paper on Today with links in Continue Reading, their highlights, notes, a feed article, and a clipboard text, beside a fictional article with a highlight and a note in the Reader tab](docs/images/hero.jpg)
+![The feed paper on Today with a fictional link in Current Reading and unread feed posts, beside the article of the link in the Reader tab](docs/images/hero.jpg)
 
-The screenshots use fictional articles, notes, and conversations in an isolated local database.
+The screenshots use fictional feeds, articles, notes, and conversations in an isolated local database.
 
 ## Status
 
@@ -44,8 +44,8 @@ The app that you build runs on macOS 14 or later.
    make run
    ```
 
-2. Type a note in the capture field of Today and press Return.
-3. Copy text in another app. Select the text in the Clipboard part at the end of Today, then press K to keep it in Inbox.
+2. Type a note in the capture field of Today and press Return. The note goes to Notes.
+3. Select the Feeds tab, then select the plus button to add a site or a feed.
 4. Select a folder tab to browse the files of `~/Desktop/Wiki`.
 
 To add another folder, select the dashed + Folder tab of the feed paper. To capture a selection with Shift pressed twice, allow Accessibility access first. See [Install Piper](docs/guides/install.md).
@@ -54,30 +54,26 @@ To add another folder, select the dashed + Folder tab of the feed paper. To capt
 
 | Window | Purpose |
 | --- | --- |
-| Feed paper | Tabs for Today, Agents, and each folder, with the list of the tab |
-| Reader paper | Read or edit one capture, article, file, or session |
-| Note editor | Edit one capture in a separate window with Save |
+| Feed paper | Tabs for Today, Notes, Feeds, Agents, and each folder, with the list of the tab |
+| Reader paper | Read or edit one note, link, article, file, or session |
+| Note editor | Edit one note in a separate window |
 | Settings | Folders, the capture shortcut, and reading preferences |
 
 Command-1 shows the feed paper on Today, with the cursor in the capture field. Command-0 shows the feed paper and the open reader papers.
 
 The papers use Fraunces for titles, Noto Sans for the interface, and an indigo accent. They follow the system appearance.
 
-The feed paper has a tab for Today, your agent sessions, and each folder. [Today](docs/guides/capture.md#today) lists your notes, your links to read later, the new posts of your feeds, and your clipboard texts in one list. Each row has Keep, Done, File, and Send. A row opens on a reader paper, to the right of the feed paper. [Sources](docs/guides/feeds.md) holds your RSS subscriptions, an On/Off switch for each one in Today, and the sites of your browser history that have a feed.
+The feed paper has a tab for Today, Notes, Feeds, your agent sessions, and each folder. [Today](docs/guides/capture.md#today) shows the papers on your desk and the recent unread posts of your feeds. Notes holds your notes and saved links in folders. A row opens on a reader paper, to the right of the feed paper. [Feeds](docs/guides/feeds.md) lists Unread, Favorites, and your Subscriptions. The plus button opens Add Feed, which lists the sites that you read often in one browser and imports OPML files.
 
-![Feeds · Sources with fictional feeds, their site icons, and their In Today switches, beside a fictional article in the Reader tab](docs/images/feeds.png)
+![The Feeds folder with Unread, Favorites, and fictional Subscriptions with their site icons, beside a fictional article in the Reader tab](docs/images/feeds.png)
 
-![The tab of a fictional Field Notes folder, beside a reading journal from that folder in the editor](docs/images/folder-file.png)
+![The Reading folder in the tab of a fictional Field Notes folder, beside a reading journal from that folder in the editor](docs/images/folder-file.png)
 
-## Highlights And Notes
+## Read Articles
 
-The Reader tab shows the text of an article with its images, videos, code blocks, and tables. Highlights show in the text, and your notes show beside them. The Notes tab collects the summary, the highlights, and the notes of the article. Piper opens each site in the tab that you chose last for it.
+The Reader tab shows the text of an article with its images, videos, code blocks, and tables. The Web tab shows the original page. Piper opens each site in the tab that you chose last for it. To save a passage as a new note, select it in the Reader tab, then select Capture. In a Markdown file, the selection bar also highlights and formats the text.
 
-![Close-up of the Reader tab with colored highlights, a note under a highlight, and a figure of a fictional article](docs/images/reader-highlights.png)
-
-![Close-up of the Notes tab with a summary, the highlighted quotes, and the notes on them](docs/images/article-notes.png)
-
-See [Highlight and ask in the Reader tab](docs/guides/browse.md#highlight-and-ask-in-the-reader-tab) for the controls.
+See [Capture in the Reader tab](docs/guides/browse.md#capture-in-the-reader-tab) and [Highlight and capture in a file](docs/guides/browse.md#highlight-and-capture-in-a-file).
 
 ## Claude Sessions
 

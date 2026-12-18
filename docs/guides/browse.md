@@ -283,9 +283,9 @@ The last two notes of a capture show under its row, with the quoted text. A line
 
 Select a capture, then press Return or click it again, to open it on a reader paper. You can also select it and press Return. Type in the text to change the note. Piper saves the change shortly after you stop typing. If the note looks like source code, the text uses a monospaced font. The editor does not change quotes or dashes while you type. The source app shows under the text.
 
-A capture that holds only a web link opens in the tab that you last chose for its site, Reader or Web. A link from a new site opens in the Web tab. A click on one of its highlights or questions opens the Reader tab at that text. Its agent session, if it has one, shows in the session card. A note that holds a link and more text opens in the editor. To read its link, Control-click the note and select Add Link to Reading.
+A capture that holds only a web link opens in the tab that you last chose for its site, Reader or Web. A link from a new site opens in the Web tab. Its agent session, if it has one, shows in the session card. A note that holds a link and more text opens in the editor. To read its link, Control-click the note and select Add Link to Reading.
 
-The tabs at the bottom of the paper show Reader, Web, and Notes for a capture with a link. The Reader tab shows the article as clean text, with the site, the title, and the reading time. It keeps the images with their captions, the videos, the code blocks, and the tables of the page. A YouTube, Vimeo, Loom, or Wistia video shows as its still image. Select it to watch the video in your browser. Notes and answers show under their passage. The Web tab shows the original page. The Notes tab shows the notes of the article. If Piper cannot find the article text, select Show Web Page.
+The tabs at the bottom of the paper show Reader and Web for an article, and Reader, Web, and Editor for a link note. The Reader tab shows the article as clean text, with the site, the title, and the reading time. It keeps the images with their captions, the videos, the code blocks, and the tables of the page. A YouTube, Vimeo, Loom, or Wistia video shows as its still image. Select it to watch the video in your browser. The Web tab shows the original page. If Piper cannot find the article text, select Show Web Page.
 
 While the article loads, the Reader tab shows the site, the title when Piper knows it, and gray lines in the place of the text. If the page takes more than five seconds, a line says that the page is slow. When the text arrives, it moves into place. If Reduce Motion is on in the Accessibility settings of macOS, nothing moves.
 
@@ -319,28 +319,5 @@ In Today, select Reading in the scope menu, or press 3. Reading shows each captu
 | Finished This Week | The articles that you read to the end in the last seven days |
 
 The count of the Reading row includes all three groups. When you scroll to the end of an article, or select its dot, Piper moves it to Finished This Week. Seven days later, Piper marks it as done, and it moves to Done. Piper makes this check at launch and each time the feed paper becomes active.
-
-### Use The Notes Tab
-
-![Close-up of the Notes tab with a summary, the highlighted quotes, and the notes on them](../images/article-notes.png)
-
-Select Notes in the tabs at the bottom of the paper. The Notes tab shows one page for the article:
-
-- The summary. Type it in the box. Piper saves it as a note under the article, with the tag `summary`.
-- Each highlight with your note, the app where you made it, and the time. Select a highlight to open the Reader tab at its text.
-- Each question to the margin agent, with the last answer.
-
-Ask about all of them sends each highlight and note to the margin agent of the article. The answer shows under Questions.
-
-### Save The Notes As A File
-
-1. In the Notes tab, select the file button, Save as File.
-2. Choose a folder.
-3. Choose the parts: the highlights and your notes, the summary, and the agent answers.
-4. Select Save.
-
-Piper writes one Markdown file in the folder. The front matter holds the `source` URL, the `title`, and the `read` date. If a file with the same name exists, the new file gets a number.
-
-After the save, the button shows the number of highlights that are new or changed. To add them to the end of the file, select Update File. Piper writes them under a heading with the date. Piper does not change the file until you select Update File.
 
 For all shortcuts, see [Keyboard shortcuts](shortcuts.md).

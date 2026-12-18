@@ -18,7 +18,7 @@ img.p{{position:absolute;filter:drop-shadow(0 {6*s}px {18*s}px rgba(20,22,40,.16
 </style></head><body>
 <img class="icon" src="icon.png">
 <h1>Piper</h1>
-<div class="tag">Capture text.<br>Highlight articles.<br>Read your feeds.</div>
+<div class="tag">Capture text.<br>Read your feeds.<br>Edit your files.</div>
 <div class="meta">Native macOS · Local SQLite</div>
 <img class="p reader" src="reader-a.png">
 <img class="p feed" src="feed-a.png">

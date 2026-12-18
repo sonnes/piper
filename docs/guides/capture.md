@@ -50,7 +50,7 @@ A view is a lens. A lens filters the list:
 
 Press 1, 2, 3, or 4 to choose a lens, or select it in the scope menu. The rows of a note show a circle. The rows of a link and an article show the icon of the site, with a dot while the item is new. The highlights and notes of a link show under its row.
 
-A feed article shows in Today for 7 days. A line under the list says that older unread articles are in Feeds › All Unread. A link capture and its article show as one row. To turn a feed on or off in Today, see [Read feeds](feeds.md#show-a-feed-in-today).
+A feed article shows in Today for 7 days. A line under the list says that older unread articles are in Feeds › All Unread. A link capture and its article show as one row. To turn a feed on or off in Today, see [Read feeds](feeds.md#manage-a-subscription).
 
 ## Save A Note
 
@@ -82,7 +82,7 @@ Each row has four verbs. The verbs show as round buttons on the selected row and
 | File | F | Opens the File list. See [File a row](#file-a-row). |
 | Send | S | Sends the row to a folder skill, or Ask starts a session about it. See [Work with agents](claude.md). |
 
-Other actions are in the More menu and the context menu: Open, Edit, Edit in New Window, Copy, Copy Link, Open in Browser, Show the Feed, Hide <feed> in Today, and Delete. Hide in Today is available only for an article. It turns the feed off. See [Read feeds](feeds.md#show-a-feed-in-today). Delete is not available for an article.
+Other actions are in the More menu and the context menu: Open, Edit, Edit in New Window, Copy, Copy Link, Open in Browser, Show the Feed, Hide <feed> in Today, and Delete. Hide in Today is available only for an article. It turns the feed off. See [Read feeds](feeds.md#manage-a-subscription). Delete is not available for an article.
 
 Space and the circle of a note also mark it as done. The Delete key deletes the selected notes.
 
