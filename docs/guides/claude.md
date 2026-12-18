@@ -35,7 +35,7 @@ If the row shows "Not found", select Choose and select the `claude` command. Pip
 
 Claude Code uses Sonnet by default. To change the default, select a model in Settings > AI > Claude Code > Model. Claude Code Default uses the model in your Claude Code settings. A session can use another model. See [Choose the agent, the model, and the mode](#choose-the-agent-the-model-and-the-mode).
 
-A folder with skills shows in Settings > AI with a switch. If you turn the switch off, Piper shows no Send action for that folder.
+A folder with skills shows in Settings > AI with a switch. If you turn the switch off, Piper does not use that folder for Send, Send to Agent, Control-Option-W, or the `/` commands.
 
 ## Choose The Default Skills
 
@@ -44,7 +44,7 @@ Each folder has one default skill for links and one for text. A note is a link w
 - A link runs `/capture` if the folder has it.
 - Text runs `/new` if the folder has it.
 
-To change a default, select a skill in Links Run or Text Runs in Settings > AI. Select Nothing to hide the Send action for that kind of note.
+To change a default, select a skill in Links run or Text runs in Settings > AI. These skills run from the Send button of a capture toast and from Control-Option-W. If you select Nothing, the toast shows no Send button for that kind of note, and Control-Option-W saves the clipboard to Notes and shows an error. Send to Agent and the `/` commands do not use the default skills.
 
 The folder that you used last is the default folder. The Send button of a capture toast names it, for example "Send to wiki".
 

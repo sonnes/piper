@@ -273,7 +273,7 @@ private struct AISettings: View {
             } header: {
                 Text("Folders")
             } footer: {
-                Text("Send runs a Claude Code skill for links or for text in the folder you used last. \(Command.sendClipboard.key?.glyph ?? "") sends the clipboard.")
+                Text("The Send button of a capture toast and \(Command.sendClipboard.key?.glyph ?? "") run these skills in the folder you used last. With Nothing, the toast shows no Send button, and \(Command.sendClipboard.key?.glyph ?? "") saves the clipboard to Notes and opens no draft. Send to Agent and / commands do not use these skills.")
                     .font(PiperTheme.paperUI(.body)).foregroundStyle(PiperTheme.paperMuted)
             }
         }
