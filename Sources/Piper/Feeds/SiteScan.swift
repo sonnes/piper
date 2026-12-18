@@ -1,10 +1,11 @@
+import AppKit
 import Feeds
 import Foundation
 import History
 import Observation
 
-/// Finds the sites of recent browser history and the feed of each one, for
-/// Sites You Read Often on Sources.
+/// Finds the sites of recent browser history from one selected or auto-detected browser
+/// and discovers a feed for each site, powering Sites You Read Often in Add Feed.
 ///
 /// History stays on the Mac. The scan sends one request to the home page of
 /// each site, and a few more to confirm the feeds that the page names.
@@ -20,9 +21,11 @@ final class SiteScan {
 
     // MARK: - Properties
 
-    /// Sources scans the history again when it opens, if the last scan is older than this.
+    nonisolated static let automaticSourceID = "auto"
+    nonisolated static let disabledSourceID = "none"
+    /// Add Feed scans history again when it opens if the last scan is older than this.
     static let scanInterval: TimeInterval = 86_400
-    /// The number of sites that the scan reads at the same time.
+    /// The number of sites that the scan probes at the same time.
     nonisolated static let parallelScans = 4
 
     private(set) var state = State.idle
@@ -32,8 +35,19 @@ final class SiteScan {
     var blockedSites: [String] {
         didSet { preferences.set(blockedSites, forKey: AppDefaults.Key.blockedSites) }
     }
-    var disabledSources: Set<String> {
-        didSet { preferences.set(disabledSources.sorted(), forKey: AppDefaults.Key.disabledHistorySources) }
+
+    /// Either `automaticSourceID`, `disabledSourceID`, or a single `HistorySource.id`.
+    var selectedSourceID: String {
+        didSet {
+            preferences.set(selectedSourceID, forKey: AppDefaults.Key.historySource)
+            guard oldValue != selectedSourceID else { return }
+            if selectedSourceID == Self.disabledSourceID {
+                feeds.replaceSuggestions([])
+                state = .idle
+            } else {
+                scan()
+            }
+        }
     }
 
     @ObservationIgnored private let feeds: FeedStore
@@ -47,8 +61,37 @@ final class SiteScan {
         self.messages = messages
         self.preferences = preferences
         blockedSites = preferences.stringArray(forKey: AppDefaults.Key.blockedSites) ?? BlockedSites.defaults
-        disabledSources = Set(preferences.stringArray(forKey: AppDefaults.Key.disabledHistorySources) ?? [])
+        selectedSourceID = preferences.string(forKey: AppDefaults.Key.historySource) ?? Self.automaticSourceID
         lastScan = preferences.object(forKey: AppDefaults.Key.siteScanDate) as? Date
+    }
+
+    // MARK: - Source Resolution
+
+    /// Resolves the single active browser source for the current `selectedSourceID`.
+    func activeSource(defaultBrowser: String? = SiteScan.defaultBrowserName()) -> HistorySource? {
+        Self.resolveSource(from: sources, selection: selectedSourceID, defaultBrowserName: defaultBrowser)
+    }
+
+    /// Pure single-source resolver shared with unit tests.
+    nonisolated static func resolveSource(
+        from sources: [HistorySource],
+        selection: String,
+        defaultBrowserName: String?,
+        now: Date = Date()
+    ) -> HistorySource? {
+        if selection == disabledSourceID { return nil }
+        if selection != automaticSourceID, let explicit = sources.first(where: { $0.id == selection }) {
+            return explicit
+        }
+        return BrowserCatalog.autoDetectedSource(from: sources, defaultBrowserName: defaultBrowserName, now: now)
+    }
+
+    /// Returns the `BrowserCatalog` name of the user's system default web browser on macOS, if recognized.
+    nonisolated static func defaultBrowserName() -> String? {
+        guard let probe = URL(string: "https://example.com"),
+              let appURL = NSWorkspace.shared.urlForApplication(toOpen: probe),
+              let bundleID = Bundle(url: appURL)?.bundleIdentifier else { return nil }
+        return BrowserCatalog.browserName(forBundleIdentifier: bundleID)
     }
 
     // MARK: - Scanning
@@ -59,26 +102,39 @@ final class SiteScan {
         }
     }
 
-    /// Scans if the last scan is older than one day. Sources calls it when it opens.
+    /// Scans if the last scan is older than one day. Add Feed calls it when it opens.
     func scanIfStale(now: Date = Date()) {
+        guard selectedSourceID != Self.disabledSourceID else { return }
         guard let lastScan else { return scan() }
         if now.timeIntervalSince(lastScan) > Self.scanInterval { scan() }
     }
 
     func scan() {
         guard state != .scanning else { return }
+        let selection = selectedSourceID
+        if selection == Self.disabledSourceID {
+            feeds.replaceSuggestions([])
+            state = .idle
+            return
+        }
         state = .scanning
         let blocked = blockedSites
-        let disabled = disabledSources
         Task {
             let found = await Task.detached { BrowserCatalog.sources() }.value
+            let defaultBrowser = await Task.detached { Self.defaultBrowserName() }.value
             sources = found
-            let enabled = found.filter { !disabled.contains($0.id) && !$0.needsAccess }
-            let (digest, errors) = await Self.digest(enabled, blocked: blocked)
-            errors.forEach(messages.report)
+            guard let chosen = Self.resolveSource(from: found, selection: selection, defaultBrowserName: defaultBrowser) else {
+                state = .failed("Piper found no browser history on this Mac.")
+                return
+            }
+            guard !chosen.needsAccess else {
+                state = .failed("Piper needs Full Disk Access to read \(chosen.displayName). Open Settings > Feeds.")
+                return
+            }
+            let (digest, error) = await Self.digest(chosen, blocked: blocked)
+            if let error { messages.report(error) }
             guard !digest.sites.isEmpty else {
-                state = .failed(enabled.isEmpty ? "Piper can read no browser history. Open Settings > Feeds to choose the sources."
-                                : "Piper found no sites in the last \(HistoryDigest.days) days of history.")
+                state = .failed("Piper found no sites in the last \(HistoryDigest.days) days of \(chosen.displayName) history.")
                 return
             }
             feeds.replaceSuggestions(await Self.suggestions(for: digest.sites))
@@ -91,17 +147,17 @@ final class SiteScan {
 
     // MARK: - Parts
 
-    /// The digest of the sources that Piper can read, and the error of each source that it cannot.
-    private nonisolated static func digest(_ sources: [HistorySource], blocked: [String]) async -> (HistoryDigest, [Error]) {
+    /// Reads the last `HistoryDigest.days` of visits from the single chosen browser source.
+    private nonisolated static func digest(_ source: HistorySource, blocked: [String]) async -> (HistoryDigest, Error?) {
         await Task.detached {
             let now = Date()
             let since = now.addingTimeInterval(-Double(HistoryDigest.days) * 86_400)
-            var visits: [Visit] = []
-            var errors: [Error] = []
-            for source in sources {
-                do { visits += try HistoryReader.read(source, since: since) } catch { errors.append(error) }
+            do {
+                let visits = try HistoryReader.read(source, since: since)
+                return (HistoryDigest(visits: visits, blocked: blocked, now: now), nil)
+            } catch {
+                return (HistoryDigest(visits: [], blocked: blocked, now: now), error)
             }
-            return (HistoryDigest(visits: visits, blocked: blocked, now: now), errors)
         }.value
     }
 

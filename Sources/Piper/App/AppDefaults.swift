@@ -38,7 +38,7 @@ enum AppDefaults {
         static let sessionPresentation = "sessionPresentation"
         static let siteTabs = "articleSiteTabs"
         static let blockedSites = "blockedSites"
-        static let disabledHistorySources = "disabledHistorySources"
+        static let historySource = "historySource"
         static let siteScanDate = "siteScanDate"
         /// What the feed paper restores when it opens again. See `PaperDeskState`.
         static let paperDeskState = "paperDeskState"

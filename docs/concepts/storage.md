@@ -137,7 +137,7 @@ UserDefaults holds these keys:
 | `showsFileSource` | True while the file paper shows the Source view of a file |
 | `wikiReaderTheme`, `wikiReaderFont`, `wikiReaderSize`, `wikiReaderAppearance` | Reading preferences |
 | `wikiFileSort` | Name or Date |
-| `blockedSites`, `disabledHistorySources` | The sites that the history scan never reads, and the history sources that are off |
+| `blockedSites`, `historySource` | The sites that the history scan never reads, and the browser history source (`auto`, `none`, or one browser profile id) |
 | `siteScanDate` | The time of the last history scan for Sites You Read Often |
 | `claudePath`, `claudeModel`, `claudePermissionMode` | The `claude` command that you chose, and the default model and permissions of Claude Code |
 | `acpAgents` | The ACP agents in Settings > AI, as JSON: the id, the kind (`acp`), the name, the command, and the arguments. An entry with no kind is an ACP agent. |

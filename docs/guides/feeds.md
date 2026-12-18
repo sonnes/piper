@@ -45,13 +45,13 @@ Type or paste a site domain, a blog page URL, or a direct feed URL in Add Feed a
 
 ## Sites You Read Often
 
-When the Add Feed prompt is empty, it lists Sites You Read Often from the last 14 days of local browser history on this Mac. It uses no AI and sends no history off your Mac:
+When the Add Feed prompt is empty, it lists Sites You Read Often from the last 14 days of local browser history on this Mac. Piper auto-detects one active browser (preferring your default browser when recently used, or the most recently used readable browser) instead of scanning every installed browser. It uses no AI and sends no history off your Mac:
 
-1. Piper ranks visited hosts from local browser databases.
+1. Piper ranks visited hosts from the single chosen browser database.
 2. Piper checks the home page of top unsubscribed hosts for a feed.
 3. Select a row to subscribe, or select Ignore to hide that host from future scans.
 
-To choose which browsers Piper reads or to block hosts and subdomains, open Settings > Feeds. Safari history requires Full Disk Access in System Settings.
+To pick a specific browser (or turn history scanning off with None) or to block hosts and subdomains, open Settings > Feeds. Safari history requires Full Disk Access in System Settings.
 
 ## Import And Export Subscriptions
 

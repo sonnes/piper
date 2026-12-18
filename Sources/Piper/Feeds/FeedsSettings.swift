@@ -2,8 +2,8 @@ import AppKit
 import History
 import SwiftUI
 
-/// The Feeds pane of Settings: OPML import/export, the history sources, and the blocked sites of
-/// Sites You Read Often.
+/// The Feeds pane of Settings: OPML import/export, the single browser source for
+/// Sites You Read Often, and blocked sites.
 struct FeedsSettings: View {
     let model: AppModel
     @Bindable var scan: SiteScan
@@ -11,6 +11,17 @@ struct FeedsSettings: View {
     @State private var blockedText = ""
 
     private static let privacySettings = "x-apple.systempreferences:com.apple.preference.security?Privacy_AllFiles"
+
+    private var pickerSelection: Binding<String> {
+        Binding(
+            get: {
+                let id = scan.selectedSourceID
+                if id == SiteScan.automaticSourceID || id == SiteScan.disabledSourceID { return id }
+                return scan.sources.contains(where: { $0.id == id }) ? id : SiteScan.automaticSourceID
+            },
+            set: { scan.selectedSourceID = $0 }
+        )
+    }
 
     var body: some View {
         Form {
@@ -32,27 +43,39 @@ struct FeedsSettings: View {
                 if scan.sources.isEmpty {
                     Text("Piper found no browser history on this Mac.")
                         .foregroundStyle(PiperTheme.paperMuted)
-                }
-                ForEach(scan.sources) { source in
-                    if source.needsAccess {
-                        LabeledContent(title(of: source)) {
+                } else {
+                    let autoSource = BrowserCatalog.autoDetectedSource(
+                        from: scan.sources,
+                        defaultBrowserName: SiteScan.defaultBrowserName()
+                    )
+                    let autoTitle = autoSource.map { "Automatic (\($0.displayName))" } ?? "Automatic"
+                    Picker("Browser", selection: pickerSelection) {
+                        Text(autoTitle).tag(SiteScan.automaticSourceID)
+                        Text("None").tag(SiteScan.disabledSourceID)
+                        Divider()
+                        ForEach(scan.sources) { source in
+                            Text(source.displayName).tag(source.id)
+                        }
+                    }
+                    if let active = scan.activeSource(), active.needsAccess {
+                        LabeledContent("\(active.displayName) requires Full Disk Access") {
                             Button("Open Privacy Settings") {
                                 if let url = URL(string: Self.privacySettings) { NSWorkspace.shared.open(url) }
                             }
                         }
-                    } else {
-                        Toggle(title(of: source), isOn: Binding(
-                            get: { !scan.disabledSources.contains(source.id) },
-                            set: { isOn in
-                                if isOn { scan.disabledSources.remove(source.id) } else { scan.disabledSources.insert(source.id) }
-                            }))
                     }
                 }
-                Button("Check Again") { scan.refreshSources() }
+                HStack(spacing: Metrics.buttonSpacing) {
+                    Button("Check Again") { scan.refreshSources() }
+                    if !scan.sources.isEmpty, scan.selectedSourceID != SiteScan.disabledSourceID {
+                        Button("Scan Again") { scan.scan() }
+                            .disabled(scan.state == .scanning)
+                    }
+                }
             } header: {
                 Text("History for Sites You Read Often")
             } footer: {
-                Text("Sources reads the last \(HistoryDigest.days) days of history on this Mac. The history does not leave your Mac. A source with Open Privacy Settings needs Full Disk Access. Agent sessions that Piper starts can get the same access.")
+                Text("Piper auto-detects and reads the last \(HistoryDigest.days) days of history from one browser on this Mac. The history does not leave your Mac. Safari and protected browsers require Full Disk Access.")
                     .font(PiperTheme.paperUI(.body)).foregroundStyle(PiperTheme.paperMuted)
             }
             Section {
@@ -74,10 +97,6 @@ struct FeedsSettings: View {
             blockedText = scan.blockedSites.joined(separator: "\n")
             scan.refreshSources()
         }
-    }
-
-    private func title(of source: HistorySource) -> String {
-        source.profile.map { "\(source.name) · \($0)" } ?? source.name
     }
 }
 

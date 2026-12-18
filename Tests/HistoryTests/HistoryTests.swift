@@ -45,6 +45,46 @@ final class HistoryTests: XCTestCase {
         XCTAssertTrue(BrowserCatalog.sources(library: folder).isEmpty)
     }
 
+    func testAutoDetectedSourcePicksOneBrowserPreferringRecentDefaultThenNewestReadable() {
+        let now = Date(timeIntervalSince1970: 1_760_000_000)
+        let today = now.addingTimeInterval(-3_600)
+        let yesterday = now.addingTimeInterval(-86_400)
+        let stale = now.addingTimeInterval(-45 * 86_400)
+        let file = URL(fileURLWithPath: "/tmp/history")
+
+        let safariRecent = HistorySource(id: "safari", name: "Safari", profile: nil, database: file, format: .safari, modifiedAt: yesterday)
+        let diaNewer = HistorySource(id: "dia", name: "Dia", profile: "Default", database: file, format: .chromium, modifiedAt: today)
+        let arcStale = HistorySource(id: "arc", name: "Arc", profile: "Default", database: file, format: .chromium, modifiedAt: stale)
+
+        // Default browser (Safari) was used within 14 days, so it wins even if Dia touched disk an hour later.
+        let pickedDefault = BrowserCatalog.autoDetectedSource(
+            from: [arcStale, diaNewer, safariRecent],
+            defaultBrowserName: BrowserCatalog.browserName(forBundleIdentifier: "com.apple.Safari"),
+            now: now
+        )
+        XCTAssertEqual(pickedDefault?.id, "safari")
+
+        // When the default browser is stale (>14 days) or unreadable, the single newest readable browser wins.
+        let safariStale = HistorySource(id: "safari-old", name: "Safari", profile: nil, database: file, format: .safari, modifiedAt: stale)
+        let safariBlocked = HistorySource(id: "safari-blocked", name: "Safari", profile: nil, database: nil, format: .safari, modifiedAt: today)
+        XCTAssertEqual(
+            BrowserCatalog.autoDetectedSource(from: [safariStale, arcStale, diaNewer], defaultBrowserName: "Safari", now: now)?.id,
+            "dia"
+        )
+        XCTAssertEqual(
+            BrowserCatalog.autoDetectedSource(from: [safariBlocked, arcStale, diaNewer], defaultBrowserName: "Safari", now: now)?.id,
+            "dia"
+        )
+
+        // Within a multi-profile browser, only the single most recently modified profile is chosen.
+        let chromeWork = HistorySource(id: "chrome-work", name: "Chrome", profile: "Work", database: file, format: .chromium, modifiedAt: today)
+        let chromeDefault = HistorySource(id: "chrome-def", name: "Chrome", profile: "Default", database: file, format: .chromium, modifiedAt: yesterday)
+        XCTAssertEqual(
+            BrowserCatalog.autoDetectedSource(from: [chromeDefault, chromeWork], defaultBrowserName: "Chrome", now: now)?.id,
+            "chrome-work"
+        )
+    }
+
     // MARK: - History
 
     func testEachFormatGivesTheSameDate() throws {

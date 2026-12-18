@@ -437,18 +437,18 @@ After each refresh, `FeedStore` prunes the read articles that arrived more than 
 
 `FaviconStore` finds the icon of each host. It reads the icon links of the home page with `HTMLMetadataParser`, then tries `/favicon.ico` and the Apple touch icons. It keeps the first answer that ImageIO reads as an image, as a file in `Favicons/`. It reads and writes the files off the main actor. A view calls `icon(for:)` while it draws, so the store loads the icon in a task and `icons` changes later. A host with no icon waits for the next launch. `SiteIcon` draws the icon.
 
-`SourcesView` lists the feeds with their `FeedStats` and their `FeedMode`, adds a feed with `FeedDiscovery`, imports OPML, and shows the history suggestions. `FeedArticleList` fills the list of one feed. A click, Return, or Space opens an article on a reader paper. `FeedArticleDetail` shows the article. If the article is a link capture, it shows `NoteDetail` for that capture. If not, it shows `ReaderTabPage` and `NoteWebReader` under the same `TabIsland` as `ArticleReader`. `ReaderTabPage` is the Reader tab of both, with Show Web Page when the article does not load. `NoteWebReader` saves a Capture of the Web tab to Inbox. The header of the article paper has Keep. `ArticleActions`, at `AppModel.articleActions`, holds the article verbs for Today, the feed list, and the article paper: mark as read, keep, open in the browser, copy the link, and open as a paper. Both open verbs mark the article as read, with no undo step. `FeedArticleList` calls `setRead` and `markAllRead(feed:)` of `ArticleActions`, never `FeedStore.setRead`. `ArticleActions.capture(_:to:)` is the one way that an article becomes a kept link capture: by Keep, by File to a section, and before the first highlight or question on an article. `FeedStore.revision` changes after each write, so the views read again.
+`DatabaseSource` lists the feeds as folders inside `Feeds/` with their `FeedStats` and their `inToday` state. `CommandPalette` adds a feed with `FeedDiscovery`, imports OPML, and shows the history suggestions in the Add Feed prompt. `FeedArticleList` and `FolderPaperView` fill the list of one feed. A click, Return, or Space opens an article on a reader paper. `FeedArticleDetail` shows the article. If the article is a link capture, it shows `NoteDetail` for that capture. If not, it shows `ReaderTabPage` and `NoteWebReader` under the same `TabIsland` as `ArticleReader`. `ReaderTabPage` is the Reader tab of both, with Show Web Page when the article does not load. `NoteWebReader` saves a Capture of the Web tab to Inbox. The header of the article paper has Keep. `ArticleActions`, at `AppModel.articleActions`, holds the article verbs for Today, the feed list, and the article paper: mark as read, keep, open in the browser, copy the link, and open as a paper. Both open verbs mark the article as read, with no undo step. `FeedArticleList` calls `setRead` and `markAllRead(feed:)` of `ArticleActions`, never `FeedStore.setRead`. `ArticleActions.capture(_:to:)` is the one way that an article becomes a kept link capture: by Keep, by File to a section, and before the first highlight or question on an article. `FeedStore.revision` changes after each write, so the views read again.
 
 ## History Scan
 
-`SiteScan` in the application target runs each scan. Sites You Read Often on Sources shows the result. A scan has these steps:
+`SiteScan` in the application target runs each scan. Sites You Read Often in the Add Feed palette prompt shows the result. A scan has these steps:
 
-1. `BrowserCatalog` finds each history source. `HistoryReader` reads a private copy of each database through `DatabaseCopy`, so another app cannot lock the file and the original does not change.
+1. `BrowserCatalog` finds the installed browser history sources and picks one active browser profile (preferring the system default browser when readable and recently used, or the explicit browser selected in Settings > Feeds). `HistoryReader` reads a private copy of that database through `DatabaseCopy`, so another app cannot lock the file and the original does not change.
 2. `HistoryDigest` ranks the sites of the last 14 days with `Decay`. The points of a site are its visits, and the age is the time since the last visit. It drops blocked sites and private hosts, and it keeps 30 sites at most.
 3. `FeedDiscovery.find` loads the home page of each site, 4 sites at a time.
 4. `FeedStore.replaceSuggestions` writes one `Suggestion` for each site, with its feed or with no feed. The rows that you ignored stay.
 
-`SourcesView` calls `SiteScan.scanIfStale` when it shows. A scan starts if the last scan is older than one day. The scan sends no data to an agent.
+Opening the Add Feed prompt calls `SiteScan.scanIfStale`. A scan starts if the last scan is older than one day. The scan sends no data to an agent.
 
 ## QA Mode
 
@@ -488,7 +488,7 @@ macOS sends keys only to the active app. Thus a test in QA mode inserts text wit
 | [Papers/PaperFrames.swift](../../Sources/Piper/Papers/PaperFrames.swift) | The saved frames of the feed paper and the reader papers, the rules that keep a paper on the screen, and the double-click setting |
 | [Papers/PaperDeskState.swift](../../Sources/Piper/Papers/PaperDeskState.swift) | `PaperTab`, `PaperScope`, and the restored state of the feed paper |
 | [Papers/](../../Sources/Piper/Papers) | The feed paper, its tabs, its index, its scope menu, its lists, the reader papers, and the row icons |
-| [Feeds/](../../Sources/Piper/Feeds) | The article list, All Unread, the article detail, Sources, the history scan, and the Feeds settings |
+| [Feeds/](../../Sources/Piper/Feeds) | The article list, All Unread, the article detail, the history scan, and the Feeds settings |
 | [Modules/Feeds/](../../Sources/Modules/Feeds) | The parser, the feed database, refresh, feed discovery, the posts per week of each feed, and OPML import |
 | [Modules/History/](../../Sources/Modules/History) | History sources, history reads, the digest, the decay rank, and blocked sites |
 | [Readers/](../../Sources/Piper/Readers) | File previews, the Reader tab, the Web tab, the Notes tab, and the tabs at the bottom of a paper |

@@ -1,4 +1,5 @@
 import Feeds
+import History
 import Notes
 import PiperDatabase
 import XCTest
@@ -122,5 +123,30 @@ final class SourcesTests: XCTestCase {
         today.setFeedInToday(true, feed: feedURL)
         XCTAssertEqual(model.feeds.feed(feedURL)?.mode, .on)
         XCTAssertEqual(today.undo?.message, "Showing DF in Today")
+    }
+
+    func testSiteScanResolvesSingleBrowserOrNone() {
+        let now = Date(timeIntervalSince1970: 1_760_000_000)
+        let file = URL(fileURLWithPath: "/tmp/history")
+        let safari = HistorySource(id: "safari", name: "Safari", profile: nil, database: file, format: .safari, modifiedAt: now)
+        let arc = HistorySource(id: "arc", name: "Arc", profile: "Default", database: file, format: .chromium, modifiedAt: now.addingTimeInterval(-3600))
+        let sources = [arc, safari]
+
+        XCTAssertEqual(
+            SiteScan.resolveSource(from: sources, selection: SiteScan.automaticSourceID, defaultBrowserName: "Safari", now: now)?.id,
+            "safari"
+        )
+        XCTAssertEqual(
+            SiteScan.resolveSource(from: sources, selection: "arc", defaultBrowserName: "Safari", now: now)?.id,
+            "arc"
+        )
+        XCTAssertNil(
+            SiteScan.resolveSource(from: sources, selection: SiteScan.disabledSourceID, defaultBrowserName: "Safari", now: now)
+        )
+        // Missing explicit selection falls back to auto-detected single browser.
+        XCTAssertEqual(
+            SiteScan.resolveSource(from: sources, selection: "uninstalled-browser", defaultBrowserName: "Safari", now: now)?.id,
+            "safari"
+        )
     }
 }

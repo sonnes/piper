@@ -15,11 +15,27 @@ public struct HistorySource: Identifiable, Hashable, Sendable {
     /// The database file. Nil when macOS refuses access to the source.
     public let database: URL?
     public let format: HistorySourceFormat
+    /// Modification timestamp of the history database file, when known.
+    public let modifiedAt: Date?
+
+    public init(id: String, name: String, profile: String?, database: URL?, format: HistorySourceFormat,
+                modifiedAt: Date? = nil) {
+        self.id = id
+        self.name = name
+        self.profile = profile
+        self.database = database
+        self.format = format
+        self.modifiedAt = modifiedAt
+    }
 
     public var needsAccess: Bool { database == nil }
+
+    public var displayName: String {
+        profile.map { "\(name) · \($0)" } ?? name
+    }
 }
 
-/// Finds each source under the Library folder of the user.
+/// Finds browser history sources under the Library folder of the user and selects one active source.
 public enum BrowserCatalog {
 
     private struct BrowserFolder {
@@ -45,6 +61,70 @@ public enum BrowserCatalog {
             + safari(in: library)
     }
 
+    /// Maps a macOS browser bundle identifier to its `BrowserCatalog` browser name.
+    public static func browserName(forBundleIdentifier bundleID: String) -> String? {
+        switch bundleID.lowercased() {
+        case "com.apple.safari", "com.apple.safaritechnologypreview": return "Safari"
+        case "com.google.chrome", "com.google.chrome.canary": return "Chrome"
+        case "company.thebrowser.browser": return "Arc"
+        case "company.thebrowser.dia": return "Dia"
+        case "com.brave.browser", "com.brave.browser.nightly": return "Brave"
+        case "com.microsoft.edgemac": return "Edge"
+        case "org.chromium.chromium": return "Chromium"
+        case "org.mozilla.firefox", "org.mozilla.nightly": return "Firefox"
+        case "app.zen-browser.zen", "org.mozilla.zen": return "Zen"
+        default: return nil
+        }
+    }
+
+    /// Picks a single browser history source automatically instead of reading every installed browser.
+    ///
+    /// Prefers the system default browser's most recently modified readable profile when active within
+    /// `HistoryDigest.days` (or when no other browser has recent activity), otherwise falls back to
+    /// the single most recently modified readable source on the Mac.
+    public static func autoDetectedSource(
+        from sources: [HistorySource],
+        defaultBrowserName: String?,
+        now: Date = Date()
+    ) -> HistorySource? {
+        let readable = sources.filter { !$0.needsAccess }
+        let recentCutoff = now.addingTimeInterval(-Double(HistoryDigest.days) * 86_400)
+
+        if let defaultBrowserName {
+            let matching = readable.filter { $0.name == defaultBrowserName }
+            if let bestDefault = mostRecent(in: matching) {
+                let defaultIsRecent = (bestDefault.modifiedAt ?? .distantPast) >= recentCutoff
+                let noneAreRecent = readable.allSatisfy { ($0.modifiedAt ?? .distantPast) < recentCutoff }
+                if defaultIsRecent || noneAreRecent {
+                    return bestDefault
+                }
+            }
+        }
+
+        if let newestReadable = mostRecent(in: readable) {
+            return newestReadable
+        }
+
+        if let defaultBrowserName, let blockedDefault = sources.first(where: { $0.name == defaultBrowserName }) {
+            return blockedDefault
+        }
+        return sources.first
+    }
+
+    // MARK: - Private
+
+    private static func mostRecent(in sources: [HistorySource]) -> HistorySource? {
+        sources.max { lhs, rhs in
+            let leftDate = lhs.modifiedAt ?? .distantPast
+            let rightDate = rhs.modifiedAt ?? .distantPast
+            if leftDate != rightDate { return leftDate < rightDate }
+            if (lhs.profile == "Default") != (rhs.profile == "Default") {
+                return rhs.profile == "Default"
+            }
+            return lhs.id > rhs.id
+        }
+    }
+
     private static func browser(in folder: URL, _ browser: BrowserFolder) -> [HistorySource] {
         guard FileManager.default.fileExists(atPath: folder.path) else { return [] }
         guard let names = try? FileManager.default.contentsOfDirectory(atPath: folder.path) else {
@@ -66,8 +146,15 @@ public enum BrowserCatalog {
 
     private static func source(_ browser: BrowserFolder, profile: String, database: URL) -> HistorySource? {
         guard FileManager.default.fileExists(atPath: database.path) else { return nil }
-        return HistorySource(id: database.path, name: browser.name, profile: profile,
-                           database: isReadable(database) ? database : nil, format: browser.format)
+        let readable = isReadable(database)
+        return HistorySource(
+            id: database.path,
+            name: browser.name,
+            profile: profile,
+            database: readable ? database : nil,
+            format: browser.format,
+            modifiedAt: modificationDate(of: database)
+        )
     }
 
     /// The profile names that a Chromium browser shows, by folder name.
@@ -82,8 +169,19 @@ public enum BrowserCatalog {
     private static func safari(in library: URL) -> [HistorySource] {
         let database = library.appendingPathComponent("Safari/History.db")
         guard FileManager.default.fileExists(atPath: database.path) else { return [] }
-        return [HistorySource(id: database.path, name: "Safari", profile: nil,
-                            database: isReadable(database) ? database : nil, format: .safari)]
+        let readable = isReadable(database)
+        return [HistorySource(
+            id: database.path,
+            name: "Safari",
+            profile: nil,
+            database: readable ? database : nil,
+            format: .safari,
+            modifiedAt: modificationDate(of: database)
+        )]
+    }
+
+    private static func modificationDate(of url: URL) -> Date? {
+        try? url.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate
     }
 
     /// An open is the test, because macOS can show a file and refuse to read it.
