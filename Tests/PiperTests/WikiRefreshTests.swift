@@ -57,6 +57,49 @@ final class WikiRefreshTests: XCTestCase {
         try await waitFor("The scan finds the new folder.") { model.library.folders.contains("new") }
     }
 
+    /// Move To saves the edits of the open file and the file paper follows the file to its new folder.
+    func testMovingTheOpenFileSavesItsEditsAndFollowsIt() async throws {
+        try FileManager.default.createDirectory(at: root.appendingPathComponent("Archive"), withIntermediateDirectories: true)
+        try Data("# Draft\n".utf8).write(to: root.appendingPathComponent("draft.md"))
+        let model = makeModel()
+        model.library.reload()
+        try await waitFor("The editor opens.") { model.files.editor != nil && !model.library.loading }
+        XCTAssertEqual(model.files.selectedDocument, "draft.md")
+        model.files.editor?.text = "# Draft\nUnsaved line.\n"
+
+        let moved = try await model.files.moveFile("draft.md", toFolder: "Archive")
+        XCTAssertEqual(moved, "Archive/draft.md")
+        XCTAssertEqual(model.files.selectedDocument, "Archive/draft.md")
+        XCTAssertFalse(FileManager.default.fileExists(atPath: root.appendingPathComponent("draft.md").path))
+        let text = try String(contentsOf: root.appendingPathComponent("Archive/draft.md"), encoding: .utf8)
+        XCTAssertEqual(text, "# Draft\nUnsaved line.\n")
+        try await waitFor("The scan finds the moved file and opens it.") {
+            !model.library.loading && model.files.currentDocument?.id == "Archive/draft.md" && model.files.editor != nil
+        }
+        XCTAssertNil(model.files.editors["draft.md"])
+    }
+
+    /// Move To refuses a folder outside the open folder and a name that the folder already holds.
+    func testMovingAFileStaysInsideTheFolderAndKeepsOtherFiles() async throws {
+        try FileManager.default.createDirectory(at: root.appendingPathComponent("Archive"), withIntermediateDirectories: true)
+        try Data("one\n".utf8).write(to: root.appendingPathComponent("one.txt"))
+        try Data("other\n".utf8).write(to: root.appendingPathComponent("Archive/one.txt"))
+        let model = makeModel()
+        model.library.reload()
+        try await waitFor("The scan finishes.") { !model.library.loading && model.library.files.count == 2 }
+
+        do {
+            try await model.files.moveFile("one.txt", toFolder: "../outside")
+            XCTFail("A folder outside the open folder is refused.")
+        } catch {}
+        do {
+            try await model.files.moveFile("one.txt", toFolder: "Archive")
+            XCTFail("A file of the same name is kept.")
+        } catch {}
+        XCTAssertEqual(try String(contentsOf: root.appendingPathComponent("Archive/one.txt"), encoding: .utf8), "other\n")
+        XCTAssertTrue(FileManager.default.fileExists(atPath: root.appendingPathComponent("one.txt").path))
+    }
+
     func testALargeFileOpensAndSavesWithAllOfItsText() async throws {
         let text = "# Big\n" + String(repeating: "Line of the large note.\n", count: Vault.headerSize / 10)
         let url = root.appendingPathComponent("big.md")

@@ -54,6 +54,10 @@ struct SessionTarget {
             return ScreenItem(item: .file(path), title: URL(fileURLWithPath: path).lastPathComponent)
         case .note(let id):
             guard let note = model.notes.note(id: id) else { return nil }
+            if note.body.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
+               let url = note.url.flatMap(URL.init(string:)), url.isWeb {
+                return ScreenItem(item: .link(url), title: note.displayTitle)
+            }
             return ScreenItem(item: .note(note.body), title: note.displayTitle)
         case .article(let id):
             guard let article = model.feeds.article(id), let url = URL(string: article.url) else { return nil }

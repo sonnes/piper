@@ -26,6 +26,13 @@ struct WikiWorkspace {
         position = next
     }
 
+    /// Points each entry of a moved file at its new path.
+    mutating func rename(_ path: String, to newPath: String) {
+        for index in history.indices where history[index].path == path {
+            history[index] = WikiLocation(path: newPath, anchor: history[index].anchor)
+        }
+    }
+
     mutating func reconcile(paths: Set<String>) {
         let preceding = history.prefix(position).filter { paths.contains($0.path) }.count
         history.removeAll { !paths.contains($0.path) }

@@ -70,6 +70,34 @@ final class TodayModelTests: XCTestCase {
         XCTAssertEqual(today.list(lens: .all).groups.flatMap(\.items).count, 2)
     }
 
+    // MARK: - Link Notes
+
+    /// A link note with an empty body sends, copies, and files its address in place of the empty body.
+    func testALinkNoteWithAnEmptyBodyUsesItsAddress() throws {
+        let link = TodayItem.note(try model.notes.add(title: "Harbor tides", body: "", url: "https://h.example/tides"))
+        XCTAssertEqual(TodayModel.sendText(link), "https://h.example/tides")
+        XCTAssertEqual(TodayModel.copyText(link), "https://h.example/tides")
+        XCTAssertEqual(TodayModel.noteText(link, markdown: true), "[Harbor tides](https://h.example/tides)")
+
+        let pasteboard = NSPasteboard.withUniqueName()
+        today.copy([link], to: pasteboard)
+        XCTAssertEqual(pasteboard.string(forType: .string), "https://h.example/tides")
+
+        XCTAssertTrue(today.file([link], to: .folder(root: root.path, folder: "Talks")))
+        let filed = try FileManager.default.contentsOfDirectory(atPath: root.appendingPathComponent("Talks").path)
+            .filter { $0 != "harbor-talk.md" }
+        XCTAssertEqual(filed.count, 1)
+        let text = try String(contentsOf: root.appendingPathComponent("Talks").appendingPathComponent(filed[0]), encoding: .utf8)
+        XCTAssertTrue(text.contains("[Harbor tides](https://h.example/tides)"), text)
+    }
+
+    /// A link note with a body keeps its body.
+    func testALinkNoteWithABodyUsesItsBody() throws {
+        let link = TodayItem.note(try model.notes.add(body: "A quote.", url: "https://h.example/tides"))
+        XCTAssertEqual(TodayModel.sendText(link), "A quote.")
+        XCTAssertEqual(TodayModel.noteText(link, markdown: true), "A quote.")
+    }
+
     // MARK: - Row Time
 
     /// An article row shows the year only for an earlier year. The date is in the time zone of the calendar.

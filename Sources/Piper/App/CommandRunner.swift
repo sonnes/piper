@@ -4,6 +4,7 @@ import Feeds
 import Notes
 import PiperCore
 import SwiftUI
+import Vault
 
 /// Runs the commands of the `Command` table, and owns the windows that a
 /// command opens: Settings, the command palette, and the note editors.
@@ -439,11 +440,26 @@ private extension CommandRunner {
                 guard case .folder(let root, let folder) = target else {
                     return "Disk files can only move to a disk folder."
                 }
-                let destinationDir = folder.isEmpty
-                    ? URL(fileURLWithPath: root, isDirectory: true)
-                    : URL(fileURLWithPath: root, isDirectory: true).appendingPathComponent(folder, isDirectory: true)
-                let destinationURL = destinationDir.appendingPathComponent(sourceURL.lastPathComponent)
+                if model.library.isActive(root), let path = model.library.vault.relativePath(for: sourceURL) {
+                    // The open folder: the file paper saves the edits and follows the file.
+                    let title = target.title
+                    Task { @MainActor [model, desk] in
+                        do {
+                            try await model.files.moveFile(path, toFolder: folder)
+                            desk.paper.diskRevision += 1
+                            model.messages.show("Moved to \(title)")
+                        } catch {
+                            model.messages.report(error)
+                        }
+                    }
+                    return nil
+                }
                 do {
+                    let name = sourceURL.lastPathComponent
+                    let destinationURL = try Vault(path: root).containedURL(folder.isEmpty ? name : folder + "/" + name)
+                    guard !FileManager.default.fileExists(atPath: destinationURL.path) else {
+                        return "“\(name)” is already in that folder."
+                    }
                     try FileManager.default.moveItem(at: sourceURL, to: destinationURL)
                     desk.paper.diskRevision += 1
                     model.library.reload()

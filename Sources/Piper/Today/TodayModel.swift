@@ -439,7 +439,7 @@ final class TodayModel {
             guard let article = item.article, let url = URL(string: article.url) else { return item.title }
             return ArticleMarkdown.file(title: article.title, url: url, summary: article.summary, date: now)
         case .note:
-            let text = item.note?.body ?? item.title
+            let text = Self.noteText(item, markdown: true)
             return text.hasSuffix("\n") ? text : text + "\n"
         }
     }
@@ -450,21 +450,33 @@ final class TodayModel {
             let url = item.url?.absoluteString ?? item.article?.url ?? ""
             return "- [\(Self.linkTitle(item.title))](\(url))\n"
         case .note:
-            let text = item.note?.body ?? item.title
+            let text = Self.noteText(item, markdown: true)
             return text.hasSuffix("\n") ? text : text + "\n"
         }
     }
 
-    private static func copyText(_ item: TodayItem) -> String {
+    /// The body of a note. A link note with an empty body gives its address,
+    /// as a Markdown link when the text goes into a file.
+    static func noteText(_ item: TodayItem, markdown: Bool) -> String {
+        guard let note = item.note else { return item.title }
+        guard note.body.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty, let url = note.url, !url.isEmpty else {
+            return note.body
+        }
+        let title = note.displayTitle
+        guard markdown, title != url else { return url }
+        return "[\(linkTitle(title))](\(url))"
+    }
+
+    static func copyText(_ item: TodayItem) -> String {
         switch item.kind {
-        case .note: return item.note?.body ?? item.title
+        case .note: return noteText(item, markdown: false)
         case .article: return item.url?.absoluteString ?? item.article?.url ?? item.title
         }
     }
 
-    private static func sendText(_ item: TodayItem) -> String {
+    static func sendText(_ item: TodayItem) -> String {
         switch item.kind {
-        case .note: return item.note?.body ?? ""
+        case .note: return item.note == nil ? "" : noteText(item, markdown: false)
         case .article: return item.article?.url ?? ""
         }
     }

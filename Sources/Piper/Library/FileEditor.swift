@@ -83,6 +83,34 @@ final class FileEditor {
         }
     }
 
+    /// Moves a file of the open folder into another folder of it, and returns
+    /// its new path. The file saves its edits first, and the file paper
+    /// follows it to the new path.
+    @discardableResult
+    func moveFile(_ path: String, toFolder folder: String) async throws -> String {
+        let vault = library.vault
+        let source = try vault.containedURL(path)
+        let name = source.lastPathComponent
+        let newPath = folder.isEmpty ? name : folder + "/" + name
+        let destination = try vault.containedURL(newPath)
+        guard destination.standardizedFileURL != source.standardizedFileURL else { return path }
+        guard !FileManager.default.fileExists(atPath: destination.path) else {
+            throw PiperError("“\(name)” is already in that folder.")
+        }
+        if path == selectedDocument { await flushEditor() }
+        if let session = editors[path] {
+            if session.hasChanges { saveEditor(session) }
+            guard !session.hasChanges, session.status != .conflict else {
+                throw PiperError("“\(name)” changed on disk while you edited it. Choose Reload or Keep Mine first.")
+            }
+        }
+        try FileManager.default.moveItem(at: source, to: destination)
+        editors[path] = nil
+        workspace.rename(path, to: newPath)
+        library.reload()
+        return newPath
+    }
+
     /// Opens a file that a run wrote, in the folder it ran in.
     ///
     /// The file can be newer than the last scan. The editor then opens it when
