@@ -96,7 +96,7 @@ Move To puts the selected note, article, or file in one place. It opens in the c
 
 | Place | Result |
 | --- | --- |
-| A folder of Notes | Moves a note to the folder |
+| A folder of Notes | Moves a note to the folder. An article or a file cannot move there, and Piper shows an error. |
 | A folder on disk | Saves a note or an article as a new Markdown file in the folder. Moves a file into the folder. |
 | A Markdown file | Adds a note, or a link to an article, at the end of a Markdown file of the active folder |
 

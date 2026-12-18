@@ -256,10 +256,16 @@ final class TodayModel {
     private func fileItems(_ items: [TodayItem], to target: FileTarget, now: Date) throws -> String {
         switch target {
         case .noteFolder(let folder):
-            for note in items.compactMap(\.note) {
+            // Only notes move into a note folder. An article stays in its feed.
+            let moving = items.compactMap(\.note)
+            guard !moving.isEmpty else {
+                throw PiperError("An article cannot move to a note folder. Choose a folder or a file.")
+            }
+            for note in moving {
                 try notes.move(id: note.id, to: folder)
             }
-            return "Moved to \(folder)"
+            let skipped = items.count - moving.count
+            return skipped == 0 ? "Moved to \(folder)" : "Moved \(Self.count(moving.count)) to \(folder) · \(Self.count(skipped)) stayed in Feeds"
         case .folder(let root, let folder):
             let title = items.count == 1 ? Self.fileTitle(items[0]) : "Notes \(CaptureText.day(now))"
             let text = items.count == 1 ? fileText(items[0], now: now) : items.map { appendText($0) }.joined(separator: "\n")

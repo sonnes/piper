@@ -263,6 +263,19 @@ final class TodayModelTests: XCTestCase {
         XCTAssertEqual(stored(item)?.folder, "Harbor")
     }
 
+    /// Before the fix, Piper said "Moved to Harbor" and the article did not move.
+    func testFileIntoANoteFolderReportsAnArticleThatStays() throws {
+        let story = try article("one")
+        XCTAssertFalse(today.file([story], to: .noteFolder("Harbor")))
+        XCTAssertEqual(model.messages.last?.isError, true)
+        XCTAssertNotEqual(model.messages.last?.text, "Moved to Harbor")
+
+        let item = try note("Lift order: north dock first")
+        XCTAssertTrue(today.file([item, try article("two")], to: .noteFolder("Harbor")))
+        XCTAssertEqual(stored(item)?.folder, "Harbor")
+        XCTAssertEqual(model.messages.last?.text, "Moved 1 item to Harbor · 1 item stayed in Feeds")
+    }
+
     func testFileIntoAFolderSavesANewFile() throws {
         let item = try note("Tide tables list heights, not currents.")
         XCTAssertTrue(today.file([item], to: .folder(root: root.path, folder: "Talks")))
