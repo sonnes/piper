@@ -18,7 +18,7 @@ You can install a signed release or build Piper from source.
 2. Open the DMG and drag Piper to Applications.
 3. Open Piper from Applications.
 
-Apple notarizes each release DMG, so Gatekeeper accepts it. The DMG requires macOS 14 or later on Apple silicon. On an Intel Mac, build Piper from source.
+Apple notarizes each release DMG, so Gatekeeper accepts it. The DMG requires macOS 26 or later on Apple silicon. On an Intel Mac, build Piper from source.
 
 ## Requirements
 
@@ -26,7 +26,7 @@ Apple notarizes each release DMG, so Gatekeeper accepts it. The DMG requires mac
 - Xcode 26 or later, for the macOS 26 SDK
 - Make
 
-The app that you build runs on macOS 14 or later.
+The app that you build runs on macOS 26 or later.
 
 ## Build And Open
 

@@ -10,7 +10,7 @@ The screenshots use fictional feeds, articles, notes, and conversations in an is
 
 ## Status
 
-Piper is an early preview at version 0.10.0. Each release has a signed and notarized DMG for Apple silicon. To run the current source, build it with the steps in [Quick Start](#quick-start).
+Piper is an early preview at version 0.11.0. Each release has a signed and notarized DMG for Apple silicon. To run the current source, build it with the steps in [Quick Start](#quick-start).
 
 Selection capture works, but its compatibility across applications is unverified. The Markdown editor opens link titles and table alignment as read-only. Piper captures text only. The [capability status](docs/release/status.md) page records each feature and its evidence.
 
@@ -22,7 +22,7 @@ The [release checklist](docs/release/readiness.md) tracks the remaining acceptan
 2. Open the DMG and drag Piper to Applications.
 3. Open Piper from Applications.
 
-The 0.10.0 DMG requires macOS 14 or later on Apple silicon. The current source requires macOS 26. On an Intel Mac, build Piper from source.
+The 0.11.0 DMG requires macOS 26 or later on Apple silicon. On an Intel Mac, build Piper from source.
 
 ## Requirements
 
