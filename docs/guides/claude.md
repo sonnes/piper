@@ -46,18 +46,18 @@ Each folder has one default skill for links and one for text. A note is a link w
 
 To change a default, select a skill in Links Run or Text Runs in Settings > AI. Select Nothing to hide the Send action for that kind of note.
 
-The folder that you used last is the default folder. The Send button names it, for example "Send to wiki".
+The folder that you used last is the default folder. The Send button of a capture toast names it, for example "Send to wiki".
 
 ## Talk To An Agent In A Session
 
-1. Open a file or a capture on a reader paper.
-2. Press Option-Command-C, or select the pill in the bottom right corner of the paper. The session card opens. A chip over the message field names the file or the capture on the screen.
+1. Open a file, a note, or an article on a reader paper.
+2. Press Option-Command-C, or select the pill in the bottom right corner of the paper. The session card opens. A chip over the message field names the file, the note, or the link on the screen.
 3. Type a message.
 4. Press Return.
 
-The card works in the folder of the selected file. If no file is selected, the card works in the folder that you used last.
+The card works in the folder of the open file. For a note or an article, the card works in the default folder. See [Choose the default skills](#choose-the-default-skills).
 
-While a capture is open, the card shows the conversations of that capture. It opens the newest one. The title menu lists the others. A message to a capture that has no session starts one for that capture, so the card shows it again when you come back. When you open another capture, the card and the pill change with it.
+The card shows the session that you chose last, if it works in the same folder. Otherwise the card starts a new session. The title menu lists the newest sessions of the folder.
 
 The session card floats over the bottom right corner of the reader paper with the focus, so the page stays on the screen beside it. On a narrow paper, the card fits the paper width and sits above the tabs. To change its height, drag its top edge. To close it, press Escape, select the down arrow, or press Option-Command-C again. The card collapses to the pill.
 
@@ -81,14 +81,14 @@ The first message starts a session.
 
 ### Attach Context
 
-The item on the screen is the open file, the link of the open capture, or the text of the open note. A chip over the message field shows it.
+The item on the screen is the open file, the link of an open article or saved link, or the text of the open note. A chip over the message field shows it.
 
 - An indigo chip goes with the next message. To send the message without it, select the x on the chip.
 - After a message takes the item, the chip turns gray. The session has the item, so later messages do not send it again.
 - To send a gray item again, select the chip. It turns indigo.
-- When you open another file or capture, the chip changes to it. The chip is indigo if the session does not have the item yet.
+- When you open another file, note, or article, the chip changes to it. The chip is indigo if the session does not have the item yet.
 
-To add more items, type `@`. The list shows the item on the screen, the files of the session folder, and the captures that are not done. Type a part of a name to filter the list. Tab or Return adds the item. The mention shows in indigo in the text, and an indigo chip shows over the field. To remove a mention, delete its text or select the x on its chip.
+To add more items, type `@`. The list shows the item on the screen, the files of the session folder, and your notes. Type a part of a name to filter the list. Tab or Return adds the item. The mention shows in indigo in the text, and an indigo chip shows over the field. To remove a mention, delete its text or select the x on its chip.
 
 Each item goes after the text of the message, as a `Context file:`, `Context link:`, or `Context note:` line. A skill takes the item as its argument, for example `/verify <path>`. If the text already holds the path or the address, Piper does not add it again.
 
@@ -105,21 +105,24 @@ To start another session, select New Session (the pencil icon). The title menu o
 
 ### Find A Session
 
-When a folder has sessions, the feed paper shows the Agents tab. Its index has a row for each folder with sessions. An orange number on the tab counts the sessions that wait for you.
+When a session exists, the feed paper shows the Agents tab. The number on the tab counts the sessions that wait for you.
 
-1. Select the Agents tab, then select a folder. The list shows its sessions, with the newest change first.
-2. Select a session.
+1. Select the Agents tab. The list shows every session, with the newest change first.
+2. Select a session, then click it again or press Return.
 
-The session opens on a reader paper with the transcript and a message field. To start a new session in the folder, select New Session at the top of the list.
+The session opens on a reader paper with the transcript and a message field. To start a new session in the default folder, select New Session (the pencil icon) in the header.
 
-The dot before each session shows its state:
+Under the title of each session, the row shows its state and its folder:
 
-| Dot | State |
+| State | Meaning |
 | --- | --- |
-| Orange | The session waits for you. |
-| Green | The agent works on a turn, or the turn waits for a free slot. |
-| Indigo | The session has a turn that you have not read. |
-| Gray | The session is idle, and you read its last turn. |
+| Waiting | Two sessions are in a turn. This turn starts when one ends. |
+| Running | The agent works on a turn. |
+| Needs you | A request waits for your answer. |
+| Done | The last turn ended. |
+| Failed | The last turn stopped. |
+
+The sparkles symbol of a session is indigo while the session has a turn that you have not read.
 
 To delete a session, Control-click it and select Delete Session.
 
@@ -153,8 +156,6 @@ Claude Code takes a new model or mode when its next process starts. Piper ends t
 
 A new session uses the agent in Settings > AI > Defaults > New Sessions. A skill run always uses Claude Code, with the model and the permissions in Settings > AI > Claude Code.
 
-Settings > AI > Defaults > Margin Answers sets the agent that answers questions in the reader margin. An ACP agent can answer there only if it has a read-only mode, for example Plan, Ask, or Read Only. Piper puts the margin session in that mode before the first question. If the agent has no read-only mode, the answer fails and the next answer uses Claude Code. Settings then stops offering that agent for margin answers until you quit Piper.
-
 ## Allow The Tools That An Agent Uses
 
 If an agent wants a tool that its mode does not allow, a drawer opens over the message field. The session waits for your answer, and its badge shows Needs you. The transcript shows one line for the request.
@@ -169,7 +170,7 @@ The buttons come from the agent. Claude Code shows these buttons:
 
 An ACP agent names its own buttons, for example Allow, Always Allow, and Reject.
 
-The pointer over Always in <folder> shows the rule, for example `Bash(python3:*)` or `WebFetch(domain:example.com)`. Claude Code reads the rules in this file for that folder only. If Piper cannot read the file, Always runs the tool call, shows an error, and does not change the file. An ACP agent keeps its own record of an Always answer.
+The pointer over Always in <folder> shows the rule, for example `Bash(python3:*)` or `WebFetch(domain:jvns.ca)`. Claude Code reads the rules in this file for that folder only. If Piper cannot read the file, Always runs the tool call, shows an error, and does not change the file. An ACP agent keeps its own record of an Always answer.
 
 Claude Code can also ask a question with choices. The question shows in the drawer. Select a choice for each question, then select Answer.
 
@@ -238,54 +239,40 @@ To remove an agent, select Remove on its row. A session of a removed agent fails
 
 ## Send A Note
 
-- To send a row of Today with its default skill, select it and press S.
-- To choose a skill, select the Send button (a paper plane) on the row, or Send in its context menu. The menu lists the default skill, each folder and its skills, and Ask.
-- Ask starts a session in the default folder, with the text of the row as the draft. If no folder has skills, the session starts in the open folder.
-- A clipboard text goes to Inbox first, then Piper opens its draft.
-- An article goes as its link.
-- To send several rows, select them, then select Send in the selection bar, or press Command-Shift-Return. Each row gets a draft with its default skill.
+- To send a note, select the Send to Agent button (a paper plane) on its row, or Send to Agent in its context menu.
+- An article goes as its link. A file on disk goes as its path.
 
-The session composer opens with the skill command and the note text. Edit the text or add instructions, then press Return or select Send.
+Send to Agent opens a draft session in the default folder, with the text of the row in the message field. If no folder has skills, the session starts in the active folder. Edit the text or add instructions, then press Return or select Send.
+
 Claude Code starts only after you send the draft. The original note stays unchanged. Unsent drafts last until you quit Piper.
-For several notes, Piper opens the last draft. Select each other draft from the session menu to edit and send it.
 
 ## Send From Another App
 
-- Copy a link or text, then press Control-Option-W. Piper saves the clipboard text to Inbox and opens its draft.
+- Copy a link or text, then press Control-Option-W. Piper saves the clipboard text as a note in Notes and opens a draft with the default skill of the default folder. If a note already has the same text, Piper uses that note.
 - The menu bar icon has the same action as Send Clipboard to <folder>.
-- After a selection capture in an app that does not show a web page, the toast shows a Send button for 6 seconds.
+- After a selection capture in an app that does not show a web page, the toast shows a Send to <folder> button for 6 seconds. It opens a draft with the default skill.
 
-Control-Option-W works only while a folder has skills. An unsent note opens its existing draft. If a note has a session that did not fail, Piper does not send it again.
+Control-Option-W works only while a folder has skills. Piper reads the clipboard only when you use this action.
 
 If another app holds Control-Option-W, Piper shows an error once. Use the menu bar icon instead.
 
 ## Run A Skill From The Composer
 
-1. Type `/` in the composer.
+1. Type `/` in the capture field of Today or Notes.
 2. Select a skill in the list, or type more letters of its name.
 3. Press Tab or Return to put the skill in the composer.
 4. Type the argument, for example a URL.
 5. Press Return.
 
-Piper saves the argument as a note in the selected section and starts a session with the skill. A skill with no argument hint runs when you press Return in the list. The note text of that session is the command, for example `/stale`.
+Piper saves the argument as a note in Notes and starts a session with the skill. A skill with no argument hint runs when you press Return in the list. The note text of that session is the command, for example `/stale`.
 
-In the list, Up and Down move the highlight, and Escape clears the command. The hint line under the composer names the skill and the folder that Return runs.
+In the list, Up and Down move the highlight, and Escape clears the command. The hint in the capture field names the skill and the folder that Return runs.
 
 If no folder has a skill with the typed name, Return saves the text as a normal note.
 
 ## Read The Result
 
-The row of a sent note shows a badge and a second line:
-
-| Badge | Meaning | Select the badge to |
-| --- | --- | --- |
-| Waiting | Two sessions are in a turn. This turn starts when one ends. | Show the note |
-| Running | The agent works. The second line shows the last tool call. | Show the note |
-| Needs you | A request waits for your answer. | Show the note |
-| Done | The last turn ended. The second line shows the first Markdown file that the session wrote. | Open that file on the file paper |
-| Failed | The last turn stopped. The second line shows the reason. | Show the note |
-
-On the feed paper, select the note. On its reader paper, the pill of the session card shows the state of its session. Open the card to answer a request, or to send another message.
+The Agents tab lists each session with its state. A skill run that you start from the capture field shows there too. Open the session on a reader paper to read the transcript, to answer a request, or to send another message. On the paper of a file or a note, the pill of the session card shows the state of its session.
 
 The transcript shows:
 

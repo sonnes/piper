@@ -1,22 +1,22 @@
 ---
 title: "Browse And Edit Files"
-summary: "Move between the tabs of the feed paper, open items on reader papers, edit files, read captures, and keep a reading list"
+summary: "Move between the tabs and folders of the feed paper, open items on reader papers, edit files, read saved links and articles, and browse the web"
 read_when:
   - Adding or removing a folder, or changing the color of its tab
   - Opening, closing, or moving between papers
   - Moving, resizing, or zooming a paper
   - Searching, reading, or editing a file
-  - Reading web links from captures
-  - Continuing an article, or saving its notes as a file
+  - Reading saved links and articles
+  - Opening a web page in a browser paper
 ---
 
 # Browse And Edit Files
 
-Piper shows your captures, your feeds, and your folders on papers. A paper is a window with round corners and no title bar. The feed paper lists the items. Each item that you open shows on a reader paper of its own.
+Piper shows your notes, your feeds, and your folders on papers. A paper is a window with round corners and no title bar. The feed paper lists the items. Each item that you open shows on a reader paper of its own.
 
-Piper keeps one or more folders. The folder that you work in is the active folder. Any folder works: Piper needs no index, no frontmatter, and no folder names. See [Wiki files](../concepts/files.md) for the scan rules.
+Piper keeps one or more folders on disk. The folder that you work in is the active folder. Any folder works: Piper needs no index, no frontmatter, and no folder names. See [Wiki files](../concepts/files.md) for the scan rules.
 
-To open the feed paper, press Command-0, or select Feed Paper in the menu bar icon. Command-1 opens it on Today. Command-2 opens it on Feeds. Command-3 opens it on Hacker News.
+To open the feed paper, press Command-0, or select Feed Paper in the menu bar icon. Command-1 opens it on Today. Command-2 opens it on Notes. Command-3 opens it on Feeds.
 
 ## Add A Folder
 
@@ -33,20 +33,21 @@ Piper keeps the added folders across restarts. To make a folder the active folde
 
 To remove a folder from Piper, Control-click its tab and select Remove Folder. Remove Folder is also in the More menu while the tab of a folder is active, and in Settings > General. The folder on disk does not change. You cannot remove the last folder.
 
-[Go to File](#go-to-a-file) searches the active folder. Before Piper changes the folder, it saves the open file. If the open file has a conflict, Piper stays in the current folder.
+[Go to File](#go-to-a-file) searches the files of the active folder. Before Piper changes the active folder, it saves the open file. If the open file has a conflict, Piper stays in the current folder.
 
 ## Find Your Way Around
 
 The feed paper has a column of tabs on its left edge. Each tab looks like a file-folder tab on its side, in its own pastel color. The label reads from bottom to top, and a count follows the name:
 
-| Tab | Color | Count | Index |
+| Tab | Color | Count | Content |
 | --- | --- | --- | --- |
-| Today | Indigo | The captures that are not done | All, Notes, Reading, Kept, each section, Done, and New Section. See [Capture notes](capture.md#today). |
-| Feeds | Sky | The unread articles of all feeds | Sources, then each feed with its unread articles. See [Read feeds](feeds.md#browse-your-feeds). |
-| Agents | Plum | The sessions that wait for you | Each folder that has sessions. See [Find a session](claude.md#find-a-session). |
-| A folder | Teal, rose, clay, or emerald | The files in the folder | None. The tab shows the tree of the folder. |
+| Today | Indigo | The rows of Today | The papers on your desk and the recent unread articles. See [Capture notes](capture.md#today). |
+| Notes | Emerald | Your notes and saved links | The folders of Notes, then the notes. See [Organize notes](capture.md#organize-notes). |
+| Feeds | Sky | The unread articles of the feeds that show in Today | Unread, Favorites, and each subscription. See [Read feeds](feeds.md#browse-your-feeds). |
+| Agents | Plum | The sessions that wait for you | Each session, with the newest change first. See [Find a session](claude.md#find-a-session). |
+| A folder | Teal, rose, clay, or zinc | The files in the folder | The folders and the files of the folder |
 
-The Agents tab shows only while a folder has sessions. A count over 999 shows as 999+.
+The Agents tab shows only while a session exists. A count over 999 shows as 999+.
 
 The folder tabs come after the fixed tabs, in the order that you added the folders. The label of a folder tab is the name of the folder. Piper scans only the active folder, so the count on another folder tab is the count of its last scan.
 
@@ -54,52 +55,45 @@ Each tab lies under the tab above it. The active tab comes to the front, takes t
 
 If the column is taller than the paper, each folder tab shows only the first letter of its folder. Move the pointer over a short tab to see the name of the folder. To show the full names again, make the paper taller.
 
-### Move Between The Index And The List
+### Move Between Folders
 
-The feed paper shows the index of a tab or the list of one scope. A scope is one item of an index, for example one section or one folder.
+Each tab shows one folder at a time. A row with a chevron is a folder. Select it to show its rows. A row without a chevron opens on a reader paper.
 
-1. Select a tab. The paper shows the index of the tab. Today and Feeds show their list in place of the index.
-2. Select an item on the index. The paper shows its list.
-
-On Today and Feeds, the title of the list opens the scope menu, which has the entries of the index. A click on the active Today or Feeds tab shows All or All Unread again.
-
-The folder tabs have no index. A click on a folder tab shows its tree at once.
-
-To go back to the list, press Escape, select Back to the list, or select the active tab again. On Today and Feeds, a click on the active tab goes back to All or All Unread. To see the index again, press Left Arrow. On a tab without the scope menu, you can also select the active tab. If Reduce Motion is off, the index and the list fade into each other in 0.22 seconds.
+The header names the folder. In a folder inside a tab, the header shows the path, such as "Notes › Projects". Select a part of the path to show a menu of the folders at that level. Back and Forward at the left of the header move through the folders that you showed. On a narrow paper, the path shows a folder symbol for each part, and then only the name of the folder.
 
 These keys work while the feed paper has the focus and no text field is active:
 
-- To show a tab at its first scope, press Command and its number, from 1 to 9. The numbers follow the order of the column. Command-1 also puts the cursor in the capture field of Today.
-- To open the index of the active tab, press Left Arrow.
-- On the index, press Up Arrow or Down Arrow to move the cursor. A ring marks the row of the cursor.
-- To show the scope at the cursor, press Return or Right Arrow.
-- To show the previous or the next scope of the tab, press `[` or `]`.
+- To show a tab, press Command and its number, from 1 to 9. The numbers follow the order of the column.
+- To open the selected folder, press Return or Right Arrow.
+- To go up to the parent folder, press Left Arrow, or press Escape when no row is selected.
+- To go back or forward, press Command-[ or Command-].
 
-In Today, the keys 1 to 4 without Command choose a lens. On the list of Today or Feeds, Escape shows All or All Unread again.
+A hairline parts two rows of a list. The selected row has an indigo fill while the feed paper has the focus, and a gray fill when it does not. Group headers, such as Unread, stay at the top of the list while it scrolls.
 
-A hairline parts two rows of a list. The selected row has an indigo fill while the feed paper has the focus, and a gray fill when it does not. Group headers, such as Today, stay at the top of the list while it scrolls.
+The row of a file shows the date of its last change. A folder shows the number of items in it. A folder of a disk folder lists its folders first, then its files. Each file shows its full name, with the extension.
 
-In Today, the selected row and the row under the pointer show Keep, Done, File, Send, and a More menu in place of the time. See [Act on a row](capture.md#act-on-a-row). In the list of one feed, the row under the pointer shows Mark as Read or Mark as Unread.
+The More menu at the top right has New Capture, New Note, New Folder, Add Folder, Add Feed, Go to File, Refresh, and Settings. On a list of articles, it also has Refresh All Feeds and Mark All as Read. On a disk folder, it has Show in Finder. While the tab of a folder is active, it also has Remove Folder.
 
-The title of the list names the tab and the scope, for example "Today › Sources". The More menu at the top right has New Capture, New Section, Add Folder, Add Feed, Show in Finder, Refresh, and Settings. While the tab of a folder is active, the menu also has Remove Folder.
+New Folder makes a folder in the folder that the feed paper shows: a folder of Notes, or a folder on disk.
 
 ### Open An Item On A Paper
 
-Select a row in a list to open the item on a reader paper. If the session card is in the detached panel, a session opens in that panel. The paper opens to the right of the feed paper, in the first free place of a cascade. Each place of the cascade is 24 points to the right of and lower than the place before it. A new paper has the size of the last paper of its kind that you moved or resized. The three kinds are reader papers (articles, links, and files), notes, and agent sessions. If you moved or resized the paper of an item before, its paper opens in that frame. If the item is already open, Piper brings its paper to the front.
+Select a row, then click it again or press Return, to open the item on a reader paper. If the session card is in the detached panel, a session opens in that panel. The paper opens to the right of the feed paper, in the first free place of a cascade. Each place of the cascade is 24 points to the right of and lower than the place before it. A new paper has the size of the last paper of its kind that you moved or resized. The kinds are reader papers (articles, saved links, and files), notes, agent sessions, and browser pages. If you moved or resized the paper of an item before, its paper opens in that frame. If the item is already open, Piper brings its paper to the front.
 
-A capture, an article, a file, and a session each open on a paper. One file paper shows all files: a second file replaces the first file on the same paper.
+A note, a saved link, an article, a file, a session, and a browser page each open on a paper. One file paper shows all files: a second file replaces the first file on the same paper.
 
 The header of a reader paper names the item at the left. A toolbar at the right holds the actions of the item as symbols. Move the pointer over a symbol to see its name and its key.
 
 | Item | Header | Toolbar |
 | --- | --- | --- |
-| A note | The section, the source app, and the time | Put Back |
-| A link | The site and the reading time | Mark as Done or Open Again, and Put Back |
-| An article | The site icon, the feed, and the time | Keep and Put Back |
-| A file | The folder, the folders of the file, and the file name | Back, Forward, and Put Back |
+| A note | The folder and the time | Delete Note and Put Back |
+| A saved link | The site icon, the site, and the time | Show As, Delete Note, and Put Back |
+| An article | The site icon, the feed, and the time | Show As, Mark as Read or Mark as Unread, Favorite, and Put Back |
+| A file | The folder, the folders of the file, and the file name | Show As, Back, Forward, and Put Back |
 | A session | The title of the session and its state | Put Back |
+| A browser page | Back, Forward, and the address | Subscribe to Site, Save Page, Open in Default Browser, and Put Back |
 
-Put Back is the x at the end of each toolbar. The foot of a note paper says "Saved as you type" and has Mark as Done or Open Again.
+Show As lists the views of the item, such as Reader and Web. A saved link or an article in the Web view shows Back, Forward, and the address in its header, and Open in Default Browser in its toolbar. Put Back is the x at the end of each toolbar. The foot of a note paper says "Saved as you type".
 
 The paper with the focus has a deep shadow. Each other reader paper tilts a little, and its content fades. The row of an open item shows a dashed outline and "on the desk" in place of its time. When the paper goes back, the row flashes.
 
@@ -119,44 +113,20 @@ Piper keeps the frame of the feed paper and the frame of each reader paper acros
 
 While Piper is active, a strip at the bottom of the screen shows each key that works now on the paper with the focus.
 
-### Use The Folder Tree
-
-The tab of a folder shows a tree of its folders and files, with the folder name as the title. Folders come first, then files. Each file and each folder shows its full name, with the extension. A folder shows the number of files in it. A file shows the date of its last change.
-
-- To open or close a folder, select it.
-- To open a file on the file paper, select it.
-
-These keys work on the tree while the feed paper has the focus:
-
-| Key | Action |
-| --- | --- |
-| Up Arrow, Down Arrow | Move the cursor through the rows that show |
-| Right Arrow | Open a closed folder. On an open folder, move to its first row. |
-| Left Arrow | Close an open folder. On another row, move to its folder. |
-| Return | Open a file, or open or close a folder |
-
-Piper keeps the open folders of each tree across restarts.
-
 ### Change The Color Of A Folder Tab
 
-Each new folder gets the next color of teal, rose, clay, and emerald. When each of these colors is in use, the colors start again at teal.
+Each new folder gets the next free color of teal, rose, clay, and zinc. When each of these colors is in use, the colors start again at teal.
 
 1. Select the tab of the folder.
 2. Select a swatch in the Tab color row under the title.
 
 Piper keeps the color of each folder.
 
-The feed paper restores its frame, its tab, its scope, the open folders, the tab colors, and the last file.
-
-## Search Today
-
-Press Command-F to show the search field at the top of Today. Search matches the notes, the links, the articles, and their highlights in every section. In Done, search matches only completed notes.
-
-To find a file, use [Go to File](#go-to-a-file).
+The feed paper restores its frame, its tab, its folder, the tab colors, and the last file.
 
 ## Read A File
 
-Select a file in the folder tree. The file opens on the file paper.
+Select a file in the tab of its folder. The file opens on the file paper.
 
 A Markdown file opens in the editor, in a centered column. The page uses the paper, the type, and the colors of the Reader tab. A byline over the text shows the modification date and the reading time. After a save, the byline also shows "Saved". The byline scrolls with the text. If the file has no heading, its title shows under the byline.
 
@@ -166,7 +136,7 @@ Wiki links use `[[Note]]`, `[[folder/Note|Label]]`, and `[[Note#Heading]]`. Rela
 
 To ask an agent about the open file, press Option-Command-C while its paper has the focus. See [Talk to an agent in a session](claude.md#talk-to-an-agent-in-a-session).
 
-Use Command-[ and Command-] to go back and forward. To scan the folder again, press Command-R, or select Refresh in the More menu. Both also read the Claude skills of each folder again.
+While the file paper has the focus, Command-[ and Command-] go back and forward through the files that you opened. To scan the folder again, press Shift-Command-R, or select Refresh in the More menu. Both also read the Claude skills of each folder again.
 
 ## Change Reading Preferences
 
@@ -249,15 +219,23 @@ Piper does not change the folder or quit while a file has this bar. It shows the
 2. Type the text.
 3. Press Return for the next match.
 
-The find bar also replaces text. Press Escape to close it.
+The find bar also replaces text. Press Escape to close it. Command-F also finds text on a web page in the Web view or a browser paper.
 
 ## Go To A File
 
-1. Press Command-K, or select Go > Go to File.
-2. Type a part of the file name or the title.
+1. Press Command-P, or select Go > Go to File.
+2. Type a part of a name, a title, or a word of the text.
 3. Use Up and Down to select a row, then press Return.
 
-With an empty field, the palette lists the files that you opened last. With 3 characters or more, it also lists lines in files that hold the text. Type `/` to list commands, such as Find in File and Refresh. The palette lists a command only when the menu enables it. For example, Mark All as Read shows only while the list of a feed shows. The commands that you ran last show first. Press Escape to close the palette.
+Go to File searches the text of your notes and articles, the files of the active folder, and the folders of each tab. With an empty field, it lists the files that you opened last, the folders, and New Browser. A note or an article opens on a reader paper. A file opens on the file paper. A folder shows on the feed paper.
+
+## Use The Command Palette
+
+1. Press Shift-Command-P, or select Go > Command Palette.
+2. Type a part of a file name or a command.
+3. Use Up and Down to select a row, then press Return.
+
+The palette lists the files of the active folder and the commands. With an empty field, it lists the files that you opened last. With 3 characters or more, it also lists lines in files that hold the text. Type `/` to list only commands, such as Refresh and Add Feed. The palette lists a command only when the menu enables it. For example, Mark All as Read shows only while a list of articles shows. The commands that you ran last show first. Press Escape to close the palette.
 
 ## Add An Image Or An HTML File
 
@@ -273,23 +251,13 @@ The page shows the HTML file in a frame. Piper reloads the frame when the file c
 
 ## Read Captures
 
-Today shows your captures with the new articles of your feeds. See [Capture notes](capture.md#today) for the lenses, the groups, and the actions on a row. To show only the captures of one section, select the section in the scope menu on the title, or on the Today index.
+A saved link opens in the tab that you last chose for its site, Reader or Web. A link from a new site opens in the Reader tab. The tabs at the bottom of the paper show Reader, Web, and Editor for a saved link, and Reader and Web for an article. Editor shows the text of the note, and you can change it. Its agent session, if it has one, shows in the session card.
 
-Each row shows its time at the right: the clock time today, the day and the month in this year, such as "1 Dec", and the year too for an earlier year, such as "28 Feb 2025". The date is in the time zone of your Mac. Every list title uses Noto Sans. A note shows its text, and under it the source app and the section. A link shows the first line of its title. Under the title, it shows the site, the reading time, the progress, and the section.
-
-A note has a circle. Select the circle to mark the note as done. A done note shows an indigo circle with a check, and a line goes through its text. A link and an article show the icon of the site, with an indigo dot until you open the item.
-
-The last two notes of a capture show under its row, with the quoted text. A line under them gives the number of the other notes. Select a note to open it. When a new note lands under a row, the row flashes.
-
-Select a capture, then press Return or click it again, to open it on a reader paper. You can also select it and press Return. Type in the text to change the note. Piper saves the change shortly after you stop typing. If the note looks like source code, the text uses a monospaced font. The editor does not change quotes or dashes while you type. The source app shows under the text.
-
-A capture that holds only a web link opens in the tab that you last chose for its site, Reader or Web. A link from a new site opens in the Web tab. Its agent session, if it has one, shows in the session card. A note that holds a link and more text opens in the editor. To read its link, Control-click the note and select Add Link to Reading.
-
-The tabs at the bottom of the paper show Reader and Web for an article, and Reader, Web, and Editor for a link note. The Reader tab shows the article as clean text, with the site, the title, and the reading time. It keeps the images with their captions, the videos, the code blocks, and the tables of the page. A YouTube, Vimeo, Loom, or Wistia video shows as its still image. Select it to watch the video in your browser. The Web tab shows the original page. If Piper cannot find the article text, select Show Web Page.
+The Reader tab shows the article as clean text, with the site, the title, and the reading time. It keeps the images with their captions, the videos, the code blocks, and the tables of the page. A YouTube, Vimeo, Loom, or Wistia video shows as its still image. Select it to watch the video in your browser. The Web tab shows the original page. If Piper cannot find the article text, select Show Web Page.
 
 While the article loads, the Reader tab shows the site, the title when Piper knows it, and gray lines in the place of the text. If the page takes more than five seconds, a line says that the page is slow. When the text arrives, it moves into place. If Reduce Motion is on in the Accessibility settings of macOS, nothing moves.
 
-The row of the article in the list shows the reading time and the progress. Piper saves your place when you stop scrolling. The next time, the article opens at that place, and a line over the article says so. To go to the title, select Start from the top. An article that you highlighted in a browser, and did not open in Piper, opens at your newest highlight.
+In the Reader tab, Up Arrow and Down Arrow scroll the article. Page Up and Page Down scroll one screen.
 
 ### Capture In The Reader Tab
 
@@ -297,27 +265,25 @@ Select text in the article to show the selection bar. Select Capture to save the
 
 ### Use The Web Tab
 
-The reader bar has these controls: Note, Back, Forward, the address with Reload, Capture, and Open in Browser. If a page fails to load, select Try Again.
-
-To save part of a page as a new capture:
-
-1. Select text on the page.
-2. Select Capture in the reader bar.
-
-If no text is selected, Capture saves the whole page text. The new capture goes to Inbox with the page title and URL. The original capture does not change.
+The header of a paper in the Web tab shows Back, Forward, and the address of the page. Select the address to type another address. The toolbar has Open in Default Browser. If a page fails to load, select Try Again.
 
 Piper loads HTTP and HTTPS pages only. A page needs a network connection.
 
-## Keep A Reading List
+## Browse The Web
 
-In Today, select Reading in the scope menu, or press 3. Reading shows each capture that holds only a web link, and each page that you saved from a browser.
+A browser paper shows one web page with no saved link or article behind it.
 
-| Group | Articles |
-| --- | --- |
-| Continue | The articles that you opened or highlighted. The newest activity is first. |
-| Up Next | The articles that you did not open |
-| Finished This Week | The articles that you read to the end in the last seven days |
+1. Choose File > New Browser, or select New Browser in Go to File.
+2. Type an address or a search, then press Return. A search goes to Google.
 
-The count of the Reading row includes all three groups. When you scroll to the end of an article, or select its dot, Piper moves it to Finished This Week. Seven days later, Piper marks it as done, and it moves to Done. Piper makes this check at launch and each time the feed paper becomes active.
+Open Location (Command-L) puts the cursor in the address of the browser paper with the focus, or opens a new browser paper. Command-R reloads the page, and Command-period stops the load. Command-equals and Command-minus zoom the page, and Option-Command-0 shows its actual size.
+
+The toolbar of a browser paper has these actions:
+
+- Subscribe to Site opens Add Feed with the address of the page. If you already have a feed of the site, the button says Subscribed. See [Read feeds](feeds.md#add-a-feed).
+- Save Page (Shift-Command-S) saves the page as a link note in Notes, with the text of the page.
+- Open in Default Browser opens the page in your browser.
+
+An open browser paper shows in the Incomplete group of Today.
 
 For all shortcuts, see [Keyboard shortcuts](shortcuts.md).

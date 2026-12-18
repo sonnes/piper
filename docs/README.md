@@ -13,15 +13,15 @@ Piper captures text into a local database and browses a folder of files.
 ## Use Piper
 
 - [Install Piper](guides/install.md): download the signed DMG, build from source, allow Accessibility access, and publish a signed release.
-- [Capture notes](guides/capture.md): Today, the capture field, the row verbs, clipboard history, selection capture, and sections.
+- [Capture notes](guides/capture.md): Today, the capture field, the row actions, selection capture, saved links, and note folders.
 - [Work with agents](guides/claude.md): talk to Claude Code or an ACP agent in a folder, and send notes to the skills of the folder.
-- [Read feeds](guides/feeds.md): Sources, the mode of each feed, import from NetNewsWire, reading articles, and Sites You Read Often.
-- [Browse and edit files](guides/browse.md): folders, search, previews, editing, the command palette, and the link reader.
-- [Keyboard shortcuts](guides/shortcuts.md): every shortcut in both windows.
+- [Read feeds](guides/feeds.md): subscriptions, Today and each feed, import from NetNewsWire and OPML, reading articles, and Sites You Read Often.
+- [Browse and edit files](guides/browse.md): folders, papers, previews, editing, the command palette, the link reader, and browser papers.
+- [Keyboard shortcuts](guides/shortcuts.md): every shortcut of the papers.
 
 ## Understand The Data
 
-- [Local storage](concepts/storage.md): the capture database, the feed database, preferences, and backups.
+- [Local storage](concepts/storage.md): the database of notes, feeds, and sessions, preferences, and backups.
 - [Wiki files](concepts/files.md): scan rules, links, and automatic saves.
 
 ## Change The Code

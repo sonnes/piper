@@ -41,7 +41,7 @@ Open the Add Feed prompt in any of these ways:
 - Paste a site or feed address into the capture field of Today or Notes and press Return.
 - In a browser paper, select Subscribe to Site in the header or choose File > Subscribe to Site.
 
-Type or paste a site domain, a blog page URL, or a direct feed URL in Add Feed and press Return. Piper discovers RSS, Atom, and JSON feeds automatically. When a site offers one feed, Piper subscribes immediately. When a site offers several feeds, the prompt lists each feed so you can select the one you want.
+Type or paste a site domain, a blog page URL, or a direct feed URL in Add Feed and press Return. For example, `https://jvns.ca/atom.xml` is an Atom feed, `https://antirez.com/rss` is an RSS feed, and `https://inessential.com/feed.json` is a JSON Feed. A site domain, such as `lucumr.pocoo.org`, works when its home page links to its feed. Piper discovers RSS, Atom, and JSON feeds automatically. When a site offers one feed, Piper subscribes immediately. When a site offers several feeds, the prompt lists each feed so you can select the one you want.
 
 ## Sites You Read Often
 
@@ -67,7 +67,7 @@ Right-click any subscription row in Feeds, or open a feed folder and use the Mor
 
 | Action | Behavior |
 | --- | --- |
-| Hide in Today / Show in Today | Controls whether recent unread posts of the feed appear in Today and Feeds > Unread. You can also right-click an article in Today and choose Hide Feed in Today. |
+| Hide in Today / Show in Today | Controls whether recent unread posts of the feed appear in Today and Feeds > Unread. You can also right-click an article in Today and choose Hide <feed> in Today. |
 | Rename | Opens the Rename Feed prompt in the command palette. Custom titles persist across refreshes. |
 | Refresh Feed | Fetches that feed immediately. |
 | Open Site in Browser | Opens the home page of the feed in the default browser. |

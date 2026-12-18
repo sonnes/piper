@@ -11,102 +11,95 @@ read_when:
 
 | Shortcut | Action |
 | --- | --- |
-| Shift, Shift | Capture the selection in another app (default). On a web page, highlight the selection, or save the page when no text is selected. While a highlight toast shows, add a note to the highlight. |
+| Shift, Shift | Capture the selection in another app (default). On a web page, save the page with the selected text, or with the page text when no text is selected. |
 | Control-Option-Space | Capture the selection, if you choose it in Settings > Capture |
-| Control-Option-W | Save the clipboard to Inbox and open a draft for the default folder, while a folder has Claude skills |
+| Control-Option-W | Save the clipboard as a note in Notes and open a draft for the default folder, while a folder has Claude skills |
 | Command-1 | Show the feed paper on Today. This works from every paper. |
 | Command-2 | Show the feed paper on Notes |
 | Command-3 | Show the feed paper on Feeds |
-| Shift-Command-N | Add a feed: show Sources with the cursor in its address field |
 | Command-0 | Show the feed paper and the open reader papers |
+| Command-N | Show the feed paper, with the cursor in the capture field |
+| Option-Command-N | Make a new note in the folder that the feed paper shows |
+| Shift-Command-N | Add a feed: open Add Feed in the command palette |
+| Command-P | Go to a note, an article, a file, or a folder |
+| Shift-Command-P | Open the command palette |
+| Shift-Command-R | Scan the active folder and read the skills of each folder again |
+| Option-Command-C | Open or close the session card of the reader paper with the focus. With no reader paper open, open the detached session panel. |
+| Command-` | Move the focus to the next paper |
 | Command-comma | Open Settings |
 | Command-Q | Quit Piper |
 
-Command-S, Command-[, and Command-] act on the file paper even when another paper has the focus.
+Command-S, Command-[, and Command-] act on the file paper while the feed paper does not have the focus.
 
-## Today
+## Capture Field
 
-These shortcuts work in Today on the feed paper when no sheet is open. The letter keys need a selected row and no active text field.
+These shortcuts work in the capture field of Today and of a folder of Notes.
 
 | Shortcut | Action |
 | --- | --- |
-| Return | Save the capture field, or open the selected row |
-| Option-Return | Save a site or feed address in the capture field to read later, in place of opening Sources |
-| Shift-Return | Add a new line in the capture field |
-| Command-Return | Open the selected note in a separate editor window |
-| 1, 2, 3, 4 | Show the All, Notes, Reading, or Kept view |
-| K | Keep the selected rows, or remove the mark from kept notes |
-| E | Mark the selected rows as done, with Undo for 5 seconds |
-| F | File the selected rows in a section, a folder, or a file |
-| S | Send the selected rows with the default skill |
-| M | Merge the selected notes |
-| Space | Mark the selected rows as done, or open done notes again |
-| Command-F | Search Today |
-| Up / Down | Select the previous or next row |
-| Click | Select a row. A click on the selected row opens it. |
-| Click the circle | Mark a note as done |
-| Command-click | Add a row to the selection, or remove it |
-| Shift-click | Select a range of rows |
-| Shift-Up / Shift-Down | Add the previous or next row to the selection |
-| Command-A | Select all rows |
-| Command-C | Copy the selected rows |
-| Command-Shift-C | Copy the selected rows as a numbered list |
-| Command-Shift-Return | Prepare a draft for each selected row in the default folder |
-| Command-Z | Undo the last change, such as Done, Delete, File, Mark All as Read, or a note change. Press it again to undo the change before it. |
-| Shift-Command-Z | Redo the change that Command-Z undid |
-| Delete / Forward Delete | Delete the selected notes and clipboard texts, with Undo. Delete does nothing on an article. |
-| Escape | Clear the selection, then clear the search |
+| Return | Save the note or the link, open Add Feed for a site or feed address, or run a skill |
+| Option-Return | Save a site or feed address as a link, in place of opening Add Feed |
+| Shift-Return | Add a new line |
+| Escape | Leave the field |
 
 When the capture field shows the skill list, Up and Down move the highlight. Tab puts the skill in the field. Return does the same, or runs a skill that takes no argument. Escape clears the command.
 
-Inside a text editor, Command-A, Command-C, Command-Z, and the arrow keys edit the text.
+## Feed Paper
 
-In the File list, Up Arrow and Down Arrow choose a place, Return files the rows, and Escape closes the list.
-
-## Papers
+These shortcuts work on the list of the feed paper while no text field is active.
 
 | Shortcut | Action |
 | --- | --- |
-| Command-N | Show Today on the feed paper, with the cursor in the capture field |
-| Command-S | Save the open Markdown file at once. Piper also saves 120 ms after an edit. |
-| Command-K | Open the command palette. In the editor, with text selected, make a link. |
-| Command-F | Find and replace text in the open Markdown file |
-| Command-R | Scan the folder and read the skills of each folder again |
-| Command-[ | Go back |
-| Command-] | Go forward |
-| Command-Z | Undo an edit in a text field. Outside a text field, undo the last change to the notes. |
-| Shift-Command-Z | Redo |
-| Command-W | Close the reader paper with the focus, or the feed paper |
-| Escape | Close the reader paper with the focus. On the feed paper, go from the index back to the list. On the list of Today or Feeds, Esc shows All or All Unread. |
-| Command-` | Move the focus to the next paper |
-| T | Put each reader paper back in its place of the cascade |
-| Command-1 to Command-9 | On the feed paper, show the tab with that number, in the order of the column |
-| Left Arrow | On the feed paper, open the index of Today, Feeds, or Agents |
-| Up Arrow / Down Arrow | On the index, move the cursor. In the folder tree, move the cursor through the rows that show. In a list of sessions, select the previous or next row. |
-| Return / Right Arrow | On the index, show the scope at the cursor. Return in a list of sessions opens the row on a paper. |
-| Right Arrow | In the folder tree, open a closed folder. On an open folder, move to its first row. |
-| Left Arrow | In the folder tree, close an open folder. On another row, move to its folder. |
-| Return | In the folder tree, open a file on the file paper, or open or close a folder |
-| `[` / `]` | On the feed paper, show the previous or the next scope of the tab |
-| Option-Command-C | Open or close the session card of the reader paper with the focus. With no reader paper open, open the detached session panel. |
-| Up Arrow / Down Arrow | In the Reader tab, scroll the article. On the comments of a Hacker News story, scroll the comments. |
-| Page Up / Page Down | In the Reader tab, or on the comments of a Hacker News story, scroll one screen up or down |
-| Option-Down Arrow / Option-Up Arrow | In the Reader tab, move to the next or the previous mark |
-| Escape | In the Reader tab, close the selection bar |
-
-## Feeds
-
-These shortcuts work on the selected row of a folder list. K, E, B, and F also work on the paper of an article with the focus. See [Read feeds](feeds.md).
-
-| Shortcut | Action |
-| --- | --- |
-| Space | Open the next unread article |
+| Up Arrow / Down Arrow | Select the previous or the next row |
+| Return | Open the selected row on a reader paper, or open the selected folder |
+| Right Arrow | Open the selected folder |
+| Left Arrow | Go up to the parent folder |
+| Escape | Clear the selection. With no selection, go up to the parent folder. |
+| Command-[ / Command-] | Go back or forward through the folders that you showed |
+| Command-1 to Command-9 | Show the tab with that number, in the order of the column |
+| Space | Open the next unread article, in Today and in the lists of Feeds |
 | K | Favorite the selected article, or remove the favorite |
 | E | Mark the selected article as read or unread. Undo shows for 5 seconds. |
-| B | Open the selected article in the browser |
+| B | Open the selected article in the default browser |
 | F | Move the selected note, article, or file with Move To |
 | Delete | Delete the selected note with Undo, unsubscribe from the selected feed, or move the selected file to the Trash |
-| Shift-Command-K | Mark all articles in the list of a feed, or in All Unread, as read. File > Mark All as Read does the same. Command-Z undoes it. |
+| Shift-Command-K | Mark all unread articles of Today, of Unread, or of one feed as read. Command-Z undoes it. |
+| T | Put each reader paper back in its place of the cascade |
+| Command-Z | Undo the last change, such as Delete, Mark All as Read, Unsubscribe, or a note change. Press it again to undo the change before it. |
+| Shift-Command-Z | Redo the change that Command-Z undid |
+
+## Reader Papers
+
+| Shortcut | Action |
+| --- | --- |
+| Escape | Close the reader paper with the focus. In the address of a web page, stop the edit. |
+| Command-W | Close the paper with the focus |
+| T | Put each reader paper back in its place of the cascade |
+| Up Arrow / Down Arrow | In the Reader tab, or on a paper without a web page, scroll |
+| Page Up / Page Down | In the Reader tab, or on a paper without a web page, scroll one screen up or down |
+| K | On an article, favorite it or remove the favorite |
+| E | On an article, mark it as read or unread |
+| B | On an article, open it in the default browser |
+| F | Move the note, the article, or the file of the paper with Move To |
+| Escape | In the Reader tab, close the selection bar |
+| Command-S | Save the open Markdown file at once. Piper also saves 120 ms after an edit. On a web page, save the page as a link note. |
+| Command-F | Find and replace text in the open Markdown file, or find text on a web page |
+| Command-[ / Command-] | Go back or forward through the files, or through the pages of a web page |
+| Command-K | In the editor, with text selected, make a link |
+| Command-Z | Undo an edit in a text field |
+
+## Web Pages
+
+These shortcuts work on a browser paper, and on an article or a saved link in the Web view.
+
+| Shortcut | Action |
+| --- | --- |
+| Command-L | Edit the address. With no web page in front, open a new browser paper. |
+| Command-R | Reload the page |
+| Command-period | Stop loading the page |
+| Shift-Command-S | Save the page as a link note in Notes |
+| Command-equals / Command-minus | Zoom in or out |
+| Option-Command-0 | Show the page at its actual size |
 
 ## Claude Sessions
 

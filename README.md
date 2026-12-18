@@ -10,9 +10,9 @@ The screenshots use fictional feeds, articles, notes, and conversations in an is
 
 ## Status
 
-Piper is an early preview at version 0.1.1. Each release has a signed and notarized DMG for Apple silicon. To run the current source, build it with the steps in [Quick Start](#quick-start).
+Piper is an early preview at version 0.10.0. Each release has a signed and notarized DMG for Apple silicon. To run the current source, build it with the steps in [Quick Start](#quick-start).
 
-Selection capture works, but its compatibility across applications is unverified. The Markdown editor opens footnotes, link titles, and table alignment as read-only. Piper captures text only. The [capability status](docs/release/status.md) page records each feature and its evidence.
+Selection capture works, but its compatibility across applications is unverified. The Markdown editor opens link titles and table alignment as read-only. Piper captures text only. The [capability status](docs/release/status.md) page records each feature and its evidence.
 
 The [release checklist](docs/release/readiness.md) tracks the remaining acceptance and distribution checks.
 
@@ -22,7 +22,7 @@ The [release checklist](docs/release/readiness.md) tracks the remaining acceptan
 2. Open the DMG and drag Piper to Applications.
 3. Open Piper from Applications.
 
-The DMG requires macOS 14 or later on Apple silicon. On an Intel Mac, build Piper from source.
+The 0.10.0 DMG requires macOS 14 or later on Apple silicon. The current source requires macOS 26. On an Intel Mac, build Piper from source.
 
 ## Requirements
 
@@ -32,7 +32,7 @@ To build Piper from source, you need:
 - Xcode 26 or later, for the macOS 26 SDK
 - Make
 
-The app that you build runs on macOS 14 or later.
+The app that you build runs on macOS 26 or later.
 
 ## Quick Start
 
@@ -57,9 +57,9 @@ To add another folder, select the dashed + Folder tab of the feed paper. To capt
 | Feed paper | Tabs for Today, Notes, Feeds, Agents, and each folder, with the list of the tab |
 | Reader paper | Read or edit one note, link, article, file, or session |
 | Note editor | Edit one note in a separate window |
-| Settings | Folders, the capture shortcut, and reading preferences |
+| Settings | General, Capture, Reading, AI, and Feeds |
 
-Command-1 shows the feed paper on Today, with the cursor in the capture field. Command-0 shows the feed paper and the open reader papers.
+Command-N shows the feed paper with the cursor in the capture field. Command-1, Command-2, and Command-3 show Today, Notes, and Feeds. Command-0 shows the feed paper and the open reader papers.
 
 The papers use Fraunces for titles, Noto Sans for the interface, and an indigo accent. They follow the system appearance.
 
@@ -77,7 +77,7 @@ See [Capture in the Reader tab](docs/guides/browse.md#capture-in-the-reader-tab)
 
 ## Claude Sessions
 
-Piper talks to Claude Code in a session card beside the open file or capture. The next message takes the file or the link on the screen as context, and `@` adds other files and captures. The card shows tool activity, permission requests, and questions. Claude Code requires a separate installation and authentication. Text that you send to Claude leaves local storage for processing through Claude Code.
+Piper talks to Claude Code in a session card beside the open file, note, or article. The next message takes the file, the note, or the link on the screen as context, and `@` adds other files and notes. The card shows tool activity, permission requests, and questions. Claude Code requires a separate installation and authentication. Text that you send to Claude leaves local storage for processing through Claude Code.
 
 See [Work with agents](docs/guides/claude.md) for setup, ACP agents, and permission controls.
 

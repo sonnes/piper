@@ -15,7 +15,7 @@ Release 0.1.1 is signed and notarized. Manual acceptance work remains open below
 - [ ] Fill in the selection capture app matrix after Accessibility approval.
 - [ ] Record double Shift behavior during normal typing and with held modifiers.
 - [ ] Test Control-Option-Space.
-- [ ] Test empty selections, secure fields, and the clipboard fallback.
+- [ ] Test empty selections and secure fields.
 - [ ] Correct the defects that you find, and add regression tests where possible.
 
 Acceptance: a supported app saves the exact selected text. The clipboard and the focus do not change. An unsupported selection gives a clear fallback message.
@@ -24,11 +24,11 @@ Acceptance: a supported app saves the exact selected text. The clipboard and the
 
 - [ ] Run the capture checks, including a restart.
 - [ ] Test Save and Cancel in a separate note editor.
-- [ ] Test Command-1, Command-N, and New Capture in the menu bar icon with real input, from another app. QA called the same action in PiperQA, but no real key or menu reached it.
-- [ ] Test the keys of Today with real input: 1 to 4, K, E, F, S, M, Space, Delete, Command-Z, Command-click, Shift-click, and Shift-arrows. QA mode cannot send keys or modifier clicks.
-- [ ] Test the More menu and the context menu of each row kind, the Send menu, and the More menu of the feed paper with real input. A menu does not open in QA mode.
-- [ ] Test the verb buttons and the rows of Today with VoiceOver and Full Keyboard Access.
-- [ ] Decide whether a list quote, such as a highlight under a link, keeps the serif. Today the serif stays in quotes and in the body of a reader paper.
+- [ ] Test Command-N and New Capture in the menu bar icon with real input, from another app. QA called the same action in PiperQA, but no real key or menu reached it.
+- [ ] Test the list keys with real input: the arrows, Return, Escape, Space, Delete, F, K, E, B, T, and Command-Z. QA mode cannot send keys or modifier clicks.
+- [ ] Test the context menu of each row kind and the More menu of the feed paper with real input. A menu does not open in QA mode.
+- [ ] Test the row buttons and the rows of each folder with VoiceOver and Full Keyboard Access.
+- [ ] Decide whether a list quote, such as the text under a link, keeps the serif. Today the serif stays in quotes and in the body of a reader paper.
 - [x] Keep the current notes when a database write fails. `ReleaseTests` covers locked, invalid, and stale databases.
 - [x] Protect capture drafts from conflicting edits and from quit. `ReleaseTests` and `QuitSafetyTests` cover this.
 
@@ -37,22 +37,21 @@ Acceptance: each window restores its own state, saved notes survive a restart, a
 ## Papers
 
 - [ ] Run the paper, editing, and reading preference checks.
-- [ ] Decide whether the file paper needs find in the open file.
+- [ ] Test Command-F in the open file and on a web page with real input.
 - [ ] Test the paper keys, the hint strip, and the paper motion with real input. QA posted the key events to PiperQA in a locked session, so the menus, the mouse, a drag, and the animations are not checked.
-- [ ] Decide whether Piper needs an action that creates a new folder.
+- [x] Add an action that creates a new folder. New Folder in the command palette makes a folder on disk or a note folder.
 - [ ] Import a real NetNewsWire `Subscriptions.opml`, and make sure that each feed refreshes.
 - [ ] Scan Sites You Read Often in the built app with Safari history. While Piper has no Full Disk Access, make sure that Settings > Feeds shows Open Privacy Settings.
 - [ ] Measure if agent sessions get the Full Disk Access of Piper.
-- [ ] Make a link from the editor show the new file in the folder tree.
+- [ ] Make a link from the editor show the new file in the list of its folder.
 - [ ] Do the Editing Checks in [validate.md](validate.md) that are not done in the built app: Japanese input, Command-F, and Reload in the conflict bar.
 - [ ] Decide whether Piper turns off text replacement and smart quotes in the editor page. Today a macOS text replacement changes the Markdown that you type.
-- [ ] Hide `<note>.assets` folders in the folder tree.
+- [ ] Hide `<note>.assets` folders in the list of a folder.
 - [ ] Show a count on the tab of a folder that Piper has not scanned. Today the tab shows no count until you select it once.
 - [x] Edit footnotes in Preview. `web/test/footnote.test.ts` and `EditorPageTests.testAnEditKeepsTheFootnotesOfAFile` cover the round trip and the save.
 - [x] Stop a save from adding a blank line at the end of a file that ends with a list, a quote, a code block, a table, or a footnote. `web/test/trailingParagraph.test.ts` covers it.
 - [ ] Decide whether the editor escapes Markdown characters in plain text. Today a literal `*` that you type can become emphasis when the file opens again.
 - [ ] Decide whether an HTML embed can read files of the folder, as in Hubble.md. Today an embed has no access.
-- [x] Connect the Capture Clipboard action. `ReleaseTests.testClipboardCaptureSavesWithoutAnAppDelegate` covers the model action and an empty clipboard.
 
 Acceptance: every visible control does what its label says, and no edit is lost on navigation, close, or quit.
 
@@ -69,12 +68,12 @@ Acceptance: a link from the clipboard reaches the folder with one action, a card
 
 ## Reading
 
-- [ ] Run the Reading checks in [Validate a build](validate.md#reading-checks) in Safari, Chrome, and Arc, with Accessibility access.
+- [ ] Run the Reading checks in [Validate a build](validate.md#reading-checks) in Safari and Chrome, with Accessibility access.
 - [ ] Make sure that the page text arrives from a page behind a login in each browser.
-- [ ] Decide whether the note field of the toast also has Ask Claude. Today it saves a note only.
+- [ ] Decide whether Piper keeps a reading position. Today an article opens at its top.
 - [ ] Add a Share menu extension. It needs a new signed extension target in the release build.
 
-Acceptance: a highlight from each browser finds its place in the Reader tab, the browser keeps the focus, and the article opens again at the place where the reader stopped.
+Acceptance: a capture in each browser saves the page with its text, the browser keeps the focus, and Read Now opens the page in the Reader tab.
 
 ## Distribution
 

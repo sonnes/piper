@@ -1,18 +1,18 @@
 ---
 title: "Capture Notes"
-summary: "Use Today to save notes and links, keep clipboard texts, capture a selection or a web page, and act on rows with Keep, Done, File, and Send"
+summary: "Use Today and Notes to save notes and links, capture a selection or a web page, and move, send, or delete a note"
 read_when:
   - Saving a note or a link to read later
-  - Reading the Today list and its lenses
-  - Keeping a clipboard text
+  - Reading the Today list
   - Capturing a selection from another application
-  - Highlighting a web page or saving it to read later
-  - Filing, sending, merging, or copying notes
+  - Saving a web page from a browser
+  - Moving, sending, or deleting notes
+  - Organizing notes in folders
 ---
 
 # Capture Notes
 
-Today is the first tab of the feed paper. It holds your notes, your links to read later, the new articles of your feeds, and the texts that you copy. Piper saves each note in a local database. See [Local storage](../concepts/storage.md) for the details.
+Today is the first tab of the feed paper. It shows the papers on your desk and the recent unread articles of your feeds. Notes is the second tab. It holds your notes and your saved links in folders. Piper saves each note in a local database. See [Local storage](../concepts/storage.md) for the details.
 
 ## Today
 
@@ -20,37 +20,20 @@ Today has these parts, from the top:
 
 | Part | Content |
 | --- | --- |
-| Title | "Today", and the scope after a dot when the scope is not All, such as "Today · Kept". Select it to open the scope menu. |
-| Capture field | Write a note, or paste a link to read later |
-| Continue Reading | The links that you started to read, up to 3. See All shows the Reading lens. |
-| Day groups | Today, Yesterday, This Week, and Earlier |
-| Done today | A fold at the end with the items that you marked as done today |
-| Clipboard | The latest 3 clipboard texts. Show All shows the others. |
+| Header | "Today" and the date. Refresh All Feeds and Mark All as Read are at the right, with the More menu. |
+| Capture field | Write a note, or paste a link to save |
+| Fetch strip | While Piper refreshes the feeds, one icon for each feed and a count. The strip folds away a short time after the refresh ends. |
+| Current Reading | The articles and the saved links that are open on reader papers |
+| Incomplete | The notes, the file, the sessions, and the browser pages that are open on reader papers |
+| Unread | The unread articles of the last 7 days from each feed that shows in Today |
 
-The scope menu has these groups:
+Each group shows its newest item first. An item that is open on a paper shows only in Current Reading or Incomplete. When you close its paper, the item leaves the group. Notes that are not open show in the Notes tab, not in Today.
 
-| Group | Entries |
-| --- | --- |
-| Views | All, Notes, Reading, and Kept, each with a count. The keys 1 to 4 choose a view. |
-| Sections | Each section, with the count of its open notes |
-| Finished | Done, with the count of the done notes |
+The count on the Today tab is the number of rows in Today.
 
-New Section at the end of the menu creates a section. The menu has the same entries as the Today index.
+An article that you open stays in Unread, marked as read, until you close its paper. To show or hide a feed in Today, see [Read feeds](feeds.md#manage-a-subscription).
 
-When the scope is not All, the right side of the header shows "esc Back to All". Press Escape, also in the empty capture field, or select it, to show All again.
-
-A view is a lens. A lens filters the list:
-
-| Lens | Rows |
-| --- | --- |
-| All | Notes, links, and feed articles |
-| Notes | Notes that are not links |
-| Reading | Link captures |
-| Kept | Each item that you kept, and each link with highlights or notes |
-
-Press 1, 2, 3, or 4 to choose a lens, or select it in the scope menu. The rows of a note show a circle. The rows of a link and an article show the icon of the site, with a dot while the item is new. The highlights and notes of a link show under its row.
-
-A feed article shows in Today for 7 days. A line under the list says that older unread articles are in Feeds › All Unread. A link capture and its article show as one row. To turn a feed on or off in Today, see [Read feeds](feeds.md#manage-a-subscription).
+To mark every article of Unread as read, press Shift-Command-K or select Mark All as Read in the header. Undo shows for 5 seconds.
 
 ## Save A Note
 
@@ -58,91 +41,72 @@ A feed article shows in Today for 7 days. A line under the list says that older 
 2. Type or paste text into the capture field.
 3. Press Return.
 
-Window > Today (Command-1) and New Capture in the More menu of the feed paper do the same thing. Each one shows Today and puts the cursor in the capture field.
+New Capture in the More menu and the File menu does the same thing. Each one shows the feed paper and puts the cursor in the capture field. If the feed paper shows a folder of Notes, the cursor goes to the capture field of that folder. Otherwise Piper shows Today.
 
-Shift-Return adds a new line. A note goes to the section that the list shows. In All, Notes, Reading, and Kept, a note goes to Inbox. Piper keeps unfinished text in the field until you save it.
+Shift-Return adds a new line. A note from Today goes to Notes. A note from a folder of Notes goes to that folder. Piper keeps unfinished text in the field until you save it, also across a restart. Escape leaves the field.
+
+New Note (Option-Command-N) asks for a title or a first line in the command palette. It saves the note in the folder that the feed paper shows, or in Notes, and opens the note on a reader paper.
 
 ## Save A Link To Read Later
 
 1. Paste a web link alone in the capture field.
 2. Press Return.
 
-Piper saves the link as a kept link capture. The link shows in the Reading lens and the Kept lens.
+Piper saves the link as a link note in Notes, and a toast says "Saved". If Piper already has the link, the toast says "Already saved". Two links name the same page when they differ only in tracking parameters, such as `utm_source`, in the fragment, or in `www.`.
 
-If the link is the address of a feed or the home page of a site, Return opens Sources and looks for its feeds. See [Read feeds](feeds.md#add-a-feed). To save such a link to read later instead, press Option-Return.
+For a link to a post on X or Twitter, Piper reads the author and the text of the post, and saves them with the link.
+
+If the link is the address of a feed or the home page of a site, such as `jvns.ca` or `https://rednafi.com/index.xml`, the hint in the field says "Return subscribes". Return opens Add Feed with the address. See [Read feeds](feeds.md#add-a-feed). To save such a link to read later instead, press Option-Return.
 
 ## Act On A Row
 
-Each row has four verbs. The verbs show as round buttons on the selected row and on the row under the pointer. Each verb also has a key and an item in the More menu (the ellipsis button) and the context menu of the row.
+Move the pointer over a row to show its buttons in place of the time. Control-click a row for its context menu.
 
-| Verb | Key | Result |
+| Row | Buttons | Context menu |
 | --- | --- | --- |
-| Keep | K | Marks a note as kept, or removes the mark. Saves an article as a kept link capture. Saves a clipboard text as a kept note in Inbox. |
-| Done | E | Marks a note as done, marks an article as read, or removes a clipboard text. Undo shows for 5 seconds. |
-| File | F | Opens the File list. See [File a row](#file-a-row). |
-| Send | S | Sends the row to a folder skill, or Ask starts a session about it. See [Work with agents](claude.md). |
+| A note or a saved link | Move, Send to Agent, and Delete | Open, Edit in New Window, Move, Send to Agent, Copy, and Delete |
+| An article | Mark as Read or Mark as Unread, and Favorite or Remove Favorite | Mark as Read or Mark as Unread, Favorite, Hide the feed in Today, Move, Send to Agent, Open in Browser, and Copy Link |
+| A file on disk | Send to Agent | Open, Move, Send to Agent, Show in Finder, and Delete |
 
-Other actions are in the More menu and the context menu: Open, Edit, Edit in New Window, Copy, Copy Link, Open in Browser, Show the Feed, Hide <feed> in Today, and Delete. Hide in Today is available only for an article. It turns the feed off. See [Read feeds](feeds.md#manage-a-subscription). Delete is not available for an article.
+These keys act on the selected row while the feed paper has the focus and no text field is active:
 
-Space and the circle of a note also mark it as done. The Delete key deletes the selected notes.
+| Key | Action |
+| --- | --- |
+| Up Arrow, Down Arrow | Select the previous or the next row |
+| Return | Open the row on a reader paper, or open a folder |
+| Space | Open the next unread article, in Today and in the lists of Feeds |
+| K | Favorite the selected article, or remove the favorite |
+| E | Mark the selected article as read or unread, with Undo |
+| B | Open the selected article in the default browser |
+| F | Move the selected note, article, or file. See [Move a row](#move-a-row). |
+| Delete | Delete the selected note with Undo, unsubscribe from the selected feed, or move the selected file to the Trash |
+| Escape | Clear the selection, then go up to the parent folder |
 
-To undo a change, press Command-Z or choose Edit > Undo. The Undo button of the toast does the same. To undo older changes, press Command-Z again. To redo a change, press Shift-Command-Z. Undo does not change reading progress or answers from Claude that came after the change.
+Send to Agent opens a draft session in the default folder, with the text of the note, the link of the article, or the path of the file. See [Work with agents](claude.md#send-a-note).
 
-Keep, File, Copy, and Merge show a short message in a toast at the bottom right corner of the screen. If a change cannot be saved, the toast shows the reason with a warning sign, and your notes stay as they were.
+Delete on a note shows Undo for 5 seconds. Delete is also on the toolbar of a note paper, and in File > Delete Note.
 
-## File A Row
+To undo a change, press Command-Z or choose Edit > Undo. The Undo button does the same. To undo older changes, press Command-Z again. To redo a change, press Shift-Command-Z.
 
-File puts the selected rows in one place. The File list has one search field for these places:
+Move, Copy, and a save show a short message in a toast at the bottom right corner of the screen. If a change cannot be saved, the toast shows the reason with a warning sign, and your notes stay as they were.
+
+## Move A Row
+
+Move To puts the selected note, article, or file in one place. It opens in the command palette, with one search field for these places:
 
 | Place | Result |
 | --- | --- |
-| A section | Moves notes and links to the section. An article becomes a kept link capture in the section. |
-| A folder | Saves the rows as a new Markdown file in the folder. |
-| A file | Adds the rows at the end of a Markdown file of the active folder. |
+| A folder of Notes | Moves a note to the folder |
+| A folder on disk | Saves a note or an article as a new Markdown file in the folder. Moves a file into the folder. |
+| A Markdown file | Adds a note, or a link to an article, at the end of a Markdown file of the active folder |
 
-1. Select one or more rows.
-2. Press F, or select the File button.
+1. Select a note, an article, or a file.
+2. Press F, select the Move button, or choose File > Move To.
 3. Type a part of the name of the place.
 4. Press Up Arrow or Down Arrow to choose the place.
 5. Press Return.
 
-After Piper saves a row to a folder or a file, it marks the row as done or read.
-
-## Act On Several Rows
-
-1. Command-click a row to add it to the selection. Shift-click selects a range. Shift-Up Arrow and Shift-Down Arrow also add rows.
-2. Use the selection bar at the bottom of the list, or press a key.
-
-| Action | Key | Result |
-| --- | --- | --- |
-| Keep | K | Keeps each row |
-| Done | E | Marks each row as done, with Undo |
-| File | F | Files the rows in one place |
-| Send | S | Sends each row with its default skill |
-| Merge | M | Joins the notes with blank lines between them |
-| Copy | Command-C | Copies the text of the rows. Command-Shift-C copies them as a numbered list. |
-
-To end the selection, select the close button on the bar, or press Escape. Command-A selects all rows.
-
-## Keep A Clipboard Text
-
-Piper shows the texts that you copy while it runs, in the Clipboard part at the end of Today. These texts are not saved.
-
-1. Copy text in any app.
-2. Select the text in the Clipboard part.
-3. Press K, or select Keep.
-
-Keep saves the text to Inbox as a kept note. A copied web link becomes a link capture. Done removes the text. Clear Clipboard History in the menu of the Clipboard part removes every text. Select a selected text again to copy it to the clipboard.
-
-The menu bar icon has a Capture Clipboard command. It saves the current clipboard text to the selected section, and a toast confirms it. Capture Now in Settings > Capture does the same.
-
-Clipboard texts obey these rules:
-
-- Piper keeps the 50 latest texts for 7 days. The history survives a restart.
-- The same text shows once. A new copy of that text moves it to the top.
-- Text that is already a saved note does not show.
-- Text that you copy in Piper does not show, for example with Copy, Copy Link, or Copy Feed Address.
-- Piper skips images, text larger than 500 KB, and items that the source app marks concealed, transient, or autogenerated.
+After Piper saves an article to a folder or a file, it marks the article as read.
 
 ## Capture A Selection
 
@@ -153,78 +117,45 @@ Before you start, allow Accessibility access. See [Install Piper](install.md#all
 
 To use Control-Option-Space instead, change Shortcut in Settings > Capture. If another app holds Control-Option-Space, Piper reports the conflict.
 
-Piper reads the selection directly. It does not simulate Copy, and it does not change the clipboard or the focus. The note records the source app, and its row shows the app name.
+Piper reads the selection directly. It does not simulate Copy, and it does not change the clipboard or the focus. Piper saves the selection as a note in Notes. A toast says "Saved note". If a folder has skills, the toast also shows a Send button for 6 seconds. See [Send from another app](claude.md#send-from-another-app).
 
-If the app in front shows a web page, such as Safari, Chrome, or Arc, the selection becomes a highlight of that page. See [Capture from a web page](#capture-from-a-web-page).
+If the app in front shows a web page, such as Safari, Chrome, or Arc, Piper saves the page instead. See [Save a web page](#save-a-web-page).
 
-A secure text field or an empty selection creates no note, and a toast tells you why. If Piper is the app in front, the toast says "Select text in another app first". A small toast confirms each capture for three seconds.
+A secure text field or an empty selection creates no note, and a toast tells you why. If Piper is the app in front, the toast says "Select text in another app first".
 
-If an app does not expose its selection, use the clipboard:
+## Save A Web Page
 
-1. Copy the text in the source app.
-2. Select Capture Clipboard in the menu bar icon.
+Piper finds the web page in front through Accessibility.
 
-## Capture From A Web Page
-
-Piper finds the web page in front through Accessibility. Each web page has one link capture, which shows in Today and in the Reading lens. The highlights, the notes, and the reading position of the page belong to that capture. See [Keep a reading list](browse.md#keep-a-reading-list).
-
-Two links name the same page when they differ only in tracking parameters, such as `utm_source`, in the fragment, or in `www.`.
-
-### Highlight Text
-
-1. Select text on the web page.
+1. Open the page in the browser. To keep a passage, select it.
 2. Press Shift twice.
 
-Piper saves the selection as a highlight under the link capture of the page. If Piper does not have the page, it adds the page first. The link capture goes to the selected section.
+Piper saves the page as a link note in Notes, with its title. The text of the note is the selected text, or the text of the whole page when you selected nothing. The toast shows the page, its reading time, and Read Now. Read Now opens the page on a reader paper. If Piper already has the page, the toast says "Already Saved", and the note does not change. The toast does not take the focus, so you can continue to read in the browser.
 
-The toast shows the page title and the number of highlights from the page, for six seconds. The toast does not take the focus, so you can continue to read in the browser. Continue in Piper opens the page in the tab that you last chose for its site.
+### Save From Any Browser
 
-The page in the browser shows no mark. The mark shows in the Reader tab.
-
-### Add A Note To A Highlight
-
-1. While the highlight toast shows, press Shift twice again on the same page. Do not select other text.
-2. Type the note.
-3. Press Return.
-
-On another page, Shift twice saves that page or its selection, as usual. The note field takes the focus. After Return, the focus goes back to the browser. Escape closes the field and saves no note. If you click another window, Piper saves the text that you typed.
-
-Piper adds the note to the highlight, after the quote.
-
-### Save A Page For Later
-
-1. Open the page in the browser. Do not select text.
-2. Press Shift twice.
-
-Piper adds the page to Today, with its title and reading time. Read Now opens the page on a reader paper. If Piper already has the page, the toast shows Already in Reading.
+Settings > Capture > Copy Bookmarklet copies a bookmarklet. Paste it as the address of a bookmark in any browser. The bookmarklet sends the address, the title, and the selected text of the page to Piper, and Piper saves the page as a link note.
 
 ### Read A Page Behind A Login
 
-Piper loads a page in its own web view, and that web view does not have the sign-ins of your browser. For this reason, each capture from a web page also keeps the page text that the browser shows. If the page does not load in Piper, or if it gives much less text, the Reader tab shows the kept text. The kept text has no headings or lists.
+Piper loads a page in its own web view, and that web view does not have the sign-ins of your browser. For this reason, each save from a browser also keeps the text that it read: the selected text, or else the page text that the browser shows. If the page does not load in Piper, or if it gives much less text, the Reader tab shows the kept text. The kept text has no headings or lists.
 
 ## Organize Notes
 
-Sections group notes. The Today index lists the lenses, the sections, and Done. Each row shows a count. A section counts its open notes, and Done counts the completed notes. To show the index, press Left Arrow on the list of Today. The scope menu on the title has the same entries.
+The Notes tab lists the folders of Notes first, then the notes of the folder with the newest change first. A folder shows the count of the notes in it and in its folders. The header shows the path of the folder. Select a part of the path to go to that folder.
 
-- To create a section, select New Section on the Today index, in the scope menu, or in the More menu of the feed paper.
-- To create or choose a section from the capture field, type `# Research` alone and press Return. The list then shows that section.
-- To show the notes of one section, select the section in the scope menu or on the Today index.
+- To create a folder, select New Folder in the More menu or the File menu. The folder goes in the folder that the feed paper shows. Piper keeps an empty folder.
+- To create a folder from the capture field, type `# Research` alone and press Return. The list then shows that folder.
+- To move a note to a folder, use [Move To](#move-a-row).
 - To run a folder skill, type `/` and the skill name. See [Work with agents](claude.md#run-a-skill-from-the-composer).
-- To find rows, press Command-F. Search matches every row of Today. To end the search, press Escape.
-
-Section names have 1 to 80 characters and ignore case.
-
-On the Today index, right-click a section to open Edit Section or Delete Section. Edit Section changes its name. Delete Section moves its notes to Inbox and removes the section. Undo restores the previous name or the deleted section and its notes. Inbox has a fixed name and cannot be deleted.
+- To find a note, press Command-P. See [Go to a file](browse.md#go-to-a-file).
 
 ## Edit A Note
 
-Select a note, then press Return or click it again, to open it on a reader paper. You edit the note in place on the paper. Piper saves the change shortly after you stop typing. A note that holds only a link opens in the Reader tab or the Web tab, and it has no editor. See [Read captures](browse.md#read-captures).
+Select a note, then press Return or click it again, to open it on a reader paper. You edit the note in place on the paper. Piper saves the change shortly after you stop typing. If the note looks like source code, the text uses a monospaced font. The editor does not change quotes or dashes while you type.
 
-- To edit the note in a sheet, Control-click it and select Edit. Select Save to keep the change.
-- To open the note in a separate editor window, press Command-Return.
+A link note opens in the Reader tab. See [Read captures](browse.md#read-captures).
 
-Done on the Today index groups the completed notes by the month in which you marked them as done. The newest month is first. A completed note shows an indigo check, and a line goes through its text. Search in Done matches only completed notes. Done on a completed note reopens it. Reopened notes return to their original sections.
-
-If you close a changed editor or quit Piper, Piper asks you to Save, Discard, or Cancel. A failed save keeps the draft.
+To open the note in a separate editor window, Control-click it and select Edit in New Window. Select Save to keep the change. If you close a changed editor or quit Piper, Piper asks you to Save, Discard, or Cancel. A failed save keeps the draft.
 
 For all shortcuts, see [Keyboard shortcuts](shortcuts.md).
