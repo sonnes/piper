@@ -553,6 +553,13 @@ final class FeedPaperModel {
         for path in model.library.wikiPaths {
             result.append(Node(id: .disk(root: path, relative: ""), title: URL(fileURLWithPath: path).lastPathComponent, subtitle: "Folder", kind: .folder))
         }
+        let root = model.library.wikiPath
+        let rootName = URL(fileURLWithPath: root).lastPathComponent
+        for folder in model.library.folders where !folder.isEmpty {
+            let parent = (folder as NSString).deletingLastPathComponent
+            result.append(Node(id: .disk(root: root, relative: folder), title: (folder as NSString).lastPathComponent,
+                               subtitle: parent.isEmpty ? rootName : rootName + "/" + parent, kind: .folder))
+        }
         return result
     }
 

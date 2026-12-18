@@ -149,6 +149,8 @@ struct PaletteActions {
     let subscribeFeed: (String, String?, String?) -> Void
     let importFeeds: (FeedImportAction) -> Void
     let discoverFeeds: (String) async throws -> [FeedDiscovery.Found]
+    /// What the scan of the browser history does now, such as a scan or an error. Nil while it rests.
+    let historyStatus: () -> String?
     /// Returns nil on success (dismissing the palette), or a refusal message to show inline.
     let submitPrompt: (PalettePromptKind, String, PaletteResults.Row?) -> String?
 }
@@ -157,6 +159,8 @@ struct PaletteActions {
 @MainActor
 final class CommandPaletteController {
     private var panel: PalettePanel?
+    /// The state of the palette on the screen, so a second shortcut switches its mode in place.
+    private var state: PaletteState?
     private let database: PiperDatabase?
     private let library: Library
     private let files: FileEditor
@@ -169,10 +173,18 @@ final class CommandPaletteController {
         self.favicons = favicons
     }
 
+    /// Closes the palette when it shows the same mode, or switches it in place to the other mode.
     func toggle(over window: NSWindow, initialPrompt: PalettePrompt? = nil, initialQuery: String = "",
                 commands: [PaletteCommand], actions: PaletteActions) {
-        if let panel, panel.isVisible {
-            close()
+        if let panel, panel.isVisible, let state {
+            if state.activePrompt?.kind == initialPrompt?.kind {
+                close()
+            } else if let initialPrompt {
+                state.enter(initialPrompt, initialQuery: initialQuery)
+            } else {
+                _ = state.handleEscape()
+                state.updateQuery(initialQuery)
+            }
             return
         }
         present(over: window, initialPrompt: initialPrompt, initialQuery: initialQuery, commands: commands, actions: actions)
@@ -192,6 +204,7 @@ final class CommandPaletteController {
         panel.isReleasedWhenClosed = false
         panel.onResign = { [weak self] in self?.close() }
         let state = PaletteState(initialPrompt: initialPrompt, initialQuery: initialQuery)
+        self.state = state
         let view = CommandPaletteView(
             state: state,
             database: database,
@@ -203,15 +216,25 @@ final class CommandPaletteController {
             close: { [weak self] in self?.close() }
         )
         panel.contentView = NSHostingView(rootView: view)
-        let frame = window.frame
-        panel.setFrameOrigin(NSPoint(x: frame.midX - CommandPaletteController.Metrics.size.width / 2,
-                                     y: frame.maxY - CommandPaletteController.Metrics.topInset - CommandPaletteController.Metrics.size.height))
+        panel.setFrameOrigin(Self.origin(over: window.frame,
+                                         visible: (window.screen ?? NSScreen.main)?.visibleFrame))
         window.addChildWindow(panel, ordered: .above)
         panel.makeKey()
         self.panel = panel
     }
 
+    /// The origin of the palette near the top of the window, inside the visible part of the screen.
+    static func origin(over frame: NSRect, visible: NSRect?) -> NSPoint {
+        let size = Metrics.size
+        let x = frame.midX - size.width / 2
+        let y = frame.maxY - Metrics.topInset - size.height
+        guard let visible else { return NSPoint(x: x, y: y) }
+        return NSPoint(x: min(max(x, visible.minX), visible.maxX - size.width),
+                       y: min(max(y, visible.minY), visible.maxY - size.height))
+    }
+
     func close() {
+        state = nil
         guard let panel else { return }
         self.panel = nil
         panel.onResign = nil
@@ -404,6 +427,16 @@ struct PaletteResults {
         return results
     }
 
+    /// The home page of the site that an Add Feed address names, such as `https://example.com` for `example.com/blog`.
+    static func siteHome(_ address: String) -> String? {
+        let trimmed = address.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return nil }
+        let withScheme = trimmed.contains("://") ? trimmed : "https://" + trimmed
+        guard let url = URL(string: withScheme), let scheme = url.scheme?.lowercased(), ["http", "https"].contains(scheme),
+              let host = url.host, !host.isEmpty else { return nil }
+        return scheme + "://" + host + (url.port.map { ":\($0)" } ?? "")
+    }
+
     /// True when `query` looks like a host or URL worth probing with `FeedDiscovery`.
     static func looksLikeFeedCandidate(_ query: String) -> Bool {
         let trimmed = query.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -480,6 +513,8 @@ private struct CommandPaletteView: View {
     @State private var lines: [PaletteResults.Row] = []
     @State private var discoveredFeeds: [FeedDiscovery.Found] = []
     @State private var discovering = false
+    /// The address that the last search for feeds read, so an empty result says so.
+    @State private var searchedAddress: String?
     @State private var suggestionRevision = 0
     /// The last results. A move of the selection draws the palette again, and it must not search again.
     @State private var resultsCache = ResultsCache()
@@ -587,6 +622,13 @@ private struct CommandPaletteView: View {
                         section("Commands", currentResults.commands, offset: commandOffset)
                         section("Destinations", currentResults.targets, offset: targetOffset)
                         section("Feeds Found", currentResults.discovered, offset: discoveredOffset)
+                        if state.activePrompt?.kind == .addFeed, state.query.isEmpty, let status = actions.historyStatus() {
+                            Text(status)
+                                .font(PiperTheme.paperUI(.body))
+                                .foregroundStyle(PiperTheme.paperMuted)
+                                .lineLimit(2)
+                                .padding(Metrics.textInset)
+                        }
                         section("Sites You Read Often", currentResults.suggestions, offset: suggestionOffset)
                         section("Import Subscriptions", currentResults.imports, offset: importOffset)
 
@@ -638,6 +680,7 @@ private struct CommandPaletteView: View {
                 let found = try? await actions.discoverFeeds(text)
                 guard !Task.isCancelled else { return }
                 discovering = false
+                searchedAddress = text
                 if let found {
                     discoveredFeeds = found
                 }
@@ -705,7 +748,9 @@ private struct CommandPaletteView: View {
             switch prompt.kind {
             case .goToFile: return state.query.isEmpty ? "Type to search notes, articles, and files." : "No matching files."
             case .moveTo: return "No matching destinations."
-            case .addFeed: return "Press Return to search this site for feeds."
+            case .addFeed:
+                let address = state.query.trimmingCharacters(in: .whitespacesAndNewlines)
+                return searchedAddress == address ? "Piper found no feed at this address." : "Press Return to search this site for feeds."
             default: return ""
             }
         }
@@ -782,13 +827,14 @@ private struct CommandPaletteView: View {
             do {
                 let found = try await actions.discoverFeeds(trimmed)
                 discovering = false
+                searchedAddress = trimmed
                 if found.isEmpty {
                     state.refuse("Piper found no feed at this address.")
                 } else if found.count == 1, let single = found.first {
                     if actions.isSubscribedFeed(single.url) {
                         state.refuse("Already subscribed to this feed.")
                     } else {
-                        actions.subscribeFeed(single.url, single.title, nil)
+                        actions.subscribeFeed(single.url, single.title, PaletteResults.siteHome(trimmed))
                         close()
                     }
                 } else {
@@ -820,7 +866,7 @@ private struct CommandPaletteView: View {
             if subscribed {
                 state.refuse("Already subscribed to this feed.")
             } else {
-                actions.subscribeFeed(found.url, found.title, nil)
+                actions.subscribeFeed(found.url, found.title, PaletteResults.siteHome(state.query))
                 close()
             }
         case .feedSuggestion(let site):

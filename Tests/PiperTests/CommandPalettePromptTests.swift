@@ -8,6 +8,42 @@ import XCTest
 @MainActor
 final class CommandPalettePromptTests: XCTestCase {
 
+    /// The palette stays inside the visible part of the screen, also over a window at its edge.
+    func testThePaletteStaysOnTheScreen() {
+        let size = CommandPaletteController.Metrics.size
+        let visible = NSRect(x: 0, y: 0, width: 1440, height: 875)
+        let middle = CommandPaletteController.origin(over: NSRect(x: 400, y: 200, width: 640, height: 600), visible: visible)
+        XCTAssertEqual(middle.x, 720 - size.width / 2)
+        let corner = CommandPaletteController.origin(over: NSRect(x: 1300, y: -300, width: 400, height: 400), visible: visible)
+        XCTAssertEqual(corner.x, visible.maxX - size.width)
+        XCTAssertEqual(corner.y, visible.minY)
+    }
+
+    /// Add Feed keeps the home page of the site that the reader typed.
+    func testTheSiteHomeIsTheOriginOfTheAddress() {
+        XCTAssertEqual(PaletteResults.siteHome("example.com/blog"), "https://example.com")
+        XCTAssertEqual(PaletteResults.siteHome("http://localhost:8080/feed.xml"), "http://localhost:8080")
+        XCTAssertNil(PaletteResults.siteHome(""))
+        XCTAssertNil(PaletteResults.siteHome("ftp://example.com"))
+    }
+
+    /// Go to File lists the subfolders of the open folder.
+    func testGoToFileListsTheSubfoldersOfTheOpenFolder() async throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent("piper-palette-folders-" + UUID().uuidString)
+        try FileManager.default.createDirectory(at: root.appendingPathComponent("Talks/2026"), withIntermediateDirectories: true)
+        try Data("# One\n".utf8).write(to: root.appendingPathComponent("Talks/2026/one.md"))
+        defer { try? FileManager.default.removeItem(at: root) }
+        let model = AppModel(databaseURL: root.appendingPathComponent(".captures.sqlite"), wikiPath: root.path,
+                             preferences: temporaryDefaults())
+        model.library.reload()
+        try await waitFor("The scan finds the folders.") { model.library.folders.contains("Talks/2026") }
+        let paper = FeedPaperModel(model: model, defaults: temporaryDefaults())
+        let nodes = paper.allFolderNodes()
+        let talks = nodes.first { $0.id == .disk(root: model.library.wikiPath, relative: "Talks/2026") }
+        XCTAssertEqual(talks?.title, "2026")
+        XCTAssertEqual(talks?.subtitle, root.lastPathComponent + "/Talks")
+    }
+
     func testEnteringExitingAndRefusalState() {
         let state = PaletteState()
         let prompt = PalettePrompt(kind: .addFeed, title: "Add Feed", placeholder: "https://example.com/feed.xml")

@@ -338,6 +338,13 @@ private extension CommandRunner {
             discoverFeeds: { address in
                 try await FeedDiscovery.find(address)
             },
+            historyStatus: { [weak self] in
+                switch self?.model.siteScan.state {
+                case .scanning: return "Reading your browser history for sites with feeds…"
+                case .failed(let reason): return reason
+                case .idle, nil: return nil
+                }
+            },
             submitPrompt: { [weak self] kind, query, selected in
                 self?.submitPrompt(kind: kind, query: query, selected: selected)
             }
