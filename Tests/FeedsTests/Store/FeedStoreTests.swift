@@ -233,19 +233,6 @@ private func temporaryDatabase() -> URL {
         #expect(store.articles(.feed("f")).count == Article.feedLimit)
     }
 
-    @Test func olderUnreadCountSkipsReadRecentAndOffArticles() throws {
-        let (store, database) = try makeStore()
-        try database.saveFeed(Feed(id: "on", title: "On").record)
-        try database.saveFeed(Feed(id: "off", title: "Off", mode: .off).record)
-        let now = Date()
-        let old = now.addingTimeInterval(-10 * 86_400)
-        try database.insertOrUpdateArticles([("a", "on", old), ("b", "on", old), ("c", "on", now), ("d", "off", old)].map {
-            Article(id: $0.0, feedID: $0.1, url: $0.0, title: $0.0, summary: "", published: $0.2, arrived: now).record
-        }, dateArrived: now)
-        store.setRead(true, ids: ["b"])
-        #expect(store.olderUnreadCount(days: 7, now: now) == 1)
-    }
-
     @Test func feedStatsGivePostsPerWeek() {
         let stats = FeedStats.compute(feeds: [Feed(id: "f", title: "F"), Feed(id: "q", title: "Q")], counts: ["f": 8, "q": 1])
         #expect(stats["f"] == FeedStats(postsPerWeek: 2))

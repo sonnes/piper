@@ -218,14 +218,12 @@ body {
 /* ---------- Reader bar and highlights (from reader.html) ---------- */
 :root {
 	--piper-bar: #18181b;
-	--piper-claude: #f97316;
 	--piper-mark-indigo: #e0e7ff;
 	--piper-mark-green: rgb(74 222 128 / 0.32);
 	--piper-mark-pink: rgb(244 114 182 / 0.28);
 }
 :root.dark {
 	--piper-bar: #18181b;
-	--piper-claude: #fb923c;
 	--piper-mark-indigo: #312e81;
 	--piper-mark-green: rgb(74 222 128 / 0.22);
 	--piper-mark-pink: rgb(244 114 182 / 0.24);
@@ -241,12 +239,6 @@ body {
 }
 [data-hubble-editor] mark.piper-highlight[data-color="green"] { background: var(--piper-mark-green); }
 [data-hubble-editor] mark.piper-highlight[data-color="pink"] { background: var(--piper-mark-pink); }
-[data-hubble-editor] .piper-question {
-	text-decoration: underline dashed var(--piper-claude);
-	text-decoration-thickness: 1.5px;
-	text-underline-offset: 3px;
-	cursor: default;
-}
 
 .piper-selbar {
 	position: absolute;

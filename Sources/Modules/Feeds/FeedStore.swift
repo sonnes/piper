@@ -238,13 +238,6 @@ public final class FeedStore {
         return read([:]) { try $0.unreadCounts() }
     }
 
-    /// The count of unread articles of subscribed feeds that are not Off, from
-    /// more than the days before now.
-    public func olderUnreadCount(days: Int, now: Date = Date()) -> Int {
-        _ = revision
-        return read(0) { try $0.olderUnreadCount(before: now.addingTimeInterval(-Double(days) * 86_400)) }
-    }
-
     /// Runs retention pruning on the underlying database.
     @discardableResult
     public func prune(now: Date = Date()) -> PruneResult? {

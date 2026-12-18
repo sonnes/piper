@@ -1,7 +1,7 @@
 import { getActiveEditor } from "@hubble.md/ui";
 import { createRoot } from "react-dom/client";
 import { App } from "./App";
-import { type OpenRequest, type PageNote, send, type Theme } from "./bridge";
+import { type OpenRequest, send, type Theme } from "./bridge";
 import { EMBED_CHANGED_EVENT } from "./EmbedNode";
 import { errorFilter } from "./errorReports";
 import { lossyFeatures } from "./lossGuard";
@@ -47,11 +47,6 @@ const piper = {
 	/** Scrolls to a heading of the open file, after the editor shows the file. */
 	scrollTo(anchor: string) {
 		setState({ scroll: { anchor, seq: (getState().scroll?.seq ?? 0) + 1 } });
-	},
-
-	/** The margin notes of the open file: notes, questions, and answers. */
-	setNotes(notes: PageNote[]) {
-		setState({ notes });
 	},
 
 	theme(theme: Theme) {

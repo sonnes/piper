@@ -473,14 +473,12 @@ final class PaperDeskTests: XCTestCase {
         let desk = PaperDesk(model: model, defaults: defaults)
         defer { desk.hide() }
         desk.paper.choose(.feeds)
-        desk.paper.today.query = "fictional"
         XCTAssertNil(desk.paper.composerRequest)
 
         desk.newCapture()
         XCTAssertTrue(desk.isVisible)
         XCTAssertEqual(desk.paper.state.tab, .today)
         XCTAssertEqual(desk.paper.currentFolder, .today)
-        XCTAssertEqual(desk.paper.today.query, "")
         let first = try XCTUnwrap(desk.paper.composerRequest)
 
         desk.newCapture()

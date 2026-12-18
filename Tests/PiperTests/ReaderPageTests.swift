@@ -39,6 +39,17 @@ final class ReaderPageTests: XCTestCase {
         window.close()
     }
 
+    /// Before the fix, the page called a function that did not exist, so a
+    /// failed load showed an empty page in place of its message.
+    func testAFailedLoadShowsItsMessage() async throws {
+        _ = try await view.evaluateJavaScript("""
+        window.piper.message("Cannot Read Article", "The site refused the request.")
+        """)
+        let title = try await view.evaluateJavaScript("document.querySelector('#article .message b')?.textContent ?? ''") as? String
+        XCTAssertEqual(title, "Cannot Read Article")
+        XCTAssertFalse(messages.received.contains { $0["action"] as? String == "error" })
+    }
+
     func testALetterThatThePageDoesNotUseGoesToThePaper() async throws {
         _ = try await view.evaluateJavaScript("""
         document.body.dispatchEvent(new KeyboardEvent('keydown', { key: 't', bubbles: true }))

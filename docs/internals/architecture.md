@@ -136,8 +136,6 @@ Two types conform to `NodeSource`, and `NodeRouter` sends each `NodeID` to one o
 
 `TodayModel` holds the verbs that act on a `TodayItem`, a note or an article: `toggleRead`, `toggleFavorite`, `file(_:to:)`, `ask`, `copy`, `delete`, `hideInToday`, `setFeedInToday`, `renameFeed`, and `unsubscribe`. Each verb puts its changes in one undo group. `offerUndo(_:)` shows Undo on the feed paper for `TodayModel.undoSeconds`, or in the toast while the feed paper is behind. `FileTarget` lists the places of Move To: the folders of Notes, the disk folders, and the Markdown files of the active folder. Move To runs in the command palette and calls `file(_:to:)` for a note or an article. For a file on disk, `CommandRunner` moves the file.
 
-`TodayModel.list(lens:folder:now:)` and `TodayListBuilder` build a list of notes and articles in day groups. The feed paper does not show this list. Only `TodayModelTests` read it.
-
 ### Reader Papers
 
 `PaperDesk.open(_:)` is the one way to open a paper. A `PaperItem` names the item: a note, an article, the file, a session, a new session in a folder, or a browser page. A view finds the desk in the SwiftUI environment, as `paperDesk`. A model gets one `open(PaperItem)` function in its `init`, from `AppModel.papers`. This `PaperOpener` exists before the desk, and `PaperDesk` sets its handler. `ArticleActions`, `AgentSettings`, `Send`, and `FileEditor` open papers this way. `AgentSettings.openDraft(text:folder:)` is the one way to open a draft session. Send to Agent and Send use it.
@@ -410,7 +408,6 @@ A release build has no QA mode.
 | [ReadingAppearance.swift](../../Sources/Piper/ReadingAppearance.swift) | Reading themes, fonts, and appearance, and `ReadingSettings`, the four reading preferences with their defaults |
 | [SharedViews.swift](../../Sources/Piper/SharedViews.swift) | `IconButton`, `Rule`, `EmptyPane`, and `PickRow`, which views in several folders use |
 | [WikiWorkspace.swift](../../Sources/Piper/WikiWorkspace.swift) | Navigation history and link resolution |
-| [WikiMarkdown.swift](../../Sources/Piper/WikiMarkdown.swift) | The blocks of a Markdown file |
 | [QAHooks.swift](../../Sources/Piper/QAHooks.swift) | QA mode: no activation, and scripts in the editor page |
 | [Modules/PiperDatabase/](../../Sources/Modules/PiperDatabase) | The schema, the queries, the prune, and the migration |
 | [Modules/Notes/](../../Sources/Modules/Notes) | The notes store, link rules, and capture text helpers |

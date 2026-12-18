@@ -1,12 +1,12 @@
 import { describe, expect, it } from "vitest";
-import type { OpenRequest, Outgoing, PageNote, Theme } from "../src/bridge";
+import type { OpenRequest, Outgoing, Theme } from "../src/bridge";
 import calls from "./fixtures/editor-calls.json";
 import messages from "./fixtures/editor-messages.json";
 import { type Json, values } from "./json";
 
 // Swift tests decode `editor-messages.json` and encode `editor-calls.json`.
 messages satisfies Json<Outgoing>[];
-calls satisfies { open: Json<OpenRequest>; themes: Json<Theme>[]; notes: Json<PageNote>[] };
+calls satisfies { open: Json<OpenRequest>; themes: Json<Theme>[] };
 
 const actions = values<Outgoing["action"]>({
 	ready: true,
@@ -43,12 +43,6 @@ describe("editor calls", () => {
 		);
 		expect(new Set(calls.themes.map((theme) => theme.appearance))).toEqual(
 			values<Theme["appearance"]>({ System: true, Light: true, Dark: true }),
-		);
-	});
-
-	it("have a note sample for each kind of note", () => {
-		expect(new Set(calls.notes.map((note) => note.kind))).toEqual(
-			values<PageNote["kind"]>({ highlight: true, note: true, question: true }),
 		);
 	});
 });

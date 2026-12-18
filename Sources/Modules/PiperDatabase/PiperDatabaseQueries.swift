@@ -316,43 +316,6 @@ public extension PiperDatabase {
             counts[text(statement, 0)] = Int(sqlite3_column_int(statement, 1))
         }
     }
-
-    func olderUnreadCount(before date: Date, excludingFeedID: String? = nil) throws -> Int {
-        let sql: String
-        if excludingFeedID != nil {
-            sql = """
-            SELECT COUNT(*)
-            FROM articles a
-            JOIN feeds f ON f.id = a.feed_id
-            LEFT JOIN statuses s ON s.article_id = a.article_id
-            WHERE COALESCE(s.state, 'unread') = 'unread'
-              AND f.mode != 'off'
-              AND a.feed_id != ?
-              AND COALESCE(a.date_published, s.date_arrived, 0) < ?
-            """
-        } else {
-            sql = """
-            SELECT COUNT(*)
-            FROM articles a
-            JOIN feeds f ON f.id = a.feed_id
-            LEFT JOIN statuses s ON s.article_id = a.article_id
-            WHERE COALESCE(s.state, 'unread') = 'unread'
-              AND f.mode != 'off'
-              AND COALESCE(a.date_published, s.date_arrived, 0) < ?
-            """
-        }
-        let statement = try prepare(sql)
-        defer { sqlite3_finalize(statement) }
-        if let excludingFeedID {
-            bind(excludingFeedID, at: 1, in: statement)
-            sqlite3_bind_double(statement, 2, date.timeIntervalSince1970)
-        } else {
-            sqlite3_bind_double(statement, 1, date.timeIntervalSince1970)
-        }
-        let code = sqlite3_step(statement)
-        guard code == SQLITE_ROW else { throw failure("reading older unread count") }
-        return Int(sqlite3_column_int(statement, 0))
-    }
 }
 
 // MARK: - Statuses

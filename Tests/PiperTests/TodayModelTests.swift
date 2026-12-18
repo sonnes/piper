@@ -42,6 +42,11 @@ final class TodayModelTests: XCTestCase {
         return .article(article, feed: model.feeds.feed(article.feedID))
     }
 
+    /// The count of unread articles that Today shows.
+    private func todayUnread() -> Int {
+        model.feeds.todayUnreadCount(days: DatabaseSource.todayArticleDays)
+    }
+
     private func stored(_ item: TodayItem) -> Note? {
         item.note.flatMap { model.notes.note(id: $0.id) }
     }
@@ -60,14 +65,14 @@ final class TodayModelTests: XCTestCase {
     /// Hide in Today turns the feed off, so its articles leave Today, and offers Undo.
     func testHideInTodayTurnsTheFeedOffWithUndo() throws {
         let feed = "https://f.example/feed"
-        XCTAssertEqual(today.list(lens: .all).groups.flatMap(\.items).count, 2)
+        XCTAssertEqual(todayUnread(), 2)
         today.hideInToday(feed: feed)
         XCTAssertEqual(model.feeds.feed(feed)?.mode, .off)
         XCTAssertEqual(today.undo?.message, "Hid Fieldstone Weekly in Today")
-        XCTAssertTrue(today.list(lens: .all).groups.isEmpty)
+        XCTAssertEqual(todayUnread(), 0)
         today.runUndo()
         XCTAssertEqual(model.feeds.feed(feed)?.mode, .on)
-        XCTAssertEqual(today.list(lens: .all).groups.flatMap(\.items).count, 2)
+        XCTAssertEqual(todayUnread(), 2)
     }
 
     // MARK: - Link Notes
@@ -332,45 +337,6 @@ final class TodayModelTests: XCTestCase {
                                         folders: ["Harbor"], files: files, query: "harb")
         XCTAssertEqual(search, [.noteFolder("Harbor"), .folder(root: "/n/Talks", folder: "Harbor"),
                                 .file("Harbor/plan.markdown"), .file("Harbor/talk.md")])
-    }
-
-    // MARK: - List & Counts
-
-    func testTheListIsBuiltAgainOnlyWhenAnInputChanges() throws {
-        let first = today.list(lens: .all)
-        let builds = today.builds
-        today.select(first.order[0])
-        today.move(1, extending: true, in: today.list(lens: .all).order)
-        _ = today.list(lens: .all)
-        XCTAssertEqual(today.builds, builds)
-        _ = try note("Crane 3 is down")
-        XCTAssertEqual(today.list(lens: .all).groups.flatMap(\.items).count, 3)
-        XCTAssertEqual(today.builds, builds + 1)
-        _ = today.list(lens: .notes)
-        today.query = "crane"
-        _ = today.list(lens: .notes)
-        XCTAssertEqual(today.builds, builds + 3)
-    }
-
-    func testTheCountsTrackNotesAndFavorites() throws {
-        _ = try note("Crane 3 is down")
-        _ = try note("Harbor note", folder: "Harbor")
-        _ = try model.notes.saveLink(url: try XCTUnwrap(URL(string: "https://example.com/saved")), title: "Saved")
-        today.toggleFavorite([try article("one")])
-        let counts = today.counts()
-        XCTAssertEqual(counts.lenses[.notes], 3)
-        XCTAssertEqual(counts.lenses[.favorites], 1)
-        XCTAssertEqual(counts.folders["Notes"], 2)
-        XCTAssertEqual(counts.folders["Harbor"], 1)
-        XCTAssertEqual(counts.open, 3)
-    }
-
-    func testAnOpenedArticleStaysUntilTheListShowsAgain() throws {
-        today.open(article: "one")
-        model.articleActions.setRead(true, ids: ["one"], undoable: false)
-        XCTAssertTrue(today.list(lens: .all).order.contains(.article("one")))
-        today.resetKeeping()
-        XCTAssertFalse(today.list(lens: .all).order.contains(.article("one")))
     }
 
     // MARK: - Selection & Copy

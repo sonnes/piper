@@ -53,26 +53,6 @@ struct UndoOffer: Identifiable {
     let message: String
 }
 
-/// What the list of Today shows.
-struct TodayList {
-    let groups: [TodayGroup]
-    let counts: TodayCounts
-    let order: [TodayItem.Ref]
-    let items: [TodayItem.Ref: TodayItem]
-
-    init(groups: [TodayGroup], counts: TodayCounts) {
-        self.groups = groups
-        self.counts = counts
-        let rows = groups.flatMap(\.items)
-        order = rows.map(\.id)
-        items = Dictionary(rows.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
-    }
-
-    func rows(_ refs: Set<TodayItem.Ref>) -> [TodayItem] {
-        order.filter(refs.contains).compactMap { items[$0] }
-    }
-}
-
 /// The state of Today and the verbs of its rows.
 @MainActor @Observable
 final class TodayModel {
@@ -84,19 +64,10 @@ final class TodayModel {
     var selection: Set<TodayItem.Ref> = []
     var anchor: TodayItem.Ref?
     var multiple = false
-    var query = ""
-    /// Read articles kept visible until the list reloads on appear or scope change.
-    private(set) var keeping: Set<String> = []
     var undo: UndoOffer?
     /// True while the feed paper shows the Undo of `undo`. Else Undo goes to the toast. `FeedPaperModel` sets it.
     @ObservationIgnored var showsUndo: () -> Bool = { true }
-    var filing: [TodayItem] = []
     @ObservationIgnored private var undoTimer: Timer?
-    @ObservationIgnored private(set) var builds = 0
-    @ObservationIgnored private var inputCache: (key: InputKey, value: TodayListBuilder.Input)?
-    @ObservationIgnored private var listCache: (key: ListKey, value: TodayList)?
-    @ObservationIgnored private var countsCache: (key: CountsKey, value: TodayCounts)?
-    @ObservationIgnored private var olderCache: (key: OlderKey, value: Bool)?
 
     private var notes: NotesStore { model.notes }
     private var feeds: FeedStore { model.feeds }
@@ -107,68 +78,6 @@ final class TodayModel {
 
     init(model: AppModel) {
         self.model = model
-    }
-
-    // MARK: - List
-
-    func list(lens: TodayLens, folder: String? = nil, now: Date = Date()) -> TodayList {
-        let key = ListKey(input: inputKey, lens: lens, folder: folder, query: query, day: Calendar.current.startOfDay(for: now))
-        if let listCache, listCache.key == key { return listCache.value }
-        let built = build(lens: lens, folder: folder, query: query, now: now)
-        let value = TodayList(groups: built.groups, counts: built.counts)
-        listCache = (key, value)
-        return value
-    }
-
-    func counts(now: Date = Date()) -> TodayCounts {
-        let key = CountsKey(input: inputKey, day: Calendar.current.startOfDay(for: now))
-        if let countsCache, countsCache.key == key { return countsCache.value }
-        let counts: TodayCounts
-        if let listCache, listCache.key.counts == key, listCache.key.folder == nil, listCache.key.query.isEmpty {
-            counts = listCache.value.counts
-        } else {
-            counts = build(lens: .all, folder: nil, query: "", now: now).counts
-        }
-        countsCache = (key, counts)
-        return counts
-    }
-
-    func hasOlderUnread(now: Date = Date()) -> Bool {
-        let key = OlderKey(feeds: feeds.revision, day: Calendar.current.startOfDay(for: now))
-        if let olderCache, olderCache.key == key { return olderCache.value }
-        let value = feeds.olderUnreadCount(days: TodayListBuilder.articleDays, now: now) > 0
-        olderCache = (key, value)
-        return value
-    }
-
-    func open(article id: String) {
-        if !keeping.contains(id) { keeping.insert(id) }
-    }
-
-    func resetKeeping() {
-        if !keeping.isEmpty { keeping.removeAll() }
-    }
-
-    private var inputKey: InputKey {
-        InputKey(feeds: feeds.revision, notes: notes.revision, keeping: keeping)
-    }
-
-    private func build(lens: TodayLens, folder: String?, query: String, now: Date) -> (groups: [TodayGroup], counts: TodayCounts) {
-        builds += 1
-        return TodayListBuilder.build(input(), lens: lens, folder: folder, query: query, now: now)
-    }
-
-    private func input() -> TodayListBuilder.Input {
-        let key = inputKey
-        if let inputCache, inputCache.key == key { return inputCache.value }
-        let value = TodayListBuilder.Input(
-            notes: notes.all(),
-            unreadArticles: feeds.articles(.allUnread, keeping: keeping),
-            favoriteArticles: feeds.articles(.favorites),
-            feeds: feeds.feeds
-        )
-        inputCache = (key, value)
-        return value
     }
 
     // MARK: - Selection
@@ -505,35 +414,5 @@ final class TodayModel {
 
     static func count(_ value: Int) -> String {
         value == 1 ? "1 item" : "\(value) items"
-    }
-}
-
-// MARK: - Keys
-
-private extension TodayModel {
-    struct InputKey: Equatable {
-        let feeds: Int
-        let notes: Int
-        let keeping: Set<String>
-    }
-
-    struct ListKey: Equatable {
-        let input: InputKey
-        let lens: TodayLens
-        let folder: String?
-        let query: String
-        let day: Date
-
-        var counts: CountsKey { CountsKey(input: input, day: day) }
-    }
-
-    struct OlderKey: Equatable {
-        let feeds: Int
-        let day: Date
-    }
-
-    struct CountsKey: Equatable {
-        let input: InputKey
-        let day: Date
     }
 }

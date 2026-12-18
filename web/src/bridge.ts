@@ -31,26 +31,6 @@ export type Theme = {
 	background: { light: string; dark: string };
 };
 
-/** A margin note from Piper. The fields match `ReaderPageNote` in Swift, which leaves out each nil field. */
-export type PageNote = {
-	id: string;
-	kind: "highlight" | "note" | "question";
-	color: string;
-	/** The block of the mark. -1 means that the text no longer holds the quote. */
-	block: number;
-	offset: number;
-	length: number;
-	quote: string;
-	comment: string;
-	origin: string;
-	label: string;
-	turns: { question?: string; answer: string }[];
-	pending: boolean;
-	failure?: string;
-	agent: string;
-	tools: string;
-};
-
 export type Anchor = { quote: string; block: number; offset: number };
 
 /** An action of the selection bar. `EditorMessage` in Swift decodes it. */

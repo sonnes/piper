@@ -2,19 +2,17 @@
 // Sources/Piper/Resources/reader.html. A highlight goes into the file. Capture
 // saves the selected text as a note in Piper.
 
-import { Extension } from "@tiptap/core";
 import type { Node as PMNode } from "@tiptap/pm/model";
-import { type EditorState, Plugin, PluginKey } from "@tiptap/pm/state";
-import { Decoration, DecorationSet } from "@tiptap/pm/view";
+import type { EditorState } from "@tiptap/pm/state";
 import type { Editor } from "@tiptap/core";
 import { useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
-import { type Anchor, type PageNote, send } from "./bridge";
+import { type Anchor, send } from "./bridge";
 
 /** A run of the text of a block. A gap separates two paragraphs of one block, or stands for a line break. */
 type Segment = { pos: number; text: string; gap: boolean };
 
-/** One block of a note anchor. `WikiMarkdown.textBlocks` in Swift counts the same blocks. */
+/** One block of the text, for the anchor of a selection. */
 type TextBlock = { kind: string; text: string; segments: Segment[] };
 
 const LISTS = new Set(["bulletList", "orderedList"]);
@@ -89,19 +87,6 @@ export function textBlocks(doc: PMNode): TextBlock[] {
 	return blocks;
 }
 
-/** The document position of an offset in a block. A start lies after a gap, and an end lies before it. */
-function position(block: TextBlock, offset: number, isEnd: boolean) {
-	let rest = offset;
-	for (const segment of block.segments) {
-		if (rest < segment.text.length || (isEnd && rest === segment.text.length)) {
-			return segment.gap ? segment.pos : segment.pos + rest;
-		}
-		rest -= segment.text.length;
-	}
-	const last = block.segments.at(-1);
-	return last ? last.pos + (last.gap ? 0 : last.text.length) : 0;
-}
-
 function offsetOf(block: TextBlock, pos: number) {
 	let offset = 0;
 	for (const segment of block.segments) {
@@ -115,34 +100,6 @@ function offsetOf(block: TextBlock, pos: number) {
 function end(block: TextBlock) {
 	const last = block.segments.at(-1);
 	return last ? last.pos + (last.gap ? 0 : last.text.length) : -1;
-}
-
-/**
- * The document range of a note. The stored block and offset win when they
- * still hold the quote. If not, the first match in the stored block wins, then
- * the first match in the document. `NoteAnchor.locate` in Swift has the same
- * order, and then also looks for a quote that spans blocks. This function does
- * not, so such a note gets no mark in the editor.
- */
-export function findQuote(doc: PMNode, anchor: Anchor): { from: number; to: number } | null {
-	const { quote } = anchor;
-	if (!quote) return null;
-	const blocks = textBlocks(doc);
-	const range = (block: TextBlock, at: number) => ({
-		from: position(block, at, false),
-		to: position(block, at + quote.length, true),
-	});
-	const stored = blocks[anchor.block];
-	if (stored) {
-		if (anchor.offset >= 0 && stored.text.startsWith(quote, anchor.offset)) return range(stored, anchor.offset);
-		const at = stored.text.indexOf(quote);
-		if (at >= 0) return range(stored, at);
-	}
-	for (const block of blocks) {
-		const at = block.text.indexOf(quote);
-		if (at >= 0) return range(block, at);
-	}
-	return null;
 }
 
 /** The quote, the block, and the offset of the selection, clipped to its first block. */
@@ -160,56 +117,15 @@ export function selectedAnchor(state: EditorState): Anchor | null {
 	return { quote, block, offset: start + raw.length - raw.trimStart().length };
 }
 
-type Questions = { notes: PageNote[]; decorations: DecorationSet };
-
-const questionKey = new PluginKey<Questions>("piperQuestions");
-
-function decorations(doc: PMNode, notes: PageNote[]) {
-	const items = notes.flatMap((note) => {
-		const range = findQuote(doc, note);
-		return range ? [Decoration.inline(range.from, range.to, { class: "piper-question", "data-n": note.id })] : [];
-	});
-	return DecorationSet.create(doc, items);
-}
-
-/** Underlines the passage of each question. A transaction with the questions as its meta changes them. */
-export const QuestionMarks = Extension.create({
-	name: "piperQuestions",
-	addProseMirrorPlugins() {
-		return [
-			new Plugin<Questions>({
-				key: questionKey,
-				state: {
-					init: () => ({ notes: [], decorations: DecorationSet.empty }),
-					apply: (tr, value) => {
-						const notes = (tr.getMeta(questionKey) as PageNote[] | undefined) ?? value.notes;
-						if (!tr.docChanged && notes === value.notes) return value;
-						return { notes, decorations: decorations(tr.doc, notes) };
-					},
-				},
-				props: { decorations: (state) => questionKey.getState(state)?.decorations },
-			}),
-		];
-	},
-});
-
 export function ReaderLayer({
 	editor,
 	viewport,
-	notes,
 	editable,
 }: {
 	editor: Editor | null;
 	viewport: HTMLDivElement | null;
-	notes: PageNote[];
 	editable: boolean;
 }) {
-	useEffect(() => {
-		if (!editor || editor.isDestroyed) return;
-		const questions = notes.filter((note) => note.kind === "question");
-		editor.view.dispatch(editor.state.tr.setMeta(questionKey, questions));
-	}, [editor, notes]);
-
 	if (!editor || !viewport) return null;
 	return createPortal(<SelectionBar editor={editor} viewport={viewport} editable={editable} />, viewport);
 }

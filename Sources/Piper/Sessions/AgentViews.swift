@@ -73,63 +73,6 @@ extension SessionStateChip {
     }
 }
 
-/// The state of the last session of a note or a page, as a button.
-///
-/// A finished session opens the file it wrote. Any other session opens its
-/// transcript, where the reader answers a card or reads why it failed.
-struct RunBadge: View {
-    let session: AgentSession
-    let open: () -> Void
-
-    private var help: String {
-        let name = session.command.map { "/" + $0.name } ?? "The session"
-        if session.blocks.isEmpty { return "Edit the draft in " + session.folderName }
-        switch session.state {
-        case .waiting: return "\(name) waits for another session to finish"
-        case .running: return session.lastStep ?? "\(name) is running in \(session.folderName)"
-        case .needsYou: return "\(name) waits for your answer in \(session.folderName)"
-        case .idle: return session.primaryFile.map { "Open \($0)" } ?? "Show the session"
-        case .failed: return session.failure ?? "The session failed"
-        }
-    }
-
-    var body: some View {
-        Button(action: open) {
-            SessionStateChip(session: session).contentShape(Capsule())
-        }
-        .buttonStyle(.plain)
-        .fixedSize()
-        .help(help)
-        .accessibilityLabel("\(session.blocks.isEmpty ? "Draft" : session.state.label): \(help)")
-    }
-}
-
-// MARK: Sending
-
-/// The folders and their skills, as menu items. Each item runs one skill.
-struct SendMenuItems: View {
-    let skills: SkillFolders
-    let send: (SkillFolders.Action) -> Void
-
-    var body: some View {
-        ForEach(skills.folders) { folder in
-            Section(folder.name) {
-                ForEach(folder.skills, id: \.name) { skill in
-                    Button {
-                        send(SkillFolders.Action(folder: folder, skill: skill))
-                    } label: {
-                        Text("/" + skill.name)
-                        if !skill.summary.isEmpty { Text(skill.summary) }
-                    }
-                }
-            }
-        }
-        if skills.folders.isEmpty {
-            Text("No folder has Claude skills")
-        }
-    }
-}
-
 // MARK: Composer
 
 /// The skills that match the command the reader is typing.

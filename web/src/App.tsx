@@ -7,11 +7,11 @@ import { createEmbedExtension } from "./EmbedNode";
 import { FootnoteDefinition, FootnoteReference } from "./Footnote";
 import { HighlightMark } from "./HighlightMark";
 import { createImageExtension, handleImageDrop, handleImagePaste } from "./ImageNode";
-import { QuestionMarks, ReaderLayer } from "./ReaderLayer";
+import { ReaderLayer } from "./ReaderLayer";
 import { noteLocalChange, useStore } from "./store";
 
 export function App() {
-	const { doc, notes, scroll } = useStore();
+	const { doc, scroll } = useStore();
 	const [viewport, setViewport] = useState<HTMLDivElement | null>(null);
 	const [editor, setEditor] = useState<Editor | null>(null);
 	const path = doc?.path ?? "";
@@ -22,7 +22,6 @@ export function App() {
 			HighlightMark,
 			FootnoteReference,
 			FootnoteDefinition,
-			QuestionMarks,
 		],
 		[path],
 	);
@@ -86,7 +85,7 @@ export function App() {
 				void send({ action: "link", kind: "wiki", target });
 			}}
 		/>
-		<ReaderLayer editor={editor} viewport={viewport} notes={notes} editable={editable} />
+		<ReaderLayer editor={editor} viewport={viewport} editable={editable} />
 		</>
 	);
 }

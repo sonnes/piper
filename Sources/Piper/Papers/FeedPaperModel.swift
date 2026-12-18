@@ -432,7 +432,6 @@ final class FeedPaperModel {
         if !router.supportsCapture(in: currentFolder) {
             choose(.today)
         }
-        today.query = ""
         today.clearSelection()
         selectedNode = nil
         composerRequest = UUID()
