@@ -36,6 +36,8 @@ final class FileEditor {
     @ObservationIgnored private(set) var loadedEditorPage: EditorPage?
     /// A file to open when the next scan finds it, because a run just wrote it.
     @ObservationIgnored private var pendingDocument: String?
+    /// The last header-only entry of the scan that Piper read whole, and the file it read.
+    @ObservationIgnored private var wholeFileCache: (listed: VaultFile, file: VaultFile)?
     @ObservationIgnored private let agents: AgentSettings
     @ObservationIgnored let messages: Messages
     @ObservationIgnored private let preferences: UserDefaults
@@ -53,9 +55,12 @@ final class FileEditor {
     }
 
     var selectedDocument: String? { workspace.location?.path }
-    /// The open file. A deleted file stays open while the editor holds text that is not on disk.
+    /// The open file, with all of its text. A deleted file stays open while the editor holds text that is not on disk.
     var currentDocument: VaultFile? {
-        library.files.first { $0.id == selectedDocument } ?? selectedDocument.flatMap { editors[$0]?.document }
+        guard let listed = library.files.first(where: { $0.id == selectedDocument }) else {
+            return selectedDocument.flatMap { editors[$0]?.document }
+        }
+        return listed.isHeaderOnly ? wholeFile(listed) : listed
     }
     var editor: EditorSession? { selectedDocument.flatMap { editors[$0] } }
     var editorPage: EditorPage {
@@ -116,7 +121,7 @@ final class FileEditor {
 
     /// Starts an editor session for the open Markdown file, if it has none.
     func beginEdit() {
-        guard let document = currentDocument, document.isMarkdown, document.isText,
+        guard let document = currentDocument, document.isMarkdown, document.isText, !document.isHeaderOnly,
               editors[document.id] == nil else { return }
         editors[document.id] = EditorSession(document: document)
     }
@@ -202,6 +207,14 @@ final class FileEditor {
     private func pruneEditors() {
         let kept = editors.filter { $0.key == selectedDocument || $0.value.hasChanges || $0.value.status == .conflict }
         if kept.count != editors.count { editors = kept }
+    }
+
+    /// Reads the whole text of a file of which the scan kept only the header.
+    private func wholeFile(_ listed: VaultFile) -> VaultFile {
+        if let wholeFileCache, wholeFileCache.listed == listed { return wholeFileCache.file }
+        let file = (try? library.vault.file(listed.id)) ?? listed
+        wholeFileCache = (listed, file)
+        return file
     }
 
     private func refreshFile(of session: EditorSession) {
@@ -293,8 +306,12 @@ extension FileEditor: LibraryDelegate {
         var paths = Set(files.map(\.id))
         for (path, session) in editors {
             if let file = files.first(where: { $0.id == path }) {
-                if (file.text ?? "") != session.baseline { session.diskChanged(in: library.vault) }
-                if !session.hasChanges { session.document = file }
+                // A scan can hold only the header of the file, so its size and date tell of a change.
+                guard file != session.document || (file.text.map { $0 != session.baseline } ?? false) else { continue }
+                session.diskChanged(in: library.vault)
+                if !session.hasChanges {
+                    session.document = file.isHeaderOnly ? (try? library.vault.file(path)) ?? file : file
+                }
             } else if session.hasChanges {
                 // A deleted file stays open while the editor holds text that is not on disk.
                 paths.insert(path)

@@ -48,10 +48,8 @@ struct FolderPaperView: View {
     }
 
     var body: some View {
-        // Observe store revisions so SwiftUI refreshes when database or disk entries change.
-        let _ = (model.notes.revision, model.feeds.revision, model.agents.runner.sessions.count,
-                 model.library.files.count, model.library.folders.count, paper.diskRevision)
-        let nodes = paper.router.children(of: currentFolder)
+        // Each source reads the store it lists, so a change in one store leaves the other folders alone.
+        let nodes = children()
         let groups = Self.group(nodes)
         VStack(alignment: .leading, spacing: 0) {
             header
@@ -77,7 +75,7 @@ struct FolderPaperView: View {
         }
         .onChange(of: currentFolder) { _, _ in
             composing = false
-            paper.listKeys = keys(for: paper.router.children(of: currentFolder))
+            paper.listKeys = keys(for: nodes)
         }
         .onChange(of: nodes.map(\.id)) { _, _ in
             paper.listKeys = keys(for: nodes)
@@ -88,6 +86,12 @@ struct FolderPaperView: View {
         .onAppear {
             paper.listKeys = keys(for: nodes)
         }
+    }
+
+    /// The rows of the current folder. A disk folder reads the disk, so it follows `diskRevision`.
+    private func children() -> [Node] {
+        if case .disk = currentFolder { _ = paper.diskRevision }
+        return paper.router.children(of: currentFolder)
     }
 
     // MARK: - Header
@@ -699,20 +703,20 @@ struct FolderPaperView: View {
         if case .file(let kind) = node.kind {
             switch kind {
             case .article(let id):
-                if let article = model.feeds.article(id) {
-                    RowAction(
-                        symbol: article.read ? "circle.fill" : "circle",
-                        title: article.read ? "Mark as Unread" : "Mark as Read"
-                    ) {
-                        paper.today.toggleRead([.article(article, feed: model.feeds.feed(article.feedID))])
-                    }
-                    RowAction(
-                        symbol: article.isFavorite ? "star.fill" : "star",
-                        title: article.isFavorite ? "Remove Favorite" : "Favorite",
-                        tint: article.isFavorite ? PiperTheme.star : PiperTheme.paperMuted
-                    ) {
-                        paper.today.toggleFavorite([.article(article, feed: model.feeds.feed(article.feedID))])
-                    }
+                // The row knows the state. The action reads the article only when it runs.
+                let read = (node.state ?? .unread) != .unread
+                let favorite = node.state == .fav
+                RowAction(symbol: read ? "circle.fill" : "circle", title: read ? "Mark as Unread" : "Mark as Read") {
+                    guard let article = model.feeds.article(id) else { return }
+                    paper.today.toggleRead([.article(article, feed: model.feeds.feed(article.feedID))])
+                }
+                RowAction(
+                    symbol: favorite ? "star.fill" : "star",
+                    title: favorite ? "Remove Favorite" : "Favorite",
+                    tint: favorite ? PiperTheme.star : PiperTheme.paperMuted
+                ) {
+                    guard let article = model.feeds.article(id) else { return }
+                    paper.today.toggleFavorite([.article(article, feed: model.feeds.feed(article.feedID))])
                 }
             case .note(let id, _):
                 if let note = model.notes.note(id: id) {
@@ -842,10 +846,11 @@ struct FolderPaperView: View {
     private func keys(for nodes: [Node]) -> [PaperKey] {
         let ids = nodes.map(\.id)
         let selected = nodes.first { $0.id == paper.selectedNode }
-        let selectedArticle: Article? = {
-            if case .file(.article(let id)) = selected?.kind { return model.feeds.article(id) }
+        let selectedArticleID: String? = {
+            if case .file(.article(let id)) = selected?.kind { return id }
             return nil
         }()
+        let feeds = model.feeds
         return [
             PaperKey(key: .up, title: "move") {
                 if let next = ids.step(from: paper.selectedNode, by: -1) { paper.selectedNode = next }
@@ -885,7 +890,7 @@ struct FolderPaperView: View {
                     paper.unsubscribe(feed: feedID)
                 }
             }
-        ] + PaperKey.articleKeys(actions: model.articleActions) { selectedArticle }
+        ] + PaperKey.articleKeys(actions: model.articleActions) { selectedArticleID.flatMap(feeds.article) }
     }
 }
 

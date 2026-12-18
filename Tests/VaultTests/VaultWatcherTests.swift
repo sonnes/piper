@@ -35,8 +35,10 @@ final class VaultWatcherTests: XCTestCase {
     func testWatcherCallsTheHandlerOnTheMainQueueAfterAWrite() throws {
         var pending: XCTestExpectation?
         var onMainQueue = false
-        let watcher = VaultWatcher(vault: Vault(path: root.path)) {
+        var reported: [String] = []
+        let watcher = VaultWatcher(vault: Vault(path: root.path)) { paths in
             onMainQueue = Thread.isMainThread
+            reported += paths
             pending?.fulfill()
             pending = nil
         }
@@ -50,11 +52,12 @@ final class VaultWatcherTests: XCTestCase {
         try Data("new\n".utf8).write(to: root.appendingPathComponent("one.md"))
         wait(for: [changed], timeout: 20)
         XCTAssertTrue(onMainQueue)
+        XCTAssertTrue(reported.contains { $0.hasSuffix("/one.md") }, "The handler takes the changed path: \(reported)")
     }
 
     func testStopEndsTheHandlerCalls() throws {
         var pending: XCTestExpectation?
-        let watcher = VaultWatcher(vault: Vault(path: root.path)) { pending?.fulfill() }
+        let watcher = VaultWatcher(vault: Vault(path: root.path)) { _ in pending?.fulfill() }
         watcher.start()
         settle(1.5)
 
@@ -68,7 +71,7 @@ final class VaultWatcherTests: XCTestCase {
 
     func testDeinitWithARunningStreamIsSafe() throws {
         autoreleasepool {
-            let watcher = VaultWatcher(vault: Vault(path: root.path)) {}
+            let watcher = VaultWatcher(vault: Vault(path: root.path)) { _ in }
             watcher.start()
             watcher.start()
         }

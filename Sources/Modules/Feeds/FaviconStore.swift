@@ -1,38 +1,49 @@
+import AppKit
 import Foundation
 import ImageIO
-import Observation
 import PiperCore
 
 /// Finds and keeps the icon of each site, as NetNewsWire does.
 ///
 /// The store reads the icon links of the home page of the site. If the page
 /// names no icon that loads, it tries `/favicon.ico`. It keeps each icon as a
-/// file, so a restart does not fetch it again.
+/// file, so a restart does not fetch it again. It keeps the decoded images of
+/// recent sites in memory, by host.
 @MainActor
-@Observable
 public final class FaviconStore {
 
-    /// The image data of each host that has an icon.
-    public private(set) var icons: [String: Data] = [:]
+    nonisolated static let imageLimit = 256
 
-    @ObservationIgnored private let folder: URL
-    @ObservationIgnored private let session: URLSession
-    /// The search of each host that this launch asked for. A host with no icon waits for the next launch.
-    @ObservationIgnored private var loads: [String: Task<Data?, Never>] = [:]
+    private let folder: URL
+    private let session: URLSession
+    /// The decoded icon of each recent host. The system can drop entries.
+    private let images: NSCache<NSString, NSImage> = {
+        let cache = NSCache<NSString, NSImage>()
+        cache.countLimit = FaviconStore.imageLimit
+        return cache
+    }()
+    /// The searches that run now, by host.
+    private var loads: [String: Task<Data?, Never>] = [:]
+    /// The hosts with no icon. A host with no icon waits for the next launch.
+    private var missing: Set<String> = []
 
     public init(folder: URL? = nil, session: URLSession = .shared) {
         self.folder = folder ?? DataFolder.url.appendingPathComponent("Favicons")
         self.session = session
     }
 
-    /// The icon of the host. If the store has no icon, it starts to look for one,
-    /// and `icons` changes when it finds one. A view asks while it draws, so the
-    /// answer arrives in a later update.
-    public func icon(for host: String) -> Data? {
+    /// The decoded icon of the host, if the store holds it now. Starts no search.
+    public func image(for host: String) -> NSImage? {
+        images.object(forKey: Site(host: host).key as NSString)
+    }
+
+    /// The decoded icon of the host. Reads the kept icon, or looks for one on the site.
+    public func loadImage(for host: String) async -> NSImage? {
         let host = Site(host: host).key
-        if let data = icons[host] { return data }
-        load(host)
-        return nil
+        if let image = images.object(forKey: host as NSString) { return image }
+        guard let data = await load(host).value, let image = NSImage(data: data) else { return nil }
+        images.setObject(image, forKey: host as NSString)
+        return image
     }
 
     /// Reads the kept icon of the host, or looks for one on the site. One
@@ -41,18 +52,18 @@ public final class FaviconStore {
     public func load(_ host: String) -> Task<Data?, Never> {
         let host = Site(host: host).key
         if let task = loads[host] { return task }
-        guard !host.isEmpty else { return Task { nil } }
+        guard !host.isEmpty, !missing.contains(host) else { return Task { nil } }
         let file = folder.appendingPathComponent(host)
         let session = session
         let folder = folder
         let task = Task { () -> Data? in
-            if let data = await Self.readKept(file) {
-                icons[host] = data
-                return data
+            defer { loads[host] = nil }
+            if let data = await Self.readKept(file) { return data }
+            guard let data = await Self.find(host, session: session) else {
+                missing.insert(host)
+                return nil
             }
-            guard let data = await Self.find(host, session: session) else { return nil }
             await Self.keep(data, in: folder, as: file)
-            icons[host] = data
             return data
         }
         loads[host] = task

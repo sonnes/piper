@@ -48,7 +48,7 @@ final class FeedPaperController: NSWindowController, NSWindowDelegate {
 
         let view = FeedPaperView(paper: paper, model: model, window: { [weak window] in window })
             .environment(\.paperDesk, desk)
-            .environment(\.attachReaderPage) { [weak self] in self?.attachedPage = $0 }
+            .environment(\.attachReaderPage, ReaderPageAttacher(owner: ObjectIdentifier(self)) { [weak self] in self?.attachedPage = $0 })
         let hosting = NSHostingView(rootView: view)
         // The window sets its own size. The SwiftUI size would pin it to its content.
         hosting.sizingOptions = []

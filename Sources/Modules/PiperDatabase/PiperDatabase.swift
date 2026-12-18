@@ -197,8 +197,8 @@ public final class PiperDatabase {
     ///
     /// - Deletes `articles` where `statuses.state = 'read'` and `statuses.date_arrived`
     ///   is older than 30 days.
-    /// - Deletes orphan `statuses` where `state = 'read'`, `date_arrived` is older
-    ///   than 90 days, and no matching row exists in `articles`.
+    /// - Deletes orphan `statuses` of any state where `date_arrived` is older
+    ///   than 90 days and no matching row exists in `articles`.
     /// - Deletes `pages` not referenced by any `articles.url` or `notes.url`.
     /// - Keeps only the 500 most recently updated `sessions`.
     /// - Never deletes `notes`.
@@ -222,8 +222,7 @@ public final class PiperDatabase {
 
             let statusesStatement = try prepare("""
             DELETE FROM statuses
-            WHERE state = 'read'
-              AND date_arrived < ?
+            WHERE date_arrived < ?
               AND article_id NOT IN (SELECT article_id FROM articles)
             """)
             defer { sqlite3_finalize(statusesStatement) }
@@ -385,8 +384,8 @@ public final class PiperDatabase {
             ON articles (feed_id, date_published, article_id);
         CREATE INDEX IF NOT EXISTS articles_search_rowid
             ON articles (search_rowid);
-        CREATE INDEX IF NOT EXISTS statuses_state
-            ON statuses (state);
+        CREATE INDEX IF NOT EXISTS statuses_state_arrived
+            ON statuses (state, date_arrived DESC);
 
         CREATE TABLE IF NOT EXISTS suggestions (
             host     TEXT PRIMARY KEY,
@@ -467,6 +466,7 @@ public final class PiperDatabase {
             addedColumn = true
         }
         try execute("CREATE INDEX IF NOT EXISTS notes_url ON notes (url)")
+        try execute("DROP INDEX IF EXISTS statuses_state")
 
         let currentVersion = try metaValue(for: "schema_version").flatMap(Int.init)
         guard addedColumn || (currentVersion != nil && currentVersion! < 2) else { return }

@@ -10,8 +10,11 @@ public final class NotesStore {
 
     // MARK: - Properties
 
-    public private(set) var notes: [Note] = []
+    public private(set) var notes: [Note] = [] {
+        didSet { notesByID = Dictionary(notes.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first }) }
+    }
     public private(set) var revision = 0
+    @ObservationIgnored private var notesByID: [String: Note] = [:]
     public let undoManager: UndoManager
     @ObservationIgnored public var reportUndoError: (@MainActor (Error) -> Void)?
     @ObservationIgnored private let database: PiperDatabase?
@@ -52,7 +55,7 @@ public final class NotesStore {
 
     public func note(id: String) -> Note? {
         _ = revision
-        return notes.first { $0.id == id }
+        return notesByID[id]
     }
 
     public func folders() -> [String] {

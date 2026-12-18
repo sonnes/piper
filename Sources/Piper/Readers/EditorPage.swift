@@ -339,11 +339,8 @@ struct EditorPane: NSViewRepresentable {
         case .opened: break
         }
         let hasTitle = document.body.trimmingCharacters(in: .whitespacesAndNewlines).hasPrefix("# ")
-        let targets = files.library.files.filter(\.isMarkdown).map { file in
-            EditorOpenRequest.WikiTarget(path: file.id, target: (file.id as NSString).deletingPathExtension, title: file.title)
-        }
         return EditorOpenRequest(path: session.path, text: session.text,
-                                 mode: source ? "source" : "rich", wikiTargets: targets,
+                                 mode: source ? "source" : "rich", wikiTargets: files.library.wikiTargets,
                                  header: byline.joined(separator: " · "), title: hasTitle ? nil : document.title)
     }
 }

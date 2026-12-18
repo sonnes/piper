@@ -143,6 +143,31 @@ final class DatabaseSourceTests: XCTestCase {
         XCTAssertFalse(tracked.children(of: .feedsUnread).contains { $0.id == .article("a-recent") || $0.id == .article("a-old") })
     }
 
+    func testTodayCountMatchesTheRowsOfToday() throws {
+        XCTAssertEqual(source.todayCount(), 1)
+        XCTAssertEqual(source.todayCount(), source.children(of: .today).count)
+
+        let link = try notes.saveLink(url: XCTUnwrap(URL(string: "https://example.com/count")), title: "Count").note
+        let draft = try notes.add(title: "Draft", body: "Text", folder: "Notes")
+        feeds.setArticleState(.read, ids: ["a-recent"])
+        let open: Set<PaperItem> = [.article("a-recent"), .note(link.id), .note(draft.id)]
+        let tracked = DatabaseSource(notes: notes, feeds: feeds, sessions: runner,
+                                     now: { [fixedNow] in fixedNow },
+                                     keptUnread: { ["a-recent"] },
+                                     openPapers: { open })
+        XCTAssertEqual(tracked.todayCount(), 3)
+        XCTAssertEqual(tracked.todayCount(), tracked.children(of: .today).count)
+    }
+
+    func testNoteLookupFollowsEachChange() throws {
+        let note = try notes.add(title: "Lookup", body: "First", folder: "Notes")
+        XCTAssertEqual(notes.note(id: note.id)?.body, "First")
+        try notes.update(id: note.id, body: "Second")
+        XCTAssertEqual(notes.note(id: note.id)?.body, "Second")
+        try notes.delete(id: note.id)
+        XCTAssertNil(notes.note(id: note.id))
+    }
+
     func testTodayGroupsCurrentReadingAndIncompleteWithoutDuplicates() throws {
         let plain = try notes.add(title: "Draft", body: "Text", folder: "Notes")
         let closed = try notes.add(title: "Closed", body: "Hidden", folder: "Notes")

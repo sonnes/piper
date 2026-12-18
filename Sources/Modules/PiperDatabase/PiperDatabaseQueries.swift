@@ -167,6 +167,7 @@ public extension PiperDatabase {
     }
 
     /// Upserts a batch of articles inside one transaction without overwriting existing statuses.
+    /// An article that matches its stored row keeps the row and its search entry as they are.
     /// Returns the number of articles that were not already in `articles`.
     @discardableResult
     func insertOrUpdateArticles(
@@ -177,16 +178,28 @@ public extension PiperDatabase {
     ) throws -> Int {
         guard !articles.isEmpty else { return 0 }
         return try transaction {
+            let lookup = try prepare("SELECT \(Self.articleColumns) FROM articles a WHERE a.article_id = ?")
+            defer { sqlite3_finalize(lookup) }
+            let upsert = try prepare(Self.upsertArticleSQL)
+            defer { sqlite3_finalize(upsert) }
+            let status = try prepare(Self.ensureStatusSQL)
+            defer { sqlite3_finalize(status) }
             var added = 0
             for article in articles {
-                let exists = try articleExists(id: article.articleID)
-                try saveArticle(
-                    article,
-                    initialState: initialState,
-                    dateArrived: dateArrived,
-                    indexInSearch: indexInSearch
-                )
-                if !exists { added += 1 }
+                let stored = try storedArticle(article.articleID, with: lookup)
+                if stored == nil { added += 1 }
+                let changed = stored.map { !Self.sameContent($0, article) } ?? true
+                if changed {
+                    sqlite3_reset(upsert)
+                    bindArticle(article, to: upsert)
+                    try step(upsert, context: "saving article")
+                }
+                sqlite3_reset(status)
+                bindStatus(article.articleID, state: initialState, dateArrived: dateArrived, to: status)
+                try step(status, context: "inserting default status")
+                if changed && indexInSearch {
+                    try indexArticle(article)
+                }
             }
             return added
         }
@@ -236,47 +249,53 @@ public extension PiperDatabase {
         keeping: Set<String> = [],
         limit: Int? = nil
     ) throws -> [ArticleWithStatus] {
-        var clauses: [String] = []
-        var arguments: [String] = []
-        if let feedID {
-            clauses.append("a.feed_id = ?")
-            arguments.append(feedID)
-        }
-        if let state {
-            clauses.append("COALESCE(s.state, 'unread') = ?")
-            arguments.append(state.rawValue)
-        }
-        if let excludingFeedID {
-            clauses.append("a.feed_id != ?")
-            arguments.append(excludingFeedID)
-        }
-        var condition = clauses.isEmpty ? "1 = 1" : clauses.joined(separator: " AND ")
-        if !keeping.isEmpty {
-            let placeholders = Array(repeating: "?", count: keeping.count).joined(separator: ", ")
-            condition = "(\(condition)) OR a.article_id IN (\(placeholders))"
-            arguments += keeping.sorted()
-        }
-        let limitClause = limit.map { " LIMIT \(max(0, $0))" } ?? ""
+        try articleRows(
+            columns: Self.articleColumns, feedID: feedID, state: state,
+            excludingFeedID: excludingFeedID, keeping: keeping, limit: limit
+        )
+    }
+
+    /// Reads the rows of an article list: the same rows as `articlesWithStatus`, without
+    /// `summary`, `content_html`, `content_text`, `authors`, and `attachments`.
+    func articleListWithStatus(
+        feedID: String? = nil,
+        state: ArticleState? = nil,
+        keeping: Set<String> = [],
+        limit: Int? = nil
+    ) throws -> [ArticleWithStatus] {
+        try articleRows(
+            columns: Self.articleListColumns, feedID: feedID, state: state,
+            excludingFeedID: nil, keeping: keeping, limit: limit
+        )
+    }
+
+    /// The count of articles that Today lists: unread articles, and the articles of `keeping`,
+    /// of feeds in mode `on`, from `date` or later, without the articles of `excluding`.
+    func todayUnreadCount(since date: Date, keeping: Set<String> = [], excluding: Set<String> = []) throws -> Int {
+        let keptClause = keeping.isEmpty ? "" : " OR s.article_id IN (\(Self.placeholders(keeping.count)))"
+        let excludedClause = excluding.isEmpty ? "" : " AND s.article_id NOT IN (\(Self.placeholders(excluding.count)))"
         let statement = try prepare("""
-        SELECT a.article_id, a.feed_id, a.unique_id, a.title, a.summary, a.content_html, a.content_text,
-               a.url, a.image_url, a.authors, a.attachments, a.date_published, a.date_modified, a.search_rowid,
-               COALESCE(s.state, 'unread'), COALESCE(s.date_arrived, a.date_published, 0)
-        FROM articles a
-        LEFT JOIN statuses s ON s.article_id = a.article_id
-        WHERE \(condition)
-        ORDER BY COALESCE(a.date_published, s.date_arrived, 0) DESC, a.rowid\(limitClause)
+        SELECT COUNT(*)
+        FROM statuses s
+        JOIN articles a ON a.article_id = s.article_id
+        JOIN feeds f ON f.id = a.feed_id
+        WHERE (s.state = 'unread'\(keptClause))
+          AND f.mode = 'on'
+          AND COALESCE(a.date_published, s.date_arrived) >= ?\(excludedClause)
         """)
         defer { sqlite3_finalize(statement) }
-        for (index, argument) in arguments.enumerated() {
-            bind(argument, at: Int32(index + 1), in: statement)
+        var index: Int32 = 1
+        for id in keeping.sorted() {
+            bind(id, at: index, in: statement)
+            index += 1
         }
-        var result: [ArticleWithStatus] = []
-        while true {
-            let code = sqlite3_step(statement)
-            if code == SQLITE_DONE { return result }
-            guard code == SQLITE_ROW else { throw failure("reading articles with status") }
-            result.append(try articleWithStatusRow(statement))
+        sqlite3_bind_double(statement, index, date.timeIntervalSince1970)
+        for id in excluding.sorted() {
+            index += 1
+            bind(id, at: index, in: statement)
         }
+        guard sqlite3_step(statement) == SQLITE_ROW else { throw failure("reading Today unread count") }
+        return Int(sqlite3_column_int(statement, 0))
     }
 
     func articleCounts(since date: Date) throws -> [String: Int] {
@@ -733,28 +752,40 @@ public extension PiperDatabase {
 
 private extension PiperDatabase {
 
+    static let upsertArticleSQL = """
+    INSERT INTO articles (
+        article_id, feed_id, unique_id, title, summary, content_html, content_text,
+        url, image_url, authors, attachments, date_published, date_modified, search_rowid
+    )
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+    ON CONFLICT(article_id) DO UPDATE SET
+        feed_id = excluded.feed_id,
+        unique_id = excluded.unique_id,
+        title = excluded.title,
+        summary = excluded.summary,
+        content_html = excluded.content_html,
+        content_text = excluded.content_text,
+        url = excluded.url,
+        image_url = excluded.image_url,
+        authors = excluded.authors,
+        attachments = excluded.attachments,
+        date_published = excluded.date_published,
+        date_modified = excluded.date_modified
+    """
+
+    static let ensureStatusSQL = """
+    INSERT OR IGNORE INTO statuses (article_id, state, date_arrived)
+    VALUES (?, ?, ?)
+    """
+
     func upsertArticleRow(_ article: ArticleRecord) throws {
-        let statement = try prepare("""
-        INSERT INTO articles (
-            article_id, feed_id, unique_id, title, summary, content_html, content_text,
-            url, image_url, authors, attachments, date_published, date_modified, search_rowid
-        )
-        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-        ON CONFLICT(article_id) DO UPDATE SET
-            feed_id = excluded.feed_id,
-            unique_id = excluded.unique_id,
-            title = excluded.title,
-            summary = excluded.summary,
-            content_html = excluded.content_html,
-            content_text = excluded.content_text,
-            url = excluded.url,
-            image_url = excluded.image_url,
-            authors = excluded.authors,
-            attachments = excluded.attachments,
-            date_published = excluded.date_published,
-            date_modified = excluded.date_modified
-        """)
+        let statement = try prepare(Self.upsertArticleSQL)
         defer { sqlite3_finalize(statement) }
+        bindArticle(article, to: statement)
+        try step(statement, context: "saving article")
+    }
+
+    func bindArticle(_ article: ArticleRecord, to statement: OpaquePointer?) {
         bind(article.articleID, at: 1, in: statement)
         bind(article.feedID, at: 2, in: statement)
         bind(article.uniqueID, at: 3, in: statement)
@@ -773,20 +804,51 @@ private extension PiperDatabase {
         } else {
             sqlite3_bind_null(statement, 14)
         }
-        try step(statement, context: "saving article")
     }
 
     func ensureStatus(articleID: String, initialState: ArticleState, dateArrived: Date) throws {
-        let statement = try prepare("""
-        INSERT OR IGNORE INTO statuses (article_id, state, date_arrived)
-        VALUES (?, ?, ?)
-        """)
+        let statement = try prepare(Self.ensureStatusSQL)
         defer { sqlite3_finalize(statement) }
-        bind(articleID, at: 1, in: statement)
-        bind(initialState.rawValue, at: 2, in: statement)
-        sqlite3_bind_double(statement, 3, dateArrived.timeIntervalSince1970)
+        bindStatus(articleID, state: initialState, dateArrived: dateArrived, to: statement)
         try step(statement, context: "inserting default status")
     }
+
+    func bindStatus(_ articleID: String, state: ArticleState, dateArrived: Date, to statement: OpaquePointer?) {
+        bind(articleID, at: 1, in: statement)
+        bind(state.rawValue, at: 2, in: statement)
+        sqlite3_bind_double(statement, 3, dateArrived.timeIntervalSince1970)
+    }
+
+    /// Reads the stored row of an article with a prepared `SELECT` of `articleColumns`.
+    func storedArticle(_ id: String, with statement: OpaquePointer?) throws -> ArticleRecord? {
+        sqlite3_reset(statement)
+        bind(id, at: 1, in: statement)
+        let code = sqlite3_step(statement)
+        if code == SQLITE_DONE { return nil }
+        guard code == SQLITE_ROW else { throw failure("reading article") }
+        return articleRow(statement)
+    }
+
+    /// True when a fetched article holds what its stored row holds. The search row ID does not count.
+    static func sameContent(_ stored: ArticleRecord, _ fetched: ArticleRecord) -> Bool {
+        func sameDate(_ lhs: Date?, _ rhs: Date?) -> Bool {
+            switch (lhs, rhs) {
+            case (nil, nil): return true
+            case let (lhs?, rhs?): return abs(lhs.timeIntervalSince(rhs)) < dateTolerance
+            default: return false
+            }
+        }
+        return stored.feedID == fetched.feedID && stored.uniqueID == fetched.uniqueID
+            && stored.title == fetched.title && stored.summary == fetched.summary
+            && stored.contentHTML == fetched.contentHTML && stored.contentText == fetched.contentText
+            && stored.url == fetched.url && stored.imageURL == fetched.imageURL
+            && stored.authors == fetched.authors && stored.attachments == fetched.attachments
+            && sameDate(stored.datePublished, fetched.datePublished)
+            && sameDate(stored.dateModified, fetched.dateModified)
+    }
+
+    /// Two dates closer than this are one date, after a round trip through a SQLite `REAL`.
+    static let dateTolerance: TimeInterval = 0.001
 
     func feedRow(_ statement: OpaquePointer?) -> FeedRecord {
         FeedRecord(
@@ -832,14 +894,72 @@ private extension PiperDatabase {
         )
     }
 
-    func articleExists(id: String) throws -> Bool {
-        let statement = try prepare("SELECT 1 FROM articles WHERE article_id = ? LIMIT 1")
+    static let articleColumns = """
+    a.article_id, a.feed_id, a.unique_id, a.title, a.summary, a.content_html, a.content_text,
+    a.url, a.image_url, a.authors, a.attachments, a.date_published, a.date_modified, a.search_rowid
+    """
+
+    /// The columns of `articleColumns` at the same positions, with NULL for the bodies.
+    static let articleListColumns = """
+    a.article_id, a.feed_id, a.unique_id, a.title, NULL, NULL, NULL,
+    a.url, a.image_url, NULL, NULL, a.date_published, a.date_modified, a.search_rowid
+    """
+
+    static func placeholders(_ count: Int) -> String {
+        Array(repeating: "?", count: count).joined(separator: ", ")
+    }
+
+    /// A state filter starts from `statuses` with an inner join, so SQLite reads the
+    /// `statuses_state_arrived` index instead of the whole `articles` table.
+    func articleRows(
+        columns: String,
+        feedID: String?,
+        state: ArticleState?,
+        excludingFeedID: String?,
+        keeping: Set<String>,
+        limit: Int?
+    ) throws -> [ArticleWithStatus] {
+        var clauses: [String] = []
+        var arguments: [String] = []
+        if let feedID {
+            clauses.append("a.feed_id = ?")
+            arguments.append(feedID)
+        }
+        if let state {
+            clauses.append("s.state = ?")
+            arguments.append(state.rawValue)
+        }
+        if let excludingFeedID {
+            clauses.append("a.feed_id != ?")
+            arguments.append(excludingFeedID)
+        }
+        var condition = clauses.isEmpty ? "1 = 1" : clauses.joined(separator: " AND ")
+        if !keeping.isEmpty {
+            condition = "(\(condition)) OR a.article_id IN (\(Self.placeholders(keeping.count)))"
+            arguments += keeping.sorted()
+        }
+        let source = state == nil
+            ? "articles a LEFT JOIN statuses s ON s.article_id = a.article_id"
+            : "statuses s JOIN articles a ON a.article_id = s.article_id"
+        let limitClause = limit.map { " LIMIT \(max(0, $0))" } ?? ""
+        let statement = try prepare("""
+        SELECT \(columns),
+               COALESCE(s.state, 'unread'), COALESCE(s.date_arrived, a.date_published, 0)
+        FROM \(source)
+        WHERE \(condition)
+        ORDER BY COALESCE(a.date_published, s.date_arrived, 0) DESC, a.rowid\(limitClause)
+        """)
         defer { sqlite3_finalize(statement) }
-        bind(id, at: 1, in: statement)
-        let code = sqlite3_step(statement)
-        if code == SQLITE_DONE { return false }
-        guard code == SQLITE_ROW else { throw failure("checking article existence") }
-        return true
+        for (index, argument) in arguments.enumerated() {
+            bind(argument, at: Int32(index + 1), in: statement)
+        }
+        var result: [ArticleWithStatus] = []
+        while true {
+            let code = sqlite3_step(statement)
+            if code == SQLITE_DONE { return result }
+            guard code == SQLITE_ROW else { throw failure("reading articles with status") }
+            result.append(try articleWithStatusRow(statement))
+        }
     }
 
     func articleWithStatusRow(_ statement: OpaquePointer?) throws -> ArticleWithStatus {

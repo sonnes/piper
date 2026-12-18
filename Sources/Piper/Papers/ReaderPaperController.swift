@@ -210,7 +210,7 @@ final class ReaderPaperController: NSWindowController, NSWindowDelegate {
             close: { [weak self] in self?.window?.performClose(nil) }
         )
         .environment(\.paperDesk, desk)
-        .environment(\.attachReaderPage) { [weak self] in self?.attachedPage = $0 })
+        .environment(\.attachReaderPage, ReaderPageAttacher(owner: ObjectIdentifier(self)) { [weak self] in self?.attachedPage = $0 }))
     }
 }
 

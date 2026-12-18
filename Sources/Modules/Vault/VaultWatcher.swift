@@ -5,8 +5,8 @@ import Foundation
 ///
 /// The file system event stream runs on a private background queue. The handler
 /// runs on the main queue. The stream groups the events of about half a second
-/// into one call. A watcher with a `part` reports only the changes to a path
-/// that contains that part.
+/// into one call, with the paths that changed. A watcher with a `part` reports
+/// only the changes to a path that contains that part.
 ///
 /// Call `start()` and `stop()` on the main thread.
 public final class VaultWatcher {
@@ -16,7 +16,7 @@ public final class VaultWatcher {
     public let vault: Vault
 
     private let part: String?
-    private let handler: () -> Void
+    private let handler: ([String]) -> Void
     private let latency: CFTimeInterval = 0.5
     private let queue = DispatchQueue(label: "com.piper.vault.watcher", qos: .utility)
     private var stream: FSEventStreamRef?
@@ -25,8 +25,10 @@ public final class VaultWatcher {
 
     // MARK: Lifecycle
 
-    /// - Parameter part: A part of a path, such as `/.claude`. Nil reports every change.
-    public init(vault: Vault, part: String? = nil, handler: @escaping () -> Void) {
+    /// - Parameters:
+    ///   - part: A part of a path, such as `/.claude`. Nil reports every change.
+    ///   - handler: Takes the absolute paths of the changes in one group of events.
+    public init(vault: Vault, part: String? = nil, handler: @escaping ([String]) -> Void) {
         self.vault = vault
         self.part = part
         self.handler = handler
@@ -77,9 +79,9 @@ public final class VaultWatcher {
         relay = nil
     }
 
-    fileprivate func fire() {
+    fileprivate func fire(_ paths: [String]) {
         guard isRunning else { return }
-        handler()
+        handler(paths)
     }
 }
 
@@ -98,7 +100,7 @@ private final class Relay {
 
     func deliver(_ paths: [String]) {
         if let part, !paths.contains(where: { $0.contains(part) }) { return }
-        DispatchQueue.main.async { [self] in watcher?.fire() }
+        DispatchQueue.main.async { [self] in watcher?.fire(paths) }
     }
 }
 

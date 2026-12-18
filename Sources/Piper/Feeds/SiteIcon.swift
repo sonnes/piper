@@ -11,23 +11,37 @@ struct SiteIcon: View {
     let title: String
     var side: CGFloat = Metrics.size
 
+    /// The icon that the task of this view loaded, with its host.
+    @State private var loaded: (host: String, image: NSImage)?
+
     private var radius: CGFloat { side * Metrics.tileCornerFraction }
 
+    private var image: NSImage? {
+        if let loaded, loaded.host == host { return loaded.image }
+        return favicons.image(for: host)
+    }
+
     var body: some View {
-        if let data = favicons.icon(for: host), let image = Self.favicon(data) {
-            Image(nsImage: image)
-                .resizable()
-                .interpolation(.high)
-                .frame(width: side, height: side)
-                .clipShape(RoundedRectangle(cornerRadius: radius))
-                .accessibilityHidden(true)
-        } else {
-            Text(Self.monogram(title))
-                .font(.system(size: side * Metrics.monogramFraction, weight: .bold))
-                .foregroundStyle(PiperTheme.onAccent)
-                .frame(width: side, height: side)
-                .background(Color(nsColor: Self.tagColor(for: host)), in: RoundedRectangle(cornerRadius: radius))
-                .accessibilityHidden(true)
+        Group {
+            if let image {
+                Image(nsImage: image)
+                    .resizable()
+                    .interpolation(.high)
+                    .frame(width: side, height: side)
+                    .clipShape(RoundedRectangle(cornerRadius: radius))
+            } else {
+                Text(Self.monogram(title))
+                    .font(.system(size: side * Metrics.monogramFraction, weight: .bold))
+                    .foregroundStyle(PiperTheme.onAccent)
+                    .frame(width: side, height: side)
+                    .background(Color(nsColor: Self.tagColor(for: host)), in: RoundedRectangle(cornerRadius: radius))
+            }
+        }
+        .accessibilityHidden(true)
+        // Each icon loads in its own view, so a new icon draws only the rows of its site.
+        .task(id: host) {
+            guard let image = await favicons.loadImage(for: host), !Task.isCancelled else { return }
+            loaded = (host, image)
         }
     }
 }
@@ -60,16 +74,5 @@ extension SiteIcon {
     /// The letter on a tile: the first letter or digit of the name, in capitals.
     static func monogram(_ name: String) -> String {
         name.first { $0.isLetter || $0.isNumber }.map { String($0).uppercased() } ?? "•"
-    }
-
-    private static var favicons: [Data: NSImage] = [:]
-
-    /// The image of a site icon, decoded once.
-    @MainActor
-    static func favicon(_ data: Data) -> NSImage? {
-        if let image = favicons[data] { return image }
-        guard let image = NSImage(data: data) else { return nil }
-        favicons[data] = image
-        return image
     }
 }

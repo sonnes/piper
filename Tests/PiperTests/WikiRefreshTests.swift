@@ -1,4 +1,5 @@
 import AppKit
+import Observation
 import Vault
 import XCTest
 @testable import Piper
@@ -17,6 +18,90 @@ final class WikiRefreshTests: XCTestCase {
 
     private func makeModel() -> AppModel {
         AppModel(databaseURL: root.appendingPathComponent(".captures.sqlite"), wikiPath: root.path, preferences: temporaryDefaults())
+    }
+
+    func testAChangedFileUpdatesOnlyItsEntry() async throws {
+        try Data("# One\n".utf8).write(to: root.appendingPathComponent("one.md"))
+        try Data("# Two\n".utf8).write(to: root.appendingPathComponent("two.md"))
+        let model = makeModel()
+        model.library.reload()
+        try await waitFor("The initial scan finishes.") { !model.library.loading && model.library.files.count == 2 }
+        let two = try XCTUnwrap(model.library.files.first { $0.id == "two.md" })
+
+        let one = root.appendingPathComponent("one.md")
+        try Data("# One, renamed\nMore text.\n".utf8).write(to: one)
+        model.library.filesChanged([one.path])
+        XCTAssertFalse(model.library.loading, "A change to one file scans no folder.")
+        XCTAssertEqual(model.library.files.first { $0.id == "one.md" }?.text, "# One, renamed\nMore text.\n")
+        XCTAssertEqual(model.library.files.first { $0.id == "two.md" }, two)
+        XCTAssertEqual(model.library.wikiTargets.map(\.title), ["One, renamed", "Two"])
+
+        // A save that wrote what the library holds changes nothing.
+        let changed = ObservedFlag()
+        withObservationTracking { _ = model.library.files } onChange: { changed.fired = true }
+        model.library.filesChanged([one.path])
+        XCTAssertFalse(changed.fired)
+
+        // A new file goes in path order, and a removed file goes away.
+        let zero = root.appendingPathComponent("a-zero.md")
+        try Data("# Zero\n".utf8).write(to: zero)
+        try FileManager.default.removeItem(at: root.appendingPathComponent("two.md"))
+        model.library.filesChanged([zero.path, root.appendingPathComponent("two.md").path])
+        XCTAssertEqual(model.library.files.map(\.id), ["a-zero.md", "one.md"])
+        XCTAssertFalse(model.library.loading)
+
+        // A new folder scans the folder again.
+        try FileManager.default.createDirectory(at: root.appendingPathComponent("new"), withIntermediateDirectories: true)
+        model.library.filesChanged([root.appendingPathComponent("new").path])
+        XCTAssertTrue(model.library.loading)
+        try await waitFor("The scan finds the new folder.") { model.library.folders.contains("new") }
+    }
+
+    func testALargeFileOpensAndSavesWithAllOfItsText() async throws {
+        let text = "# Big\n" + String(repeating: "Line of the large note.\n", count: Vault.headerSize / 10)
+        let url = root.appendingPathComponent("big.md")
+        try Data(text.utf8).write(to: url)
+        let model = makeModel()
+        model.library.reload()
+        try await waitFor("The initial scan finishes.") { !model.library.loading && !model.library.files.isEmpty }
+        let listed = try XCTUnwrap(model.library.files.first)
+        XCTAssertTrue(listed.isHeaderOnly)
+        XCTAssertEqual(listed.title, "Big")
+
+        model.files.openDocument("big.md")
+        XCTAssertEqual(model.files.currentDocument?.text, text)
+        XCTAssertEqual(model.files.editor?.text, text)
+
+        model.files.editorChanged(path: "big.md", text: text + "Added.\n")
+        XCTAssertEqual(try String(contentsOf: url, encoding: .utf8), text + "Added.\n")
+        model.library.filesChanged([url.path])
+        XCTAssertEqual(model.files.editor?.text, text + "Added.\n")
+        XCTAssertFalse(model.files.editor?.hasChanges ?? true)
+        XCTAssertEqual(model.files.editor?.status, .saved)
+    }
+
+    func testTheActiveFolderListsTheScanWithoutReadingTheDisk() async throws {
+        try FileManager.default.createDirectory(at: root.appendingPathComponent("notes"), withIntermediateDirectories: true)
+        try FileManager.default.createDirectory(at: root.appendingPathComponent("empty"), withIntermediateDirectories: true)
+        try Data("# A\n".utf8).write(to: root.appendingPathComponent("notes/a.md"))
+        try Data("# B\n".utf8).write(to: root.appendingPathComponent("b.md"))
+        let model = makeModel()
+        model.library.reload()
+        try await waitFor("The initial scan finishes.") { !model.library.loading && model.library.files.count == 2 }
+        let source = DiskSource(library: model.library)
+        let top = NodeID.disk(root: root.path, relative: "")
+
+        let rows = source.children(of: top)
+        XCTAssertEqual(rows.map(\.title), ["empty", "notes", "b.md"])
+        XCTAssertEqual(rows.first { $0.title == "notes" }?.badgeCount, 1)
+        XCTAssertEqual(rows.first { $0.title == "empty" }?.badgeCount, 0)
+        XCTAssertEqual(source.children(of: .disk(root: root.path, relative: "notes")).map(\.title), ["a.md"])
+
+        // The list follows the library, not the disk, until the library learns of a change.
+        try Data("# C\n".utf8).write(to: root.appendingPathComponent("c.md"))
+        XCTAssertFalse(source.children(of: top).contains { $0.title == "c.md" })
+        model.library.filesChanged([root.appendingPathComponent("c.md").path])
+        XCTAssertTrue(source.children(of: top).contains { $0.title == "c.md" })
     }
 
     func testChangesInNestedFoldersRefreshWithoutManualReload() async throws {
@@ -199,4 +284,9 @@ private final class ScanCounter: LibraryDelegate {
     func librarySettle(_ library: Library) -> Bool { true }
     func libraryDidChangeFolder(_ library: Library) {}
     func library(_ library: Library, didScan previous: [VaultFile]) { count += 1 }
+}
+
+/// Records that an observed value changed. The change handler can run on any thread.
+private final class ObservedFlag: @unchecked Sendable {
+    var fired = false
 }

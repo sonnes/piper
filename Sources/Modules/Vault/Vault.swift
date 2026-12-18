@@ -40,6 +40,10 @@ public struct Vault {
     /// still see its name, its size, and its date.
     public static let textSizeLimit = 4 * 1024 * 1024
 
+    /// The most bytes of one file that a scan reads. A larger text file is
+    /// listed with its header only. `file(_:)` reads the whole text.
+    public static let headerSize = 4 * 1024
+
     /// The folder names that a scan does not enter.
     public static let skippedFolders: Set<String> = ["node_modules", "venv", "__pycache__"]
 
@@ -55,6 +59,11 @@ public struct Vault {
     /// True when the URL names a file or folder below the root.
     public func contains(_ url: URL) -> Bool {
         url.standardizedFileURL.resolvingSymlinksInPath().path.hasPrefix(root.path + "/")
+    }
+
+    /// The path from the root of a URL below the root, or nil for any other URL.
+    public func relativePath(for url: URL) -> String? {
+        contains(url) ? relativePath(of: url) : nil
     }
 
     /// Returns the URL for a path inside the vault.
@@ -127,7 +136,7 @@ public struct Vault {
             }
             guard values.isRegularFile == true else { continue }
             let path = relativePath(of: url)
-            do { files.append(try file(at: url, path: path, values: values)) }
+            do { files.append(try scannedFile(at: url, path: path, values: values)) }
             catch { problems.append("\(path): \(error.localizedDescription)") }
         }
         let sorted = files.sorted { $0.relativePath.localizedStandardCompare($1.relativePath) == .orderedAscending }
@@ -147,6 +156,16 @@ public struct Vault {
         let values = try url.resourceValues(forKeys: Set(keys))
         guard values.isRegularFile == true else { throw PiperError("\(path) is not a file.") }
         return try file(at: url, path: relativePath(of: url), values: values)
+    }
+
+    /// Reads one file at a path inside the vault the way a scan reads it: a text
+    /// file larger than `headerSize` comes with its header only.
+    public func scannedFile(_ path: String) throws -> VaultFile {
+        let url = try containedURL(path)
+        let keys: [URLResourceKey] = [.isRegularFileKey, .fileSizeKey, .contentModificationDateKey]
+        let values = try url.resourceValues(forKeys: Set(keys))
+        guard values.isRegularFile == true else { throw PiperError("\(path) is not a file.") }
+        return try scannedFile(at: url, path: relativePath(of: url), values: values)
     }
 
     /// Writes data to a path inside the vault.
@@ -217,5 +236,34 @@ private extension Vault {
             if !data.contains(0) { text = String(data: data, encoding: .utf8) }
         }
         return VaultFile(relativePath: path, size: size, modifiedAt: modifiedAt, text: text)
+    }
+
+    /// Reads at most `headerSize` bytes. A file that fits keeps all of its text.
+    func scannedFile(at url: URL, path: String, values: URLResourceValues) throws -> VaultFile {
+        let size = values.fileSize ?? 0
+        guard size > Self.headerSize, size <= Self.textSizeLimit else {
+            return try file(at: url, path: path, values: values)
+        }
+        let modifiedAt = values.contentModificationDate ?? Date.distantPast
+        let handle = try FileHandle(forReadingFrom: url)
+        defer { try? handle.close() }
+        let data = try handle.read(upToCount: Self.headerSize) ?? Data()
+        guard !data.contains(0), let header = Self.decodeHeader(data) else {
+            return VaultFile(relativePath: path, size: size, modifiedAt: modifiedAt, text: nil)
+        }
+        return VaultFile(relativePath: path, size: size, modifiedAt: modifiedAt, header: header)
+    }
+}
+
+// MARK: - Headers
+
+extension Vault {
+
+    /// Decodes UTF-8 bytes that can end inside a character of up to four bytes.
+    static func decodeHeader(_ data: Data) -> String? {
+        for cut in 0...3 where cut < data.count {
+            if let text = String(data: data.dropLast(cut), encoding: .utf8) { return text }
+        }
+        return nil
     }
 }

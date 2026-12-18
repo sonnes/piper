@@ -1,4 +1,5 @@
 import Foundation
+import Observation
 import PiperDatabase
 import Testing
 @testable import Feeds
@@ -89,6 +90,11 @@ private let rss = """
 </channel></rss>
 """
 
+/// Records that an observed value changed. The change handler can run on any thread.
+private final class ObservedChange: @unchecked Sendable {
+    var fired = false
+}
+
 private func temporaryDatabase() -> URL {
     FileManager.default.temporaryDirectory.appendingPathComponent("FeedsTests-\(UUID().uuidString)/piper.sqlite")
 }
@@ -157,6 +163,55 @@ private func temporaryDatabase() -> URL {
 
         store.prune(now: now)
         #expect(Set(store.articles(.feed("f")).map(\.id)) == ["old-unread", "old-fav", "recent-read"])
+    }
+
+    @Test func everyReadOfArticlesObservesTheRevision() throws {
+        let (store, database) = try makeStore()
+        try database.saveFeed(Feed(id: "f", title: "F").record)
+        try database.insertOrUpdateArticles([Article(id: "1", feedID: "f", url: "u", title: "t", summary: "s",
+                                                     published: Date(), arrived: Date()).record])
+        let reads: [(String, () -> Void)] = [
+            ("article", { _ = store.article("1") }),
+            ("articles", { _ = store.articles(.allUnread) }),
+            ("listArticles", { _ = store.listArticles(.allUnread) }),
+            ("allArticles", { _ = store.allArticles(ofFeed: "f") }),
+            ("articleCounts", { _ = store.articleCounts(days: 7) }),
+            ("todayUnreadCount", { _ = store.todayUnreadCount(days: 7) })
+        ]
+        for (name, read) in reads {
+            let changed = ObservedChange()
+            withObservationTracking(read) { changed.fired = true }
+            store.setRead(true, ids: ["1"])
+            #expect(changed.fired, "\(name) must observe the revision")
+            store.setRead(false, ids: ["1"])
+        }
+    }
+
+    @Test func feedLookupObservesTheFeedListAndFindsTheFeedByID() throws {
+        let (store, _) = try makeStore()
+        store.restoreFeed(Feed(id: "f", title: "F"), articles: [])
+        let changed = ObservedChange()
+        withObservationTracking { _ = store.feed("f") } onChange: { changed.fired = true }
+        store.rename("Renamed", of: "f")
+        #expect(changed.fired)
+        #expect(store.feed("f")?.title == "Renamed")
+        #expect(store.feed("missing") == nil)
+    }
+
+    @Test func listArticlesLeaveOutTheBodies() throws {
+        let (store, database) = try makeStore()
+        try database.saveFeed(Feed(id: "f", title: "F").record)
+        try database.insertOrUpdateArticles([Article(id: "1", feedID: "f", url: "https://f.example/1", title: "One",
+                                                     summary: "Short", contentHTML: "<p>Long</p>", contentText: "Long",
+                                                     published: Date(), arrived: Date()).record])
+        let listed = try #require(store.listArticles(.feed("f")).first)
+        #expect(listed.title == "One")
+        #expect(listed.url == "https://f.example/1")
+        #expect(listed.summary.isEmpty)
+        #expect(listed.contentHTML == nil)
+        #expect(listed.contentText == nil)
+        #expect(store.article("1")?.contentText == "Long")
+        #expect(store.listArticles(.allUnread).map(\.id) == store.articles(.allUnread).map(\.id))
     }
 
     @Test func freshStoreStartsWithNoFeeds() throws {
@@ -313,6 +368,23 @@ private func temporaryDatabase() -> URL {
         #expect(feed.error == "The server answered 404.")
     }
 
+    @Test func aRefreshPrunesAtMostOnceAnHour() async throws {
+        StubProtocol.serve(["https://prune.example/feed": .init(status: 304, body: "")])
+        let url = temporaryDatabase()
+        let store = FeedStore(url: url, session: StubProtocol.session()) { Issue.record("\($0)") }
+        await store.subscribe(url: "https://prune.example/feed", title: "Prune")?.value
+        let database = try PiperDatabase(url: url)
+        let old = Date().addingTimeInterval(-40 * 86_400)
+        try database.saveArticle(Article(id: "old", feedID: "https://prune.example/feed", url: "u", title: "Old",
+                                         summary: "", published: old, arrived: old).record, initialState: .read, dateArrived: old)
+
+        // The first refresh pruned. The second refresh in the same hour does not.
+        await store.refreshAll().value
+        #expect(store.article("old") != nil)
+        store.prune()
+        #expect(store.article("old") == nil)
+    }
+
     @Test func refreshAllShowsARoundOfTheFeedsThatReachToday() async throws {
         let empty = """
         <?xml version="1.0"?><rss version="2.0"><channel><title>Round A</title></channel></rss>
@@ -400,9 +472,10 @@ private let pixel = Data(base64Encoded: "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAA
         StubProtocol.serve(["https://kept-icon.example/favicon.ico": .init(status: 200, data: pixel)])
         let folder = FileManager.default.temporaryDirectory.appendingPathComponent("FaviconTests-\(UUID().uuidString)")
         let store = FaviconStore(folder: folder, session: StubProtocol.session())
-        #expect(store.icon(for: "www.Kept-Icon.example") == nil)
+        #expect(store.image(for: "www.Kept-Icon.example") == nil)
         #expect(await store.load("www.Kept-Icon.example").value == pixel)
-        #expect(store.icon(for: "kept-icon.example") == pixel)
+        #expect(await store.loadImage(for: "www.Kept-Icon.example") != nil)
+        #expect(store.image(for: "kept-icon.example") != nil)
 
         let restarted = FaviconStore(folder: folder, session: OfflineProtocol.session())
         #expect(await restarted.load("kept-icon.example").value == pixel)

@@ -76,7 +76,7 @@ Right-click any subscription row in Feeds, or open a feed folder and use the Mor
 
 ## Read And Favorite Articles
 
-Select an article row to open it on a reader paper. Opening an article marks it as read, while keeping its row visible in unread lists until you close its paper. Piper prunes read articles after 30 days and keeps status records for 90 days so old posts do not return as unread. Favorited articles are never pruned.
+Select an article row to open it on a reader paper. Opening an article marks it as read, while keeping its row visible in unread lists until you close its paper. Piper prunes read articles after 30 days. It keeps the status record of a removed article for 90 days, so old posts do not return as unread. Favorited articles are never pruned.
 
 | Key | Action |
 | --- | --- |

@@ -25,6 +25,7 @@ struct FeedArticleDetail: View {
                                   perform: perform, showWebPage: { model.articleTabs.choose(.web, for: article.id, url: url) })
                         .onAppear { load(url) }
                         .onChange(of: url) { _, next in load(next) }
+                        .onDisappear { loader.cancel() }
                 }
             }
             .background(PiperTheme.paper)

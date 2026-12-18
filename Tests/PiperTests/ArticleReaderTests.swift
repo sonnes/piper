@@ -28,6 +28,30 @@ final class ArticleReaderTests: XCTestCase {
         XCTAssertNil(ReaderArticle(url: url, title: nil, pageText: "Menu\nSign in"))
     }
 
+    func testReaderKeepsOnlyTheNewestArticles() throws {
+        let limit = ArticleReader.Metrics.cacheLimit
+        let batch = UUID().uuidString
+        let urls = try (0...limit).map { try XCTUnwrap(URL(string: "https://cache.example/\(batch)/\($0)")) }
+        for url in urls {
+            ArticleLoader.remember(try XCTUnwrap(ReaderArticle(url: url, title: "Title", pageText: "A paragraph of the page that is long enough to read.")), for: url)
+        }
+        XCTAssertNil(ArticleLoader.cached(urls[0]))
+        XCTAssertNotNil(ArticleLoader.cached(urls[1]))
+        XCTAssertNotNil(ArticleLoader.cached(urls[limit]))
+    }
+
+    func testCancelStopsALoadAndALaterLoadStartsAgain() throws {
+        let loader = ArticleLoader()
+        let url = try XCTUnwrap(URL(string: "https://cancel.example/\(UUID().uuidString)"))
+        loader.load(url)
+        XCTAssertEqual(loader.state, .loading)
+        loader.cancel()
+        let page = try XCTUnwrap(ReaderArticle(url: url, title: "Kept", pageText: "A paragraph of the page that is long enough to read."))
+        ArticleLoader.remember(page, for: url)
+        loader.load(url)
+        XCTAssertEqual(loader.state, .loaded(page))
+    }
+
     func testPageTextGivesTheReadingTime() {
         let words = Array(repeating: "word", count: 460).joined(separator: " ")
         XCTAssertEqual(CapturedSelection(text: "", sourceURL: nil, pageText: words).minutes, 2)

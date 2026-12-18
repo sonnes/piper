@@ -403,6 +403,7 @@ extension PaperDesk: ReaderPaperControllerDelegate {
         paper.marks.open.remove(controller.item)
         if case .article(let id) = controller.item {
             paper.marks.keptUnread.remove(id)
+            model.articleTabs.forget(id)
         }
         paper.marks.flash = DeskMarks.Flash(item: controller.item)
         // The editor page stays, so the last edit of the file still saves.
@@ -434,6 +435,15 @@ extension PaperDesk: ReaderPaperControllerDelegate {
         case .note(let id): browsers.release(.note(id))
         default: break
         }
+    }
+}
+
+// MARK: - Equatable
+
+/// One desk equals only itself, so the environment value of the desk changes no view.
+extension PaperDesk: Equatable {
+    nonisolated static func == (lhs: PaperDesk, rhs: PaperDesk) -> Bool {
+        lhs === rhs
     }
 }
 

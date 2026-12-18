@@ -167,7 +167,7 @@ final class SkillFolders {
     private func watch() {
         watchers.forEach { $0.stop() }
         watchers = vaults.map { vault in
-            let watcher = VaultWatcher(vault: vault, part: "/.claude") { [weak self] in self?.scan() }
+            let watcher = VaultWatcher(vault: vault, part: "/.claude") { [weak self] _ in self?.scan() }
             watcher.start()
             return watcher
         }

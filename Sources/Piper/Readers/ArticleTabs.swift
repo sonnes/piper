@@ -28,6 +28,11 @@ final class ArticleTabs {
         tabs[articleID] = tab(for: articleID, url: url)
     }
 
+    /// Drops the tab of an article whose paper closed. The next paper opens on the tab of its site.
+    func forget(_ articleID: String) {
+        tabs[articleID] = nil
+    }
+
     func choose(_ tab: ArticleTab, for articleID: String, url: URL) {
         tabs[articleID] = tab
         guard let site = Site(url)?.key, siteTabs[site] != tab else { return }

@@ -16,6 +16,8 @@ enum ArticleReader {
         static let settleMilliseconds = 300
         /// The size of the hidden web view that loads a page.
         static let loaderSize = NSSize(width: 1024, height: 768)
+        /// The most articles that the reader keeps from this launch.
+        static let cacheLimit = 64
     }
 }
 
@@ -62,8 +64,13 @@ final class ArticleLoader: NSObject {
     @ObservationIgnored private var timeout: Task<Void, Never>?
     @ObservationIgnored private var extracting = false
     @ObservationIgnored private var fallback: ReaderArticle?
-    /// Articles read in this launch, so a second visit opens at once.
+    /// Articles read in this launch, so a second visit opens at once. The oldest go first.
     private static var cache: [URL: ReaderArticle] = [:]
+    private static var cacheOrder: [URL] = []
+
+    isolated deinit {
+        cancel()
+    }
 
     // MARK: - Loading
 
@@ -96,6 +103,28 @@ final class ArticleLoader: NSObject {
         }
     }
 
+    /// Stops a load that runs and lets its hidden web view go. A later `load`
+    /// of the same page starts again.
+    func cancel() {
+        timeout?.cancel()
+        timeout = nil
+        webView?.navigationDelegate = nil
+        webView?.stopLoading()
+        webView = nil
+        if state == .loading { requested = nil }
+    }
+
+    /// Keeps the article, and drops the oldest article past `Metrics.cacheLimit`.
+    static func remember(_ article: ReaderArticle, for url: URL) {
+        if cache.updateValue(article, forKey: url) != nil { cacheOrder.removeAll { $0 == url } }
+        cacheOrder.append(url)
+        while cacheOrder.count > ArticleReader.Metrics.cacheLimit {
+            cache[cacheOrder.removeFirst()] = nil
+        }
+    }
+
+    static func cached(_ url: URL) -> ReaderArticle? { cache[url] }
+
     private func extract() async {
         guard !extracting, let view = webView, let url = requested else { return }
         extracting = true
@@ -113,7 +142,7 @@ final class ArticleLoader: NSObject {
             }
             var article = ReaderArticle(url: url, site: raw.site, title: raw.title, author: raw.author, blocks: blocks)
             if let fallback, fallback.words > article.words * 5 / 2 { article = fallback }
-            Self.cache[url] = article
+            Self.remember(article, for: url)
             if requested == url { state = .loaded(article) }
         } catch {
             if requested == url { state = fallback.map(State.loaded) ?? .failed(error.localizedDescription) }

@@ -15,7 +15,7 @@ struct ReaderTabPage: View {
     var body: some View {
         ReaderPageView(messages: model.messages, state: state,
                        placeholder: ReaderPlaceholder(site: Site(url)?.key ?? url.absoluteString, title: title),
-                       perform: perform, attach: attachReaderPage)
+                       perform: perform, attach: attachReaderPage.attach)
             .overlay(alignment: .bottom) {
                 if case .failed = state {
                     Button("Show Web Page", action: showWebPage)
@@ -25,9 +25,20 @@ struct ReaderTabPage: View {
     }
 }
 
+/// Receives the reader page of a paper, so that the paper can send keys to it and scroll it.
+///
+/// Two values with the same owner are equal, so a new value from the same paper updates no view.
+struct ReaderPageAttacher: Equatable {
+    let owner: ObjectIdentifier?
+    let attach: (WebPageBridge) -> Void
+
+    static func == (lhs: ReaderPageAttacher, rhs: ReaderPageAttacher) -> Bool {
+        lhs.owner == rhs.owner
+    }
+}
+
 extension EnvironmentValues {
-    /// Receives the reader page of a paper, so that the paper can send keys to it and scroll it.
-    @Entry var attachReaderPage: (WebPageBridge) -> Void = { _ in }
+    @Entry var attachReaderPage = ReaderPageAttacher(owner: nil) { _ in }
 }
 
 extension ReaderTabPage {

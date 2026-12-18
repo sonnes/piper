@@ -185,7 +185,7 @@ final class FeedPaperModel {
 
     func count(of tab: PaperTab) -> Int {
         switch tab {
-        case .today: return router.database.children(of: .today).count
+        case .today: return router.database.todayCount()
         case .notes: return model.notes.all().count
         case .feeds: return allUnreadCount
         case .agents: return model.agents.runner.sessions.filter { $0.state == .needsYou }.count
@@ -213,7 +213,7 @@ final class FeedPaperModel {
     var listHasUnread: Bool {
         switch currentFolder {
         case .virtual("today"):
-            return !todayUnreadArticleIDs().isEmpty
+            return model.feeds.todayUnreadCount(days: DatabaseSource.todayArticleDays) > 0
         case .virtual("feeds"), .virtual("feeds/unread"):
             return allUnreadCount > 0
         default:
@@ -227,7 +227,7 @@ final class FeedPaperModel {
     private func todayUnreadArticleIDs() -> [String] {
         let cutoff = Date().addingTimeInterval(-Double(DatabaseSource.todayArticleDays) * 86_400)
         let activeFeedIDs = Set(model.feeds.feeds.filter { $0.mode == .on }.map(\.id))
-        return model.feeds.articles(.allUnread)
+        return model.feeds.listArticles(.allUnread)
             .filter { activeFeedIDs.contains($0.feedID) && $0.date >= cutoff }
             .map(\.id)
     }

@@ -34,7 +34,11 @@ final class Library {
     }
     /// The vault of the active folder.
     private(set) var vault: Vault
-    var files: [VaultFile] = []
+    var files: [VaultFile] = [] {
+        didSet {
+            if Self.targetsDiffer(oldValue, files) { cachedWikiTargets = nil }
+        }
+    }
     /// Every folder of the vault, including the ones that hold no file.
     var folders: [String] = []
     var problems: [String] = []
@@ -44,6 +48,7 @@ final class Library {
     @ObservationIgnored weak var delegate: LibraryDelegate?
     @ObservationIgnored private var watcher: VaultWatcher?
     @ObservationIgnored private var reloadPending = false
+    @ObservationIgnored private var cachedWikiTargets: [EditorOpenRequest.WikiTarget]?
     @ObservationIgnored private let preferences: UserDefaults
     @ObservationIgnored private let skills: SkillFolders
 
@@ -79,7 +84,7 @@ final class Library {
         let repo = vault
         if watcher?.vault.root != repo.root {
             watcher?.stop()
-            let watcher = VaultWatcher(vault: repo) { [weak self] in self?.reload() }
+            let watcher = VaultWatcher(vault: repo) { [weak self] paths in self?.filesChanged(paths) }
             self.watcher = watcher
             watcher.start()
         }
@@ -110,6 +115,61 @@ final class Library {
                 scanError = error.localizedDescription
             }
         }
+    }
+
+    /// The Markdown files that a wiki link can name. Piper builds the list again
+    /// only after a path or a title changes, not after each save.
+    var wikiTargets: [EditorOpenRequest.WikiTarget] {
+        let files = files
+        if let cachedWikiTargets { return cachedWikiTargets }
+        let targets = files.filter(\.isMarkdown).map { file in
+            EditorOpenRequest.WikiTarget(path: file.id, target: (file.id as NSString).deletingPathExtension, title: file.title)
+        }
+        cachedWikiTargets = targets
+        return targets
+    }
+
+    /// Takes the paths of a group of watcher events. A change to a file updates
+    /// the entry of that file. A save that wrote what `files` holds changes nothing.
+    /// Any other change, such as a new folder, scans the folder again.
+    func filesChanged(_ paths: [String]) {
+        guard !loading, scanError == nil, paths.count <= Metrics.incrementalLimit else { return reload() }
+        var updated = files
+        for path in paths {
+            let url = URL(fileURLWithPath: path)
+            guard let relative = vault.relativePath(for: url) else { return reload() }
+            let parts = relative.split(separator: "/")
+            if parts.contains(where: { $0.hasPrefix(".") || Vault.skippedFolders.contains(String($0)) }) { continue }
+            let index = updated.firstIndex { $0.relativePath == relative }
+            let fileURL = vault.root.appendingPathComponent(relative)
+            var isDirectory: ObjCBool = false
+            if FileManager.default.fileExists(atPath: fileURL.path, isDirectory: &isDirectory),
+               (try? fileURL.resourceValues(forKeys: [.isHiddenKey]).isHidden) != true {
+                guard !isDirectory.boolValue else { return reload() }
+                let folder = (relative as NSString).deletingLastPathComponent
+                guard folder.isEmpty || folders.contains(folder) else { return reload() }
+                guard let file = try? vault.scannedFile(relative) else {
+                    if let index { updated.remove(at: index) }
+                    continue
+                }
+                if let index {
+                    if updated[index] != file { updated[index] = file }
+                } else {
+                    let position = updated.firstIndex {
+                        $0.relativePath.localizedStandardCompare(relative) == .orderedDescending
+                    } ?? updated.endIndex
+                    updated.insert(file, at: position)
+                }
+            } else if folders.contains(where: { $0 == relative || $0.hasPrefix(relative + "/") }) {
+                return reload()
+            } else if let index {
+                updated.remove(at: index)
+            }
+        }
+        guard updated.count != files.count || zip(updated, files).contains(where: { $0 != $1 }) else { return }
+        let previous = files
+        files = updated
+        delegate?.library(self, didScan: previous)
     }
 
     func chooseWiki() {
@@ -155,6 +215,10 @@ final class Library {
         reload()
     }
 
+    private static func targetsDiffer(_ old: [VaultFile], _ new: [VaultFile]) -> Bool {
+        old.count != new.count || zip(old, new).contains { $0.relativePath != $1.relativePath || $0.title != $1.title }
+    }
+
     /// Returns the listed path of the folder, and adds the folder when the list
     /// does not have it. Two paths to the same folder are one folder.
     @discardableResult private func registerWikiFolder(_ path: String) -> String {
@@ -162,5 +226,13 @@ final class Library {
         if let existing = wikiPaths.first(where: { Vault(path: $0).root == root }) { return existing }
         wikiPaths.append(path)
         return path
+    }
+}
+
+extension Library {
+    enum Metrics {
+        /// The most changed paths in one group of watcher events that Piper
+        /// applies one by one. More paths scan the folder again.
+        static let incrementalLimit = 64
     }
 }

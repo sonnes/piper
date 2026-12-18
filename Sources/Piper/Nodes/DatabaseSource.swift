@@ -58,6 +58,13 @@ final class DatabaseSource {
         }
     }
 
+    /// The count of rows of Today, without building the rows of the unread articles.
+    func todayCount() -> Int {
+        let open = openNodes()
+        let unread = feeds.todayUnreadCount(days: Self.todayArticleDays, keeping: keptUnread(), excluding: open.articleIDs, now: now())
+        return open.reading.count + open.incomplete.count + unread
+    }
+
     /// Normalizes a note folder name into the `"Notes"` hierarchy.
     static func normalizeNoteFolder(_ folder: String) -> String {
         let parts = folder.split(separator: "/").map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }.filter { !$0.isEmpty }
@@ -137,7 +144,7 @@ extension DatabaseSource: NodeSource {
         case "notes":
             return noteChildren(in: Note.defaultFolder)
         case "favorites", "feeds/favorites":
-            return articleNodes(feeds.articles(.favorites), section: nil)
+            return articleNodes(feeds.listArticles(.favorites), section: nil)
         case "feeds":
             return feedsRootChildren()
         case "feeds/unread":
@@ -150,7 +157,7 @@ extension DatabaseSource: NodeSource {
             }
             if path.hasPrefix("feeds/") {
                 let feedID = String(path.dropFirst("feeds/".count))
-                return articleNodes(feeds.articles(.feed(feedID)), section: nil)
+                return articleNodes(feeds.listArticles(.feed(feedID)), section: nil)
             }
             return []
         }
@@ -180,9 +187,18 @@ private extension DatabaseSource {
     }
 
     func todayChildren() -> [Node] {
-        let currentDate = now()
-        let cutoff = currentDate.addingTimeInterval(-Double(Self.todayArticleDays) * 86_400)
+        let cutoff = now().addingTimeInterval(-Double(Self.todayArticleDays) * 86_400)
+        let open = openNodes()
+        let activeFeedIDs = Set(feeds.feeds.filter { $0.mode == .on }.map(\.id))
+        let unreadArticles = feeds.listArticles(.allUnread, keeping: keptUnread())
+            .filter { activeFeedIDs.contains($0.feedID) && $0.date >= cutoff && !open.articleIDs.contains($0.id) }
+            .sorted { $0.date > $1.date }
+            .map { articleNode($0, section: "Unread") }
+        return open.reading + open.incomplete + unreadArticles
+    }
 
+    /// The nodes of the open papers in Today: Current Reading, then Incomplete.
+    func openNodes() -> (reading: [Node], incomplete: [Node], articleIDs: Set<String>) {
         var readingNodes: [Node] = []
         var incompleteNodes: [Node] = []
         var shownArticleIDs: Set<String> = []
@@ -241,14 +257,7 @@ private extension DatabaseSource {
         readingNodes.sort { ($0.date ?? .distantPast) > ($1.date ?? .distantPast) }
         incompleteNodes.sort { ($0.date ?? .distantPast) > ($1.date ?? .distantPast) }
 
-        let kept = keptUnread()
-        let activeFeedIDs = Set(feeds.feeds.filter { $0.mode == .on }.map(\.id))
-        let unreadArticles = feeds.articles(.allUnread, keeping: kept)
-            .filter { activeFeedIDs.contains($0.feedID) && $0.date >= cutoff && !shownArticleIDs.contains($0.id) }
-            .sorted { $0.date > $1.date }
-            .map { articleNode($0, section: "Unread") }
-
-        return readingNodes + incompleteNodes + unreadArticles
+        return (readingNodes, incompleteNodes, shownArticleIDs)
     }
 
     func noteChildren(in folderPath: String) -> [Node] {
@@ -293,7 +302,7 @@ private extension DatabaseSource {
         let subscriptions = feeds.feeds
         let stats = FeedStats.compute(feeds)
         let totalUnread = subscriptions.filter { $0.mode == .on }.reduce(0) { $0 + (unreadCounts[$1.id] ?? 0) }
-        let favoritesCount = feeds.articles(.favorites).count
+        let favoritesCount = feeds.listArticles(.favorites).count
 
         let smartRows = [
             Node(id: .feedsUnread, title: "Unread", kind: .folder, badgeCount: totalUnread),
@@ -331,7 +340,7 @@ private extension DatabaseSource {
         let calendar = Calendar.current
         let kept = keptUnread()
         let activeFeedIDs = Set(feeds.feeds.filter { $0.mode == .on }.map(\.id))
-        let unread = feeds.articles(.allUnread, keeping: kept)
+        let unread = feeds.listArticles(.allUnread, keeping: kept)
             .filter { activeFeedIDs.contains($0.feedID) }
             .sorted { $0.date > $1.date }
         return unread.map { article in

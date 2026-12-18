@@ -53,6 +53,7 @@ private struct LinkNoteDetail: View {
                               perform: perform, showWebPage: { select(.web) })
                     .onAppear { load(url) }
                     .onChange(of: url) { _, next in load(next) }
+                    .onDisappear { loader.cancel() }
             }
         }
         .background(PiperTheme.paper)

@@ -43,7 +43,7 @@ final class PiperDatabaseTests: XCTestCase {
         }
 
         let indexes = try sqliteObjects(type: "index")
-        for expected in ["articles_feed_date", "articles_search_rowid", "statuses_state", "notes_folder", "notes_url", "sessions_folder"] {
+        for expected in ["articles_feed_date", "articles_search_rowid", "statuses_state_arrived", "notes_folder", "notes_url", "sessions_folder"] {
             XCTAssertTrue(indexes.contains(expected), "Missing index \(expected)")
         }
 
@@ -213,7 +213,7 @@ final class PiperDatabaseTests: XCTestCase {
 
         let result = try db.prune(now: now)
         XCTAssertEqual(result.articlesDeleted, 1)
-        XCTAssertEqual(result.statusesDeleted, 1)
+        XCTAssertEqual(result.statusesDeleted, 3)
         XCTAssertEqual(result.pagesDeleted, 2)
         XCTAssertEqual(result.sessionsDeleted, 5)
 
@@ -230,8 +230,9 @@ final class PiperDatabaseTests: XCTestCase {
         XCTAssertNotNil(try db.status(articleID: "old-read")) // only 35d old, kept until 90d
         XCTAssertNil(try db.status(articleID: "orphan-read-old"))
         XCTAssertNotNil(try db.status(articleID: "orphan-read-recent"))
-        XCTAssertNotNil(try db.status(articleID: "orphan-fav-old"))
-        XCTAssertNotNil(try db.status(articleID: "orphan-unread-old"))
+        // An orphan status of any state goes after 90 days.
+        XCTAssertNil(try db.status(articleID: "orphan-fav-old"))
+        XCTAssertNil(try db.status(articleID: "orphan-unread-old"))
 
         // Verify surviving pages.
         XCTAssertEqual(Set(try db.pageURLs()), ["https://example.com/recent-read", "https://example.com/note-link"])
@@ -246,6 +247,96 @@ final class PiperDatabaseTests: XCTestCase {
 
         // Verify note survived.
         XCTAssertNotNil(try db.note(id: "old-note"))
+    }
+
+    // MARK: - Article Lists
+
+    func testArticleListLeavesOutTheBodiesAndKeepsTheRowsOfTheFullQuery() throws {
+        let feed = FeedRecord(id: "https://example.com/feed.xml", title: "Example")
+        try db.saveFeed(feed)
+        for index in 0..<3 {
+            try db.saveArticle(ArticleRecord(
+                articleID: "a\(index)", feedID: feed.id, uniqueID: "a\(index)", title: "Title \(index)",
+                summary: "Summary", contentHTML: "<p>Body</p>", contentText: "Body", url: "https://example.com/\(index)",
+                authors: "[\"Ann\"]", attachments: "[]", datePublished: Date(timeIntervalSince1970: Double(1_000 + index))
+            ))
+        }
+        try db.setStatus(.fav, for: "a1")
+
+        for state in [ArticleState.unread, .fav] {
+            let full = try db.articlesWithStatus(state: state)
+            let list = try db.articleListWithStatus(state: state)
+            XCTAssertEqual(list.map(\.article.articleID), full.map(\.article.articleID))
+            XCTAssertEqual(list.map(\.status), full.map(\.status))
+        }
+        let list = try db.articleListWithStatus(feedID: feed.id)
+        XCTAssertEqual(list.map(\.article.articleID), ["a2", "a1", "a0"])
+        for row in list {
+            XCTAssertNotNil(row.article.title)
+            XCTAssertNotNil(row.article.url)
+            XCTAssertNil(row.article.summary)
+            XCTAssertNil(row.article.contentHTML)
+            XCTAssertNil(row.article.contentText)
+            XCTAssertNil(row.article.authors)
+            XCTAssertNil(row.article.attachments)
+        }
+        XCTAssertEqual(try db.articleListWithStatus(state: .unread, keeping: ["a1"]).map(\.article.articleID), ["a2", "a1", "a0"])
+    }
+
+    func testStateFilterReadsTheStatusIndex() throws {
+        let plan = try queryPlan("""
+        SELECT a.article_id FROM statuses s JOIN articles a ON a.article_id = s.article_id
+        WHERE s.state = 'unread' ORDER BY COALESCE(a.date_published, s.date_arrived, 0) DESC
+        """)
+        XCTAssertTrue(plan.contains("statuses_state_arrived"), plan)
+        XCTAssertFalse(plan.contains("SCAN a"), plan)
+    }
+
+    func testTodayUnreadCountFollowsModeDateKeptAndExcludedArticles() throws {
+        let now = Date(timeIntervalSince1970: 1_800_000_000)
+        let since = now.addingTimeInterval(-7 * 86_400)
+        try db.saveFeed(FeedRecord(id: "on", title: "On"))
+        try db.saveFeed(FeedRecord(id: "off", title: "Off", mode: .off))
+        func add(_ id: String, feed: String, daysAgo: Double, state: ArticleState) throws {
+            let date = now.addingTimeInterval(-daysAgo * 86_400)
+            try db.saveArticle(ArticleRecord(articleID: id, feedID: feed, uniqueID: id, title: id, datePublished: date),
+                               initialState: state, dateArrived: date)
+        }
+        try add("new", feed: "on", daysAgo: 1, state: .unread)
+        try add("open", feed: "on", daysAgo: 1, state: .unread)
+        try add("kept", feed: "on", daysAgo: 2, state: .read)
+        try add("old", feed: "on", daysAgo: 30, state: .unread)
+        try add("hidden", feed: "off", daysAgo: 1, state: .unread)
+
+        XCTAssertEqual(try db.todayUnreadCount(since: since), 2)
+        XCTAssertEqual(try db.todayUnreadCount(since: since, keeping: ["kept"]), 3)
+        XCTAssertEqual(try db.todayUnreadCount(since: since, keeping: ["kept"], excluding: ["open"]), 2)
+    }
+
+    func testRefreshKeepsUnchangedArticlesAndTheirSearchEntries() throws {
+        let feed = FeedRecord(id: "https://example.com/feed.xml", title: "Example")
+        try db.saveFeed(feed)
+        let first = ArticleRecord(articleID: "one", feedID: feed.id, uniqueID: "one", title: "First",
+                                  contentText: "Alpha", datePublished: Date(timeIntervalSince1970: 1_700_000_000.123456))
+        let second = ArticleRecord(articleID: "two", feedID: feed.id, uniqueID: "two", title: "Second", contentText: "Beta")
+        XCTAssertEqual(try db.insertOrUpdateArticles([first, second]), 2)
+        let firstRow = try XCTUnwrap(db.article(id: "one")?.searchRowID)
+        let secondRow = try XCTUnwrap(db.article(id: "two")?.searchRowID)
+
+        // The same content again: no new row, and the search entry stays.
+        XCTAssertEqual(try db.insertOrUpdateArticles([first, second]), 0)
+        XCTAssertEqual(try db.article(id: "one")?.searchRowID, firstRow)
+        XCTAssertEqual(try db.article(id: "two")?.searchRowID, secondRow)
+
+        // New content: the row and the search entry change.
+        var changed = first
+        changed.title = "First, edited"
+        changed.contentText = "Gamma"
+        XCTAssertEqual(try db.insertOrUpdateArticles([changed]), 0)
+        XCTAssertEqual(try db.article(id: "one")?.title, "First, edited")
+        XCTAssertGreaterThan(try XCTUnwrap(db.article(id: "one")?.searchRowID), secondRow)
+        XCTAssertEqual(try db.search("Gamma").map(\.refID), ["one"])
+        XCTAssertTrue(try db.search("Alpha").isEmpty)
     }
 
     // MARK: - FTS5 Search
@@ -333,6 +424,21 @@ final class PiperDatabaseTests: XCTestCase {
     ) throws {
         let article = ArticleRecord(articleID: id, feedID: feedID, uniqueID: id, title: title, url: url)
         try db.saveArticle(article, initialState: state, dateArrived: arrived)
+    }
+
+    /// The details of `EXPLAIN QUERY PLAN`, one step on each line.
+    private func queryPlan(_ sql: String) throws -> String {
+        var raw: OpaquePointer?
+        XCTAssertEqual(sqlite3_open_v2(dbURL.path, &raw, SQLITE_OPEN_READONLY, nil), SQLITE_OK)
+        defer { sqlite3_close(raw) }
+        var statement: OpaquePointer?
+        XCTAssertEqual(sqlite3_prepare_v2(raw, "EXPLAIN QUERY PLAN " + sql, -1, &statement, nil), SQLITE_OK)
+        defer { sqlite3_finalize(statement) }
+        var steps: [String] = []
+        while sqlite3_step(statement) == SQLITE_ROW {
+            if let cString = sqlite3_column_text(statement, 3) { steps.append(String(cString: cString)) }
+        }
+        return steps.joined(separator: "\n")
     }
 
     private func sqliteObjects(type: String) throws -> Set<String> {

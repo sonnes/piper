@@ -35,6 +35,19 @@ final class ArticleTabTests: XCTestCase {
         XCTAssertEqual(model.articleTabs.tab(for: "2", url: second), .reader)
     }
 
+    @MainActor func testAClosedArticleForgetsItsTab() throws {
+        let (model, cleanup) = try makeModel()
+        defer { cleanup() }
+        let first = URL(string: "https://forget.example/a")!
+        let second = URL(string: "https://forget.example/b")!
+        model.articleTabs.choose(.web, for: "1", url: first)
+        model.articleTabs.choose(.reader, for: "2", url: second)
+        XCTAssertEqual(model.articleTabs.tab(for: "1", url: first), .web)
+
+        model.articleTabs.forget("1")
+        XCTAssertEqual(model.articleTabs.tab(for: "1", url: first), .reader)
+    }
+
     private var preferences: UserDefaults!
 
     @MainActor private func makeModel() throws -> (AppModel, () -> Void) {

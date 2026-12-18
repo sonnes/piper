@@ -47,6 +47,38 @@ final class VaultTests: XCTestCase {
         XCTAssertEqual(file.body, "# Loose note\n\nNo metadata here.\n")
     }
 
+    func testScanReadsOnlyTheHeaderOfALargeTextFile() throws {
+        let body = String(repeating: "Line of text.\n", count: Vault.headerSize / 8)
+        try write("---\ntitle: Large note\n---\n# Heading\n" + body, to: "large.md")
+        try write("# Small\n", to: "small.md")
+        let scan = try vault.scan()
+
+        let large = try file("large.md", in: scan)
+        XCTAssertTrue(large.isText)
+        XCTAssertTrue(large.isHeaderOnly)
+        XCTAssertNil(large.text)
+        XCTAssertEqual(large.body, "")
+        XCTAssertEqual(large.title, "Large note")
+        XCTAssertGreaterThan(large.size, Vault.headerSize)
+
+        let small = try file("small.md", in: scan)
+        XCTAssertFalse(small.isHeaderOnly)
+        XCTAssertEqual(small.text, "# Small\n")
+        XCTAssertEqual(small.title, "Small")
+
+        let whole = try vault.file("large.md")
+        XCTAssertFalse(whole.isHeaderOnly)
+        XCTAssertEqual(whole.body, "# Heading\n" + body)
+        XCTAssertEqual(try vault.scannedFile("large.md"), large)
+        XCTAssertTrue(try vault.scannedFile("large.md").isHeaderOnly)
+    }
+
+    func testHeaderThatEndsInsideACharacterDecodes() {
+        let data = Data("é".utf8) + Data("é".utf8.prefix(1))
+        XCTAssertEqual(Vault.decodeHeader(data), "é")
+        XCTAssertNil(Vault.decodeHeader(Data([0xFF, 0xFF, 0xFF, 0xFF, 0xFF])))
+    }
+
     func testFrontmatterGivesTheTitleAndBody() throws {
         try write("---\ntitle: Payment retries\nowner: platform\n---\n\n# Retries\n\nBody.\n", to: "notes/retries.md")
         let file = try file("notes/retries.md", in: try vault.scan())

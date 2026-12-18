@@ -10,13 +10,16 @@ struct FeedPaperView: View {
     let window: () -> NSWindow?
 
     var body: some View {
+        // Each count can read the database, so the two layers share one set of counts.
+        let tabs = paper.tabs
+        let counts = Dictionary(tabs.map { ($0, paper.count(of: $0)) }, uniquingKeysWith: { first, _ in first })
         // The active tab lies over the paper. The other tabs lie under it.
         ZStack(alignment: .topLeading) {
-            tabs(.under)
+            self.tabs(.under, tabs: tabs, counts: counts)
             sheet
                 .padding(.leading, PaperTabs.Metrics.tabVisible)
                 .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { paper.paperHeight = $0 }
-            tabs(.over)
+            self.tabs(.over, tabs: tabs, counts: counts)
         }
         .padding(PaperWindow.Metrics.shadowInsets)
         // The title bar is hidden, so the paper starts at the top margin of the window.
@@ -29,9 +32,8 @@ struct FeedPaperView: View {
 
     // MARK: - Parts
 
-    private func tabs(_ layer: PaperTabs.Layer) -> some View {
-        let tabs = paper.tabs
-        let lengths = tabs.map { TabColumn.labelLength(title: $0.title, count: paper.count(of: $0)) }
+    private func tabs(_ layer: PaperTabs.Layer, tabs: [PaperTab], counts: [PaperTab: Int]) -> some View {
+        let lengths = tabs.map { TabColumn.labelLength(title: $0.title, count: counts[$0] ?? 0) }
         let addLength = TabColumn.labelLength(title: TabColumn.addLabel, count: 0)
         let removeFolder: ((String) -> Void)? = model.library.canRemoveFolder ? { model.library.removeWikiFolder($0) } : nil
         return PaperTabs(
@@ -39,7 +41,7 @@ struct FeedPaperView: View {
             tabs: tabs,
             active: paper.state.tab,
             color: paper.color(of:),
-            count: paper.count(of:),
+            count: { counts[$0] ?? 0 },
             stubs: TabColumn.usesStubs(lengths: lengths, addLength: addLength, paperHeight: paper.paperHeight),
             choose: paper.choose,
             addFolder: paper.addFolder,

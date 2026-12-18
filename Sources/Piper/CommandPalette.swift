@@ -420,13 +420,15 @@ struct PaletteResults {
         return tokens.map { "\"\($0)\"*" }.joined(separator: " ")
     }
 
-    /// The lines in the text files that hold the query.
-    nonisolated static func lines(_ query: String, in files: [VaultFile]) -> [Row] {
+    /// The lines in the text files that hold the query. A file of which the scan
+    /// kept only the header is read from `vault`.
+    nonisolated static func lines(_ query: String, in files: [VaultFile], vault: Vault? = nil) -> [Row] {
         var rows: [Row] = []
         var fileCount = 0
         for file in files where file.isText {
             guard fileCount < CommandPaletteController.Metrics.contentFileLimit else { break }
-            let excerpts = PaletteSearch.excerpts(of: query, in: file.body)
+            let body = file.isHeaderOnly ? (vault.flatMap { try? $0.file(file.id).body } ?? "") : file.body
+            let excerpts = PaletteSearch.excerpts(of: query, in: body)
             if excerpts.isEmpty { continue }
             fileCount += 1
             rows += excerpts.map { Row.line(file, $0) }
@@ -448,6 +450,23 @@ struct PaletteResults {
     }
 }
 
+/// What the results of the palette depend on.
+private struct ResultsKey: Equatable {
+    let query: String
+    let prompt: PalettePrompt?
+    let lines: [String]
+    let discovered: [String]
+    let suggestionRevision: Int
+    let fileCount: Int
+    let folderCount: Int
+}
+
+/// Holds the last results of the palette. A change to it draws nothing again.
+private final class ResultsCache {
+    var key: ResultsKey?
+    var value: PaletteResults?
+}
+
 private struct CommandPaletteView: View {
     @Bindable var state: PaletteState
     let database: PiperDatabase?
@@ -462,12 +481,26 @@ private struct CommandPaletteView: View {
     @State private var discoveredFeeds: [FeedDiscovery.Found] = []
     @State private var discovering = false
     @State private var suggestionRevision = 0
+    /// The last results. A move of the selection draws the palette again, and it must not search again.
+    @State private var resultsCache = ResultsCache()
     @FocusState private var focused: Bool
 
     private typealias Metrics = CommandPaletteController.Metrics
 
     private var results: PaletteResults {
-        _ = suggestionRevision
+        let key = ResultsKey(
+            query: state.query, prompt: state.activePrompt, lines: lines.map(\.id),
+            discovered: discoveredFeeds.map(\.url), suggestionRevision: suggestionRevision,
+            fileCount: library.files.count, folderCount: library.folders.count
+        )
+        if let cached = resultsCache.value, resultsCache.key == key { return cached }
+        let value = searchResults
+        resultsCache.key = key
+        resultsCache.value = value
+        return value
+    }
+
+    private var searchResults: PaletteResults {
         if let prompt = state.activePrompt {
             switch prompt.kind {
             case .goToFile:
@@ -616,7 +649,8 @@ private struct CommandPaletteView: View {
             try? await Task.sleep(for: Metrics.lineSearchDelay)
             guard !Task.isCancelled else { return }
             let diskFiles = library.files
-            let found = await Task.detached { PaletteResults.lines(text, in: diskFiles) }.value
+            let vault = library.vault
+            let found = await Task.detached { PaletteResults.lines(text, in: diskFiles, vault: vault) }.value
             if !Task.isCancelled { lines = found }
         }
     }

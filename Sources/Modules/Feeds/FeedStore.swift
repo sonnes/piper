@@ -15,9 +15,15 @@ public final class FeedStore {
 
     nonisolated public static let keepDays = Int(PiperDatabase.readArticleRetentionDays)
     static let parallelFetches = 4
+    /// The fetches of one refresh reload the store at most once in this time.
+    static let reloadDelay: Duration = .milliseconds(250)
+    /// A refresh prunes the database at most once in this time.
+    static let pruneInterval: TimeInterval = 3600
 
     /// Subscribed feeds.
-    public private(set) var feeds: [Feed] = []
+    public private(set) var feeds: [Feed] = [] {
+        didSet { feedsByID = Dictionary(feeds.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first }) }
+    }
     public private(set) var suggestions: [Suggestion] = []
     /// The IDs of the feeds that a fetch holds now.
     public private(set) var fetching: Set<String> = []
@@ -26,10 +32,14 @@ public final class FeedStore {
     /// Changes on each write, so a list of articles can read the database again.
     public private(set) var revision = 0
 
+    /// `feeds` by ID. `feed(_:)` reads `feeds` first, so a view still observes the list.
+    @ObservationIgnored private var feedsByID: [String: Feed] = [:]
     @ObservationIgnored private let database: PiperDatabase?
     @ObservationIgnored private let report: @MainActor (Error) -> Void
     @ObservationIgnored private let session: URLSession
     @ObservationIgnored private var timer: Timer?
+    @ObservationIgnored private var reloadScheduled = false
+    @ObservationIgnored private var lastPrune: Date?
 
     // MARK: - Initialization
 
@@ -66,7 +76,10 @@ public final class FeedStore {
     // MARK: - Subscriptions
 
     /// Returns a feed by ID.
-    public func feed(_ id: String) -> Feed? { feeds.first { $0.id == id } }
+    public func feed(_ id: String) -> Feed? {
+        _ = feeds
+        return feedsByID[id]
+    }
 
     /// Adds the feed and fetches it now. Returns the fetch, or nil if the feed exists.
     @discardableResult
@@ -137,7 +150,8 @@ public final class FeedStore {
     // MARK: - Articles
 
     public func articles(_ filter: FeedFilter, keeping: Set<String> = []) -> [Article] {
-        read([]) { database in
+        _ = revision
+        return read([]) { database in
             switch filter {
             case .allUnread:
                 return try database.articlesWithStatus(state: .unread, keeping: keeping).map(Article.init)
@@ -149,14 +163,40 @@ public final class FeedStore {
         }
     }
 
+    /// The articles of a list without their bodies: `summary` is empty, and
+    /// `contentHTML`, `contentText`, and `authors` are nil. Read `article(_:)` for the bodies.
+    public func listArticles(_ filter: FeedFilter, keeping: Set<String> = []) -> [Article] {
+        _ = revision
+        return read([]) { database in
+            switch filter {
+            case .allUnread:
+                return try database.articleListWithStatus(state: .unread, keeping: keeping).map(Article.init)
+            case .feed(let id):
+                return try database.articleListWithStatus(feedID: id, keeping: keeping, limit: Article.feedLimit).map(Article.init)
+            case .favorites:
+                return try database.articleListWithStatus(state: .fav, keeping: keeping).map(Article.init)
+            }
+        }
+    }
+
+    /// The count of unread articles, and of the articles of `keeping`, of feeds in mode On
+    /// from `days` before now, without the articles of `excluding`.
+    public func todayUnreadCount(days: Int, keeping: Set<String> = [], excluding: Set<String> = [], now: Date = Date()) -> Int {
+        _ = revision
+        let since = now.addingTimeInterval(-Double(days) * 86_400)
+        return read(0) { try $0.todayUnreadCount(since: since, keeping: keeping, excluding: excluding) }
+    }
+
     /// Every stored article of a single feed with no row limit, used when snapshotting before unsubscribe.
     public func allArticles(ofFeed id: String) -> [Article] {
-        read([]) { try $0.articlesWithStatus(feedID: id).map(Article.init) }
+        _ = revision
+        return read([]) { try $0.articlesWithStatus(feedID: id).map(Article.init) }
     }
 
     /// The article with the ID, with its current state.
     public func article(_ id: String) -> Article? {
-        read(nil) { try $0.articleWithStatus(id: id).map(Article.init) }
+        _ = revision
+        return read(nil) { try $0.articleWithStatus(id: id).map(Article.init) }
     }
 
     public func setArticleState(_ state: ArticleState, ids: [String]) {
@@ -188,7 +228,8 @@ public final class FeedStore {
 
     /// The count of articles of each feed in the days before now, by feed ID.
     public func articleCounts(days: Int, now: Date = Date()) -> [String: Int] {
-        read([:]) { try $0.articleCounts(since: now.addingTimeInterval(-Double(days) * 86_400)) }
+        _ = revision
+        return read([:]) { try $0.articleCounts(since: now.addingTimeInterval(-Double(days) * 86_400)) }
     }
 
     /// The count of unread articles of each feed, by feed ID.
@@ -270,11 +311,22 @@ public final class FeedStore {
                     next()
                 }
             }
-            write { _ = try $0.prune() }
+            pruneIfDue()
+            reload()
         }
     }
 
+    /// Prunes once an hour at most, because each prune deletes from four tables.
+    private func pruneIfDue(now: Date = Date()) {
+        if let lastPrune, now.timeIntervalSince(lastPrune) < Self.pruneInterval { return }
+        lastPrune = now
+        write(reloading: false) { _ = try $0.prune(now: now) }
+    }
+
+    /// Saves the result of one fetch. The store reloads once for a group of fetches
+    /// that end close together, not once for each fetch.
     private func finish(_ old: Feed, _ result: Swift.Result<FeedFetch.Result, Error>) {
+        defer { scheduleReload() }
         fetching.remove(old.id)
         guard var feed = feed(old.id) else {
             round?.drop(old.id)
@@ -286,7 +338,7 @@ public final class FeedStore {
             feed.failures = 0
             feed.error = nil
             feed.nextFetch = FeedFetch.nextFetch(after: 0, now: now)
-            write { try $0.saveFeed(feed.record) }
+            write(reloading: false) { try $0.saveFeed(feed.record) }
             round?.end(feed.id, newPosts: 0, failed: false)
         case .success(.fetched(let parsed, let etag, let lastModified)):
             feed.failures = 0
@@ -300,7 +352,7 @@ public final class FeedStore {
             }
             let articles = FeedFetch.articles(of: parsed, feedID: feed.id, now: now)
             var added = 0
-            write { database in
+            write(reloading: false) { database in
                 try database.saveFeed(feed.record)
                 added = try database.insertOrUpdateArticles(articles.map(\.record), dateArrived: now)
             }
@@ -309,7 +361,7 @@ public final class FeedStore {
             feed.failures += 1
             feed.error = error.localizedDescription
             feed.nextFetch = FeedFetch.nextFetch(after: feed.failures, now: now)
-            write { try $0.saveFeed(feed.record) }
+            write(reloading: false) { try $0.saveFeed(feed.record) }
             round?.end(feed.id, newPosts: 0, failed: true)
         }
     }
@@ -326,13 +378,25 @@ public final class FeedStore {
         }
     }
 
-    private func write(_ change: (PiperDatabase) throws -> Void) {
+    /// - Parameter reloading: False leaves the reload to `scheduleReload()` or to the caller.
+    private func write(reloading: Bool = true, _ change: (PiperDatabase) throws -> Void) {
         guard let database else { return }
         do { try change(database) } catch { report(error) }
-        reload()
+        if reloading { reload() }
+    }
+
+    private func scheduleReload() {
+        guard !reloadScheduled else { return }
+        reloadScheduled = true
+        Task { [weak self] in
+            try? await Task.sleep(for: Self.reloadDelay)
+            guard let self, self.reloadScheduled else { return }
+            self.reload()
+        }
     }
 
     private func reload() {
+        reloadScheduled = false
         feeds = read([]) { try $0.feeds().map(Feed.init) }
         suggestions = read([]) { try $0.suggestions().map(Suggestion.init) }
         revision += 1
