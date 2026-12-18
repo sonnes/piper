@@ -23,16 +23,19 @@ final class CommandTests: XCTestCase {
         XCTAssertEqual(CaptureShortcut.controlOptionSpace.glyph, "⌃⌥Space")
     }
 
-    /// Today and Feeds take the numbers of their tabs in the column.
-    func testTodayAndFeedsTakeTheNumbersOfTheirTabs() {
+    /// Today, Notes, and Feeds take the numbers of their tabs in the column.
+    func testTodayNotesAndFeedsTakeTheNumbersOfTheirTabs() {
         let column = PaperTab.column(folders: ["/notes"], showsAgents: true)
         XCTAssertEqual(Command.today.key, CommandKey(String(PaperTab.number(of: .today, in: column) ?? 0)))
+        XCTAssertEqual(Command.notes.key, CommandKey(String(PaperTab.number(of: .notes, in: column) ?? 0)))
+        XCTAssertEqual(Command.notes.menu, .window)
         XCTAssertEqual(Command.feeds.key, CommandKey(String(PaperTab.number(of: .feeds, in: column) ?? 0)))
     }
 
-    /// The feed paper leaves Command-1 to the menu, so Command-1 shows Today from every paper.
+    /// Command-1 shows Today and Command-2 shows Notes from every paper.
     func testCommandOneIsTodayAndCommandPIsGoToFile() throws {
         XCTAssertEqual(command(for: try event("1", [.command])), .today)
+        XCTAssertEqual(command(for: try event("2", [.command])), .notes)
         XCTAssertEqual(command(for: try event("p", [.command])), .goToFile)
         XCTAssertEqual(command(for: try event("P", [.shift, .command])), .commandPalette)
         XCTAssertEqual(command(for: try event("K", [.shift, .command])), .markAllAsRead)

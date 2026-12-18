@@ -82,7 +82,13 @@ final class CommandRunner: NSObject {
             } else {
                 model.files.find()
             }
-        case .newCapture, .today: desk.newCapture()
+        case .newCapture: desk.newCapture()
+        case .today:
+            desk.show()
+            desk.paper.choose(.today)
+        case .notes:
+            desk.show()
+            desk.paper.choose(.notes)
         case .newNote: presentPrompt(.newNote)
         case .newFolder: presentPrompt(.newFolder)
         case .moveTo: presentPrompt(.moveTo)

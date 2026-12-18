@@ -36,7 +36,9 @@ final class ReaderPaperController: NSWindowController, NSWindowDelegate {
         guard let page = attachedPage, page.view?.window === window else { return nil }
         return page
     }
-    private weak var attachedPage: WebPageBridge?
+    private weak var attachedPage: WebPageBridge? {
+        didSet { desk?.paper.marks.keysRevision += 1 }
+    }
     private let viewController: ReaderPaperViewController
     private var shown = false
     private var closing = false

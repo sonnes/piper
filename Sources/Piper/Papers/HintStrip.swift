@@ -77,6 +77,11 @@ struct Hint: Equatable {
         return titles.map { Hint(keys: range(glyphs[$0] ?? []), label: $0) }
     }
 
+    /// The counts of hints that the strip tries, from all of them down to one.
+    static func fittingCounts(_ total: Int) -> [Int] {
+        total > 0 ? Array((1...total).reversed()) : [0]
+    }
+
     /// The hint of an app command, such as "⌘` next paper".
     static func hint(_ command: Command) -> Hint {
         Hint(keys: [command.key?.glyph ?? ""], label: command.title.lowercased())
@@ -99,10 +104,23 @@ private struct HintStripView: View {
     private typealias Metrics = HintStrip.Metrics
 
     var body: some View {
+        let _ = marks.keysRevision
         let feed = marks.feedFocused && marks.focusedPaper == nil
         let table = (PaperWindow.focusedWindow as? PaperWindow)?.keys() ?? []
         let commands: [Command] = (feed ? [.newCapture] : []) + (marks.open.isEmpty ? [] : [.nextPaper])
         let hints = Hint.hints(table) + commands.map(Hint.hint)
+        // A narrow screen shows the first hints that fit.
+        ViewThatFits(in: .horizontal) {
+            ForEach(Hint.fittingCounts(hints.count), id: \.self) { count in
+                strip(Array(hints.prefix(count)))
+            }
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .accessibilityElement(children: .combine)
+        .accessibilityLabel("Keyboard shortcuts")
+    }
+
+    private func strip(_ hints: [Hint]) -> some View {
         HStack(spacing: Metrics.hintSpacing) {
             ForEach(hints, id: \.label) { hint in
                 HStack(spacing: Metrics.keySpacing) {
@@ -119,8 +137,6 @@ private struct HintStripView: View {
         .padding(Metrics.stripPadding)
         // The strip lies on the desktop of the user, so it has a plate of paper under it.
         .background(Metrics.plate, in: Capsule())
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .accessibilityElement(children: .combine)
-        .accessibilityLabel("Keyboard shortcuts")
+        .fixedSize()
     }
 }

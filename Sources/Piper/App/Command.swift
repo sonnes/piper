@@ -68,7 +68,7 @@ enum Command: CaseIterable {
     case reloadPage, stopLoading, openInDefaultBrowser, copyLink
     case zoomIn, zoomOut, actualSize
     case back, forward, goToFile, commandPalette
-    case today, feeds, feedPaper, nextPaper, sessionCard
+    case today, notes, feeds, feedPaper, nextPaper, sessionCard
     case sendClipboard, toggleFileSource
     case markAllAsRead
 
@@ -99,7 +99,7 @@ enum Command: CaseIterable {
             ]
             case .view: return [[.reloadPage, .stopLoading], [.zoomIn, .zoomOut, .actualSize]]
             case .go: return [[.back, .forward], [.goToFile, .commandPalette]]
-            case .window: return [[.today, .feeds, .feedPaper, .nextPaper, .sessionCard]]
+            case .window: return [[.today, .notes, .feeds, .feedPaper, .nextPaper, .sessionCard]]
             }
         }
     }
@@ -147,6 +147,7 @@ enum Command: CaseIterable {
         case .goToFile: return "Go to File…"
         case .commandPalette: return "Command Palette…"
         case .today: return "Today"
+        case .notes: return "Notes"
         case .feeds: return "Feeds"
         case .feedPaper: return "Feed Paper"
         case .nextPaper: return "Next Paper"
@@ -188,6 +189,7 @@ enum Command: CaseIterable {
         case .goToFile: return CommandKey("p")
         case .commandPalette: return CommandKey("p", [.shift, .command])
         case .today: return Self.tabKey(.today)
+        case .notes: return Self.tabKey(.notes)
         case .feeds: return Self.tabKey(.feeds)
         case .feedPaper: return CommandKey("0")
         case .nextPaper: return CommandKey("`")

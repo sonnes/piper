@@ -109,6 +109,12 @@ final class PaperKeysTests: XCTestCase {
         XCTAssertEqual(Hint.hints(table)[2].keys, ["E", "Space"])
     }
 
+    /// A narrow screen drops hints from the end, down to one.
+    func testTheHintStripTriesFewerHintsFromTheEnd() {
+        XCTAssertEqual(Hint.fittingCounts(3), [3, 2, 1])
+        XCTAssertEqual(Hint.fittingCounts(0), [0])
+    }
+
     private func event(_ characters: String, _ modifiers: NSEvent.ModifierFlags = []) throws -> NSEvent {
         try XCTUnwrap(NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: modifiers, timestamp: 0, windowNumber: 0,
                                        context: nil, characters: characters, charactersIgnoringModifiers: characters,

@@ -75,6 +75,8 @@ final class DeskMarks {
     var flash: Flash?
     var feedFocused = false
     var focusedPaper: PaperItem?
+    /// Changes when the key table of a paper changes, such as when a reader page attaches. The hint strip follows it.
+    var keysRevision = 0
     /// The paper that an item opens. `PaperDesk` sets it to `PaperItem.identity(in:)`.
     @ObservationIgnored var identity: (PaperItem) -> PaperItem = { $0 }
 

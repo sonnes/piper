@@ -21,7 +21,9 @@ final class FeedPaperController: NSWindowController, NSWindowDelegate {
         guard let page = attachedPage, page.view?.window === window else { return nil }
         return page
     }
-    private weak var attachedPage: WebPageBridge?
+    private weak var attachedPage: WebPageBridge? {
+        didSet { paper.marks.keysRevision += 1 }
+    }
 
     /// The size of a new paper, with its column of tabs.
     nonisolated static let paperSize = NSSize(width: Metrics.feedSize.width + PaperTabs.Metrics.tabVisible,
@@ -90,15 +92,14 @@ final class FeedPaperController: NSWindowController, NSWindowDelegate {
         ] + tabKeys
     }
 
-    /// Command and the number of a tab shows the tab, for each tab that no menu command numbers.
+    /// Command and the number of a tab shows the tab. The fixed tabs also have
+    /// menu commands, which do the same, so the hint strip shows one range.
     private var tabKeys: [PaperKey] {
         let paper = paper
         let tabs = paper.tabs
         return tabs.compactMap { tab in
             guard let number = PaperTab.number(of: tab, in: tabs), number <= 9 else { return nil }
-            let key = CommandKey(String(number))
-            guard !Command.allCases.contains(where: { $0.key == key }) else { return nil }
-            return PaperKey(key: key, title: "tab", inText: true) { paper.numberKey(number) }
+            return PaperKey(key: CommandKey(String(number)), title: "tab", inText: true) { paper.numberKey(number) }
         }
     }
 
