@@ -55,8 +55,19 @@ final class CommandRunner: NSObject {
             showsFeedList: desk.paper.showsFeedList,
             browserHasFocus: browser != nil,
             browserHasURL: browser?.hasURL == true,
-            browserIsLoading: browser?.isLoading == true
+            browserIsLoading: browser?.isLoading == true,
+            hasFocusedNote: focusedNoteID != nil
         )
+    }
+
+    /// The ID of the note in the active standalone editor window, focused reader paper, or selected list row.
+    var focusedNoteID: String? {
+        if let keyWindow = NSApp.keyWindow,
+           let session = editorSessions[ObjectIdentifier(keyWindow)],
+           model.notes.note(id: session.note.id) != nil {
+            return session.note.id
+        }
+        return desk.paper.focusedTodayItem()?.note?.id
     }
 
     func perform(_ command: Command) {
@@ -74,6 +85,10 @@ final class CommandRunner: NSObject {
         case .newNote: presentPrompt(.newNote)
         case .newFolder: presentPrompt(.newFolder)
         case .moveTo: presentPrompt(.moveTo)
+        case .deleteNote:
+            if let id = focusedNoteID {
+                desk.deleteNote(id: id)
+            }
         case .newBrowser: desk.openBrowser()
         case .openLocation:
             if let browser = desk.focusedBrowserPage {
@@ -175,12 +190,26 @@ final class CommandRunner: NSObject {
         window.delegate = self
         let session = model.editNote(note)
         editorSessions[ObjectIdentifier(window)] = session
-        window.contentView = NSHostingView(rootView: NoteEditor(model: model, session: session, cancel: { [weak window] in window?.close() }) { [weak self, weak window] in
+        window.contentView = NSHostingView(rootView: NoteEditor(
+            model: model,
+            session: session,
+            cancel: { [weak window] in window?.close() },
+            delete: { [weak self] in self?.desk.deleteNote(id: note.id) }
+        ) { [weak self, weak window] in
             if self?.model.saveNoteEdit(session) == true { window?.close() }
         })
         window.center()
         window.makeKeyAndOrderFront(nil)
         editors[note.id] = window
+    }
+
+    /// Closes any standalone editor window for note `id` without prompting to save.
+    func closeNoteEditor(id: String) {
+        guard let window = editors.removeValue(forKey: id) else { return }
+        if let session = editorSessions.removeValue(forKey: ObjectIdentifier(window)) {
+            model.noteEdits.removeValue(forKey: session.id)
+        }
+        window.close()
     }
 
     /// Asks about each capture edit with changes before Piper quits.

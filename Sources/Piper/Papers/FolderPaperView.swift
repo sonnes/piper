@@ -723,6 +723,9 @@ struct FolderPaperView: View {
                     RowAction(symbol: "paperplane", title: "Send to Agent") {
                         paper.today.ask(.note(note))
                     }
+                    RowAction(symbol: "trash", title: "Delete") {
+                        if let desk { desk.deleteNote(id: id) } else { paper.deleteNote(id: id) }
+                    }
                 }
             case .disk(let url):
                 RowAction(symbol: "paperplane", title: "Send to Agent") {
@@ -803,7 +806,9 @@ struct FolderPaperView: View {
                     Button("Send to Agent") { paper.today.ask(todayItem) }
                     Button("Copy") { paper.today.copy([todayItem]) }
                     Divider()
-                    Button("Delete", role: .destructive) { paper.today.delete([todayItem]) }
+                    Button("Delete", role: .destructive) {
+                        if let desk { desk.deleteNote(id: id) } else { paper.deleteNote(id: id) }
+                    }
                 }
             case .disk(let url):
                 Button("Open") { paper.open(node) }
@@ -868,6 +873,11 @@ struct FolderPaperView: View {
                 let start = nodes.firstIndex { $0.id == paper.selectedNode }.map { $0 + 1 } ?? 0
                 if start < nodes.count, let next = nodes[start...].first(where: { $0.state == .unread }) {
                     paper.open(next)
+                }
+            },
+            PaperKey(key: .delete, title: "delete", isOn: { selected?.id.noteID != nil }) {
+                if let noteID = selected?.id.noteID {
+                    if let desk { desk.deleteNote(id: noteID) } else { paper.deleteNote(id: noteID) }
                 }
             },
             PaperKey(key: .delete, title: "unsubscribe", isOn: { selected?.id.feedID != nil }) {

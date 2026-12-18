@@ -63,7 +63,7 @@ struct CommandKey: Equatable {
 enum Command: CaseIterable {
     case about, settings, quit
     case undo, redo, cut, copy, paste, selectAll, find
-    case newCapture, newNote, newFolder, moveTo, newBrowser, openLocation, addFeed, subscribeSite, save, savePage, refresh, closeWindow
+    case newCapture, newNote, newFolder, moveTo, deleteNote, newBrowser, openLocation, addFeed, subscribeSite, save, savePage, refresh, closeWindow
     case importNetNewsWire, importOPML, exportOPML
     case reloadPage, stopLoading, openInDefaultBrowser, copyLink
     case zoomIn, zoomOut, actualSize
@@ -93,7 +93,7 @@ enum Command: CaseIterable {
             case .app: return [[.about], [.settings], [.quit]]
             case .edit: return [[.undo, .redo, .cut, .copy, .copyLink, .paste, .selectAll], [.find]]
             case .file: return [
-                [.newCapture, .newNote, .newFolder, .moveTo, .newBrowser, .openLocation, .addFeed, .subscribeSite, .markAllAsRead, .save, .savePage, .openInDefaultBrowser, .refresh],
+                [.newCapture, .newNote, .newFolder, .moveTo, .deleteNote, .newBrowser, .openLocation, .addFeed, .subscribeSite, .markAllAsRead, .save, .savePage, .openInDefaultBrowser, .refresh],
                 [.importNetNewsWire, .importOPML, .exportOPML],
                 [.closeWindow]
             ]
@@ -123,6 +123,7 @@ enum Command: CaseIterable {
         case .newNote: return "New Note…"
         case .newFolder: return "New Folder…"
         case .moveTo: return "Move To…"
+        case .deleteNote: return "Delete Note"
         case .newBrowser: return "New Browser"
         case .openLocation: return "Open Location…"
         case .addFeed: return "Add Feed…"
@@ -158,7 +159,7 @@ enum Command: CaseIterable {
 
     var key: CommandKey? {
         switch self {
-        case .about, .toggleFileSource, .newBrowser, .openInDefaultBrowser, .copyLink, .newFolder, .moveTo,
+        case .about, .toggleFileSource, .newBrowser, .openInDefaultBrowser, .copyLink, .newFolder, .moveTo, .deleteNote,
              .subscribeSite, .importNetNewsWire, .importOPML, .exportOPML: return nil
         case .settings: return CommandKey(",")
         case .quit: return CommandKey("q")
@@ -236,6 +237,8 @@ enum Command: CaseIterable {
         var browserHasURL = false
         /// True while the focused browser is loading.
         var browserIsLoading = false
+        /// True while a note paper, note editor window, or note row on the feed paper is focused.
+        var hasFocusedNote = false
     }
 
     /// The menus and the command palette show a command only while it is enabled.
@@ -243,6 +246,7 @@ enum Command: CaseIterable {
         switch self {
         case .find: return context.editorHasFocus || context.browserHasFocus
         case .markAllAsRead: return context.showsFeedList
+        case .deleteNote: return context.hasFocusedNote
         case .reloadPage, .openInDefaultBrowser, .copyLink, .savePage, .subscribeSite, .zoomIn, .zoomOut, .actualSize:
             return context.browserHasURL
         case .stopLoading: return context.browserIsLoading

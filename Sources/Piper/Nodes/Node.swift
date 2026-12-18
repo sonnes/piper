@@ -69,6 +69,12 @@ enum NodeID: Hashable, Codable, Sendable {
               path != "feeds/favorites" else { return nil }
         return String(path.dropFirst("feeds/".count))
     }
+
+    /// The note identifier (`notes.id`) when this node represents one note row, or nil otherwise.
+    var noteID: String? {
+        guard case .virtual(let path) = self, path.hasPrefix("note/") else { return nil }
+        return String(path.dropFirst("note/".count))
+    }
 }
 
 /// The concrete kind of a file node, used to open a paper and select a viewer.

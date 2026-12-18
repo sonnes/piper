@@ -157,7 +157,9 @@ private struct PlainNoteEditor: View {
     private func finish() {
         pendingSave?.cancel()
         guard let session else { return }
-        if session.hasChanges, (note.isLink || !session.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty) {
+        if session.hasChanges,
+           model.notes.note(id: note.id) != nil,
+           (note.isLink || !session.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty) {
             model.saveNoteEdit(session)
         }
         model.noteEdits.removeValue(forKey: session.id)

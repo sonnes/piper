@@ -389,6 +389,37 @@ final class FeedPaperModel {
         today.unsubscribe(feed: feedID)
     }
 
+    /// Deletes note `noteID` with Undo, flushing any pending non-empty edit session first
+    /// so Undo restores the latest text, and advancing `selectedNode` when selected.
+    func deleteNote(id noteID: String) {
+        guard let existing = model.notes.note(id: noteID) else { return }
+        let targetNode = NodeID.note(noteID)
+        if selectedNode == targetNode {
+            let siblings = router.children(of: currentFolder).map(\.id)
+            if let index = siblings.firstIndex(of: targetNode) {
+                let remaining = siblings.filter { $0 != targetNode }
+                selectedNode = remaining.indices.contains(index) ? remaining[index] : remaining.last
+            } else {
+                selectedNode = nil
+            }
+        }
+        let pending = model.noteEdits.values.filter { $0.note.id == noteID && $0.hasChanges }
+        if !pending.isEmpty {
+            model.undoManager.disableUndoRegistration()
+            for session in pending {
+                if existing.isLink || !session.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                    model.saveNoteEdit(session)
+                } else {
+                    session.text = session.note.body
+                }
+            }
+            model.undoManager.enableUndoRegistration()
+        }
+        if let latest = model.notes.note(id: noteID) {
+            today.delete([.note(latest)])
+        }
+    }
+
     /// Navigates to Today (or keeps the current Notes folder) and focuses the quick-capture bar.
     func newCapture() {
         if !router.supportsCapture(in: currentFolder) {

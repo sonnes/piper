@@ -57,11 +57,13 @@ struct NoteEditor: View {
     @Bindable var session: NoteEditSession
     let save: () -> Void
     var cancel: (() -> Void)?
+    var delete: (() -> Void)?
     @Environment(\.dismiss) private var dismiss
-    init(model: AppModel, session: NoteEditSession, cancel: (() -> Void)? = nil, save: @escaping () -> Void) {
+    init(model: AppModel, session: NoteEditSession, cancel: (() -> Void)? = nil, delete: (() -> Void)? = nil, save: @escaping () -> Void) {
         self.model = model
         self.session = session
         self.cancel = cancel
+        self.delete = delete
         self.save = save
     }
     var body: some View {
@@ -73,6 +75,9 @@ struct NoteEditor: View {
                 .frame(minHeight: Metrics.textMinimumHeight)
             Rule()
             HStack(spacing: Metrics.barSpacing) {
+                if let delete {
+                    Button("Delete", role: .destructive, action: delete)
+                }
                 if session.hasChanges {
                     Text("Edited").font(PiperTheme.paperUI(.body)).foregroundStyle(PiperTheme.paperMuted)
                 }

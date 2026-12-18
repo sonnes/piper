@@ -180,6 +180,16 @@ struct ReaderPaper: View {
         PaperButton(title: "Put Back", symbol: "xmark", help: "Put the paper back · Escape", action: close)
     }
 
+    private func deleteNoteButton(_ id: String) -> some View {
+        PaperButton(title: "Delete Note", symbol: "trash", help: "Delete Note") {
+            if let desk {
+                desk.deleteNote(id: id)
+            } else {
+                close()
+            }
+        }
+    }
+
     @ViewBuilder private func noteHeader(_ note: Note?, compact: Bool, bare: Bool) -> some View {
         if let note, note.isLink, let url = note.url.flatMap(URL.init(string:)) {
             if showsBrowserBar, let page = desk?.browsers.page(for: .note(note.id), initialURL: url) {
@@ -200,6 +210,7 @@ struct ReaderPaper: View {
                             }
                             .disabled(!page.hasURL)
                         }
+                        deleteNoteButton(note.id)
                     }
                     closeButton
                 }
@@ -218,6 +229,7 @@ struct ReaderPaper: View {
                 PaperToolbar {
                     if !bare {
                         showAsMenu
+                        deleteNoteButton(note.id)
                     }
                     closeButton
                 }
@@ -228,7 +240,12 @@ struct ReaderPaper: View {
             } else {
                 Spacer(minLength: 0)
             }
-            PaperToolbar { closeButton }
+            PaperToolbar {
+                if !bare, let note {
+                    deleteNoteButton(note.id)
+                }
+                closeButton
+            }
         }
     }
 

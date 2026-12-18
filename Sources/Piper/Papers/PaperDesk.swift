@@ -191,6 +191,21 @@ final class PaperDesk {
         open(.browser(id: UUID(), initialURL: url))
     }
 
+    /// Closes the open reader paper for `item`, if any.
+    func close(_ item: PaperItem) {
+        let identity = item.identity(in: model)
+        guard let open = readers.first(where: { $0.item.identity(in: model) == identity }) else { return }
+        open.window?.performClose(nil)
+    }
+
+    /// Deletes note `id` with Undo and closes any open reader paper or standalone editor window for it.
+    func deleteNote(id: String) {
+        guard model.notes.note(id: id) != nil else { return }
+        paper.deleteNote(id: id)
+        commands?.closeNoteEditor(id: id)
+        close(.note(id))
+    }
+
     /// Keeps the open file of `FileEditor` for the "on the desk" mark and for the next launch.
     private func fileChanged(to path: String?) {
         paper.state.selectedFile = path

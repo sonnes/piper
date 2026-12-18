@@ -159,6 +159,30 @@ final class TodayModelTests: XCTestCase {
         XCTAssertNil(stored(item))
     }
 
+    func testFeedPaperDeleteNoteAdvancesSelectionAndPreservesUnsavedEditsOnUndo() throws {
+        let suite = "piper-delete-note-tests-" + UUID().uuidString
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+
+        let first = try model.notes.add(body: "First draft")
+        let second = try model.notes.add(body: "Second note")
+        let paper = FeedPaperModel(model: model, defaults: defaults)
+        paper.choose(.notes)
+        paper.selectedNode = .note(first.id)
+
+        let session = model.editNote(first)
+        session.text = "First draft with unsaved typing"
+
+        paper.deleteNote(id: first.id)
+
+        XCTAssertNil(model.notes.note(id: first.id))
+        XCTAssertEqual(paper.selectedNode, .note(second.id))
+        XCTAssertEqual(paper.today.undo?.message, "Deleted 1 item")
+
+        paper.today.runUndo()
+        XCTAssertEqual(model.notes.note(id: first.id)?.body, "First draft with unsaved typing")
+    }
+
     // MARK: - File
 
     func testFileIntoANoteFolderMovesNotes() throws {
