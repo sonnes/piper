@@ -107,6 +107,8 @@ final class FeedPaperModel {
     var history: FolderHistory
     /// Currently highlighted node row in `FolderPaperView`.
     var selectedNode: NodeID?
+    /// The selected row of each folder that the paper left, so Back, Forward, and Up return to it.
+    @ObservationIgnored private var folderSelections: [NodeID: NodeID] = [:]
     /// A new value puts the cursor in the quick-capture field.
     var composerRequest: UUID?
     /// Incremented when a disk folder changes outside `Library`'s watcher (e.g. create/trash).
@@ -170,6 +172,7 @@ final class FeedPaperModel {
         self.savedState = restored
         self.history = FolderHistory(root: restored.currentFolder)
         assignColors()
+        today.showsUndo = { [marks] in marks.feedFocused }
     }
 
     // MARK: - Tabs
@@ -238,21 +241,21 @@ final class FeedPaperModel {
         return model.feeds.feed(id)?.error
     }
 
-    /// Marks all unread articles in the current folder as read, with undo.
-    func markAllRead() {
-        switch currentFolder {
+    /// Marks all unread articles in the current folder, or in `folder`, as read, and offers Undo.
+    func markAllRead(in folder: NodeID? = nil) {
+        let count: Int
+        switch folder ?? currentFolder {
         case .virtual("today"):
             let ids = todayUnreadArticleIDs()
-            if !ids.isEmpty {
-                model.articleActions.setRead(true, ids: ids, undoable: true)
-            }
+            model.articleActions.setRead(true, ids: ids, undoable: true)
+            count = ids.count
         case .virtual("feeds"), .virtual("feeds/unread"):
-            model.articleActions.markAllUnreadRead()
-        default:
-            if let id = currentFolder.feedID {
-                model.articleActions.markAllRead(feed: id)
-            }
+            count = model.articleActions.markAllUnreadRead()
+        case let other:
+            guard let id = other.feedID else { return }
+            count = model.articleActions.markAllRead(feed: id)
         }
+        if count > 0 { today.offerUndo("Marked read · \(TodayModel.count(count))") }
     }
 
     func fileCount(of path: String) -> Int {
@@ -322,8 +325,10 @@ final class FeedPaperModel {
     /// Navigates up to the parent folder when inside a subfolder.
     @discardableResult
     func goUp() -> Bool {
-        guard let parent = router.parent(of: currentFolder) else { return false }
+        let child = currentFolder
+        guard let parent = router.parent(of: child) else { return false }
         openFolder(parent)
+        if currentFolder == parent { selectedNode = child }
         return true
     }
 
@@ -553,7 +558,7 @@ final class FeedPaperModel {
 
     private func navigate(to folder: NodeID, tab: PaperTab) {
         history.push(folder)
-        selectedNode = nil
+        moveSelection(to: folder)
         var next = state
         next.tab = tab
         next.currentFolder = folder
@@ -564,11 +569,20 @@ final class FeedPaperModel {
         if case .disk(let root, _) = folder, !model.library.isActive(root) {
             model.library.changeWiki(to: root)
         }
-        selectedNode = nil
+        moveSelection(to: folder)
         var next = state
         next.tab = router.tab(for: folder)
         next.currentFolder = folder
         state = next
+    }
+
+    /// Keeps the selected row of the folder that the paper leaves, and selects the row it kept for `folder`.
+    /// `state` still names the folder that the paper leaves, while `history` already names the next one.
+    private func moveSelection(to folder: NodeID) {
+        let leaving = state.currentFolder
+        guard folder != leaving else { return }
+        folderSelections[leaving] = selectedNode
+        selectedNode = folderSelections[folder]
     }
 
     private func enter(_ tab: PaperTab) -> Bool {

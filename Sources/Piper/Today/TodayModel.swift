@@ -88,6 +88,8 @@ final class TodayModel {
     /// Read articles kept visible until the list reloads on appear or scope change.
     private(set) var keeping: Set<String> = []
     var undo: UndoOffer?
+    /// True while the feed paper shows the Undo of `undo`. Else Undo goes to the toast. `FeedPaperModel` sets it.
+    @ObservationIgnored var showsUndo: () -> Bool = { true }
     var filing: [TodayItem] = []
     @ObservationIgnored private var undoTimer: Timer?
     @ObservationIgnored private(set) var builds = 0
@@ -416,10 +418,16 @@ final class TodayModel {
         undoManager.undo()
     }
 
-    private func offerUndo(_ message: String) {
+    /// Shows Undo for the last change on the feed paper, or in the toast while the feed paper is behind.
+    func offerUndo(_ message: String) {
         undoTimer?.invalidate()
         let offer = UndoOffer(message: message)
         undo = offer
+        if !showsUndo() {
+            messages.show(message) { [weak self] in
+                if self?.undo?.id == offer.id { self?.runUndo() }
+            }
+        }
         undoTimer = Timer.scheduledTimer(withTimeInterval: Self.undoSeconds, repeats: false) { [weak self] _ in
             Task { @MainActor in
                 if self?.undo?.id == offer.id { self?.undo = nil }

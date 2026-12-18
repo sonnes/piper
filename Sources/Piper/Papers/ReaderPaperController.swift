@@ -144,7 +144,10 @@ final class ReaderPaperController: NSWindowController, NSWindowDelegate {
             PaperKey(key: .down, title: "scroll", isOn: native) { scrollView().map { PaperScroll.scroll($0, by: step, animate: !reduceMotion) } },
             PaperKey(key: .pageUp, title: "page up", isOn: native) { scrollView().map { PaperScroll.page($0, by: -1, animate: !reduceMotion) } },
             PaperKey(key: .pageDown, title: "page down", isOn: native) { scrollView().map { PaperScroll.page($0, by: 1, animate: !reduceMotion) } }
-        ] + PaperKey.articleKeys(actions: model.articleActions) { [weak self] in self?.article } + [
+        ] + PaperKey.articleKeys(actions: model.articleActions, toggleRead: { [weak self] in self?.toggleRead($0) }) { [weak self] in
+            self?.article
+        } + [
+            .moveTo(isOn: { [weak self] in self?.canMove == true }) { [weak self] in self?.desk?.commands?.perform(.moveTo) },
             PaperKey(key: .escape, title: "put back") { [weak self] in
                 guard let self else { return }
                 if let browser = desk?.browserPage(for: item), browser.isEditingAddress {
@@ -160,6 +163,24 @@ final class ReaderPaperController: NSWindowController, NSWindowDelegate {
     private var article: Article? {
         guard case .article(let id) = item else { return nil }
         return model.feeds.article(id)
+    }
+
+    /// True for a paper whose item Move To can move: a note, an article, or the open file.
+    private var canMove: Bool {
+        switch item {
+        case .note, .article, .file: return true
+        default: return false
+        }
+    }
+
+    /// Marks the article read or unread, with the Undo of Today.
+    private func toggleRead(_ article: Article) {
+        let item = TodayItem.article(article, feed: model.feeds.feed(article.feedID))
+        if let today = desk?.paper.today {
+            today.toggleRead([item])
+        } else {
+            model.articleActions.setRead(!article.read, ids: [article.id], undoable: true)
+        }
     }
 
     // MARK: - NSWindowDelegate

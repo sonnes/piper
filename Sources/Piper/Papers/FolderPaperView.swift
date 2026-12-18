@@ -152,7 +152,7 @@ struct FolderPaperView: View {
                 ArticleListActions(feeds: model.feeds, error: paper.currentFeedError,
                                    hasUnread: paper.listHasUnread,
                                    compact: tier != .full,
-                                   markAllRead: paper.markAllRead)
+                                   markAllRead: { paper.markAllRead() })
             }
             if tier == .full, currentFolder == .agents {
                 RowAction(symbol: "square.and.pencil", title: "New Session", tint: PiperTheme.brand) {
@@ -747,10 +747,10 @@ struct FolderPaperView: View {
         case .folder:
             Button("Open") { paper.openFolder(node.id) }
             if node.id == .feedsUnread || node.id == .feeds {
-                Button(Command.markAllAsRead.title) { model.articleActions.markAllUnreadRead() }
+                Button(Command.markAllAsRead.title) { paper.markAllRead(in: node.id) }
                     .disabled(paper.allUnreadCount == 0)
             } else if let feedID = node.id.feedID {
-                Button(Command.markAllAsRead.title) { model.articleActions.markAllRead(feed: feedID) }
+                Button(Command.markAllAsRead.title) { paper.markAllRead(in: node.id) }
                     .disabled((model.feeds.unreadCounts()[feedID] ?? 0) == 0)
                 if let feed = model.feeds.feed(feedID) {
                     Divider()
@@ -890,8 +890,35 @@ struct FolderPaperView: View {
                 if let feedID = selected?.id.feedID {
                     paper.unsubscribe(feed: feedID)
                 }
+            },
+            PaperKey(key: .delete, title: "move to trash", isOn: { selected.map(Self.isDiskFile) == true }) {
+                guard let selected, let url = paper.router.disk.url(for: selected.id) else { return }
+                let remaining = ids.filter { $0 != selected.id }
+                let index = ids.firstIndex(of: selected.id) ?? 0
+                paper.trashDiskFile(at: url)
+                paper.selectedNode = remaining.indices.contains(index) ? remaining[index] : remaining.last
+            },
+            .moveTo(isOn: { selected.map(Self.canMove) == true }) {
+                paper.promptMoveTo()
             }
-        ] + PaperKey.articleKeys(actions: model.articleActions) { selectedArticleID.flatMap(feeds.article) }
+        ] + PaperKey.articleKeys(actions: model.articleActions, toggleRead: { article in
+            paper.today.toggleRead([.article(article, feed: feeds.feed(article.feedID))])
+        }) { selectedArticleID.flatMap(feeds.article) }
+    }
+
+    /// True for a row of a file on disk.
+    static func isDiskFile(_ node: Node) -> Bool {
+        if case .file(.disk) = node.kind { return true }
+        return false
+    }
+
+    /// True for a row that Move To can move: a note, an article, or a file on disk.
+    static func canMove(_ node: Node) -> Bool {
+        guard case .file(let kind) = node.kind else { return false }
+        switch kind {
+        case .note, .article, .disk: return true
+        case .session, .browser: return false
+        }
     }
 }
 

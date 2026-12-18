@@ -70,7 +70,7 @@ final class ArticleActionsTests: XCTestCase {
         XCTAssertEqual(unreadRow.badgeCount, paper.allUnreadCount)
     }
 
-    /// Navigating to another folder clears the selected node.
+    /// Navigating to another folder starts with no selected node.
     func testNavigatingToAnotherFolderClearsSelection() {
         let paper = FeedPaperModel(model: model, defaults: temporaryDefaults())
         paper.selectedNode = .article("one")
@@ -78,6 +78,80 @@ final class ArticleActionsTests: XCTestCase {
         XCTAssertEqual(paper.selectedNode, .article("one"), "Choosing the active root keeps the selection.")
         paper.choose(.feeds)
         XCTAssertNil(paper.selectedNode)
+    }
+
+    /// Mark All as Read offers Undo. With the feed paper behind, the Undo goes to the toast.
+    func testMarkAllAsReadOffersUndoOnThePaperOrInTheToast() throws {
+        let paper = FeedPaperModel(model: model, defaults: temporaryDefaults())
+        paper.marks.feedFocused = true
+        paper.openFolder(.feed(feed))
+        paper.markAllRead()
+        XCTAssertTrue(unread.isEmpty)
+        XCTAssertEqual(paper.today.undo?.message, "Marked read · 3 items")
+        XCTAssertNil(model.messages.last?.action, "The feed paper shows the Undo itself.")
+        paper.today.runUndo()
+        XCTAssertEqual(unread, ["one", "two", "three"])
+
+        paper.marks.feedFocused = false
+        paper.markAllRead(in: .feed(feed))
+        XCTAssertTrue(unread.isEmpty)
+        let toast = try XCTUnwrap(model.messages.last)
+        XCTAssertEqual(toast.text, "Marked read · 3 items")
+        let undo = try XCTUnwrap(toast.action)
+        XCTAssertEqual(undo.title, "Undo")
+        undo.perform()
+        XCTAssertEqual(unread, ["one", "two", "three"])
+    }
+
+    /// Back, Forward, and Up return to the row that each folder had selected.
+    func testFolderNavigationKeepsTheSelectedRowOfEachFolder() {
+        let paper = FeedPaperModel(model: model, defaults: temporaryDefaults())
+        paper.choose(.feeds)
+        paper.selectedNode = .feedsUnread
+        paper.openFolder(.feed(feed))
+        XCTAssertNil(paper.selectedNode)
+        paper.selectedNode = .article("two")
+
+        paper.goBack()
+        XCTAssertEqual(paper.selectedNode, .feedsUnread)
+        paper.goForward()
+        XCTAssertEqual(paper.selectedNode, .article("two"))
+        paper.goUp()
+        XCTAssertEqual(paper.currentFolder, .feeds)
+        XCTAssertEqual(paper.selectedNode, .feed(feed), "Up selects the folder it left.")
+    }
+
+    /// An article takes K, E, and B on its row and on its paper. E marks it read or unread.
+    func testTheArticleKeysFavoriteMarkReadAndOpen() throws {
+        var toggled: [String] = []
+        let keys = PaperKey.articleKeys(actions: model.articleActions, toggleRead: { toggled.append($0.id) }) {
+            self.model.feeds.article("one")
+        }
+        XCTAssertEqual(keys.map(\.key), [CommandKey("k", []), CommandKey("e", []), CommandKey("b", [])])
+        XCTAssertTrue(keys.allSatisfy { $0.isOn() })
+        try XCTUnwrap(keys.first { $0.key == .toggleRead }).run()
+        XCTAssertEqual(toggled, ["one"])
+
+        let none = PaperKey.articleKeys(actions: model.articleActions, toggleRead: { _ in }) { nil }
+        XCTAssertFalse(none.contains { $0.isOn() })
+    }
+
+    /// F opens Move To on a note, an article, or a file row, and Delete takes a file row to the Trash.
+    func testMoveToAndDeleteKeysMatchTheirRows() {
+        let note = Node(id: .note("n"), title: "n", kind: .file(.note(id: "n", hasURL: false)))
+        let article = Node(id: .article("one"), title: "one", kind: .file(.article(id: "one")))
+        let file = Node(id: .disk(root: root.path, relative: "a.md"), title: "a.md",
+                        kind: .file(.disk(url: root.appendingPathComponent("a.md"))))
+        let folder = Node(id: .feeds, title: "Feeds", kind: .folder)
+        XCTAssertEqual([note, article, file, folder].map(FolderPaperView.canMove), [true, true, true, false])
+        XCTAssertEqual([note, article, file, folder].map(FolderPaperView.isDiskFile), [false, false, true, false])
+        XCTAssertEqual([note, article, file, folder].map(FolderPaperView.hasHoverActions), [true, true, true, false])
+
+        var moved = false
+        let key = PaperKey.moveTo(isOn: { true }) { moved = true }
+        XCTAssertEqual(key.key, CommandKey("f", []))
+        key.run()
+        XCTAssertTrue(moved)
     }
 
     func testMarkAsUnreadCanBeUndone() {

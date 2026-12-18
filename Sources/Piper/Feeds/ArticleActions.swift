@@ -79,15 +79,19 @@ final class ArticleActions {
         setState(next, ids: articles.map(\.id), undoable: true)
     }
 
-    /// Marks every unread article of the feed as read, with an undo step.
-    func markAllRead(feed: String) {
-        setRead(true, ids: feeds.articles(.feed(feed)).filter { !$0.read }.map(\.id), undoable: true)
+    /// Marks every unread article of the feed as read, with an undo step. Returns the count it marked.
+    @discardableResult func markAllRead(feed: String) -> Int {
+        let ids = feeds.articles(.feed(feed)).filter { !$0.read }.map(\.id)
+        setRead(true, ids: ids, undoable: true)
+        return ids.count
     }
 
-    /// Marks every unread article of All Unread as read, with one undo step.
-    func markAllUnreadRead() {
+    /// Marks every unread article of All Unread as read, with one undo step. Returns the count it marked.
+    @discardableResult func markAllUnreadRead() -> Int {
         let shown = Set(feeds.feeds.filter { $0.mode != .off }.map(\.id))
-        setRead(true, ids: feeds.articles(.allUnread).filter { !$0.read && shown.contains($0.feedID) }.map(\.id), undoable: true)
+        let ids = feeds.articles(.allUnread).filter { !$0.read && shown.contains($0.feedID) }.map(\.id)
+        setRead(true, ids: ids, undoable: true)
+        return ids.count
     }
 
     /// Deletes the given articles with undo.

@@ -174,6 +174,15 @@ struct ReaderPaper: View {
         }
     }
 
+    /// Marks the article read or unread, with the Undo of Today.
+    private func toggleRead(_ article: Article) {
+        if let today = desk?.paper.today {
+            today.toggleRead([.article(article, feed: model.feeds.feed(article.feedID))])
+        } else {
+            model.articleActions.setRead(!article.read, ids: [article.id], undoable: true)
+        }
+    }
+
     private var closeButton: some View {
         PaperButton(title: "Put Back", symbol: "xmark", help: "Put the paper back · Escape", action: close)
     }
@@ -269,7 +278,7 @@ struct ReaderPaper: View {
                         PaperButton(title: read ? "Mark as Unread" : "Mark as Read",
                                     symbol: read ? "circle.fill" : "circle", active: !read,
                                     help: read ? "Mark as Unread · E" : "Mark as Read · E") {
-                            model.articleActions.setRead(!read, ids: [article.id], undoable: true)
+                            toggleRead(article)
                         }
                         PaperButton(title: favorite ? "Remove Favorite" : "Favorite",
                                     symbol: favorite ? "star.fill" : "star", active: favorite, tint: PiperTheme.star,
@@ -303,7 +312,7 @@ struct ReaderPaper: View {
                         PaperButton(title: read ? "Mark as Unread" : "Mark as Read",
                                     symbol: read ? "circle.fill" : "circle", active: !read,
                                     help: read ? "Mark as Unread · E" : "Mark as Read · E") {
-                            model.articleActions.setRead(!read, ids: [article.id], undoable: true)
+                            toggleRead(article)
                         }
                         PaperButton(title: favorite ? "Remove Favorite" : "Favorite",
                                     symbol: favorite ? "star.fill" : "star", active: favorite, tint: PiperTheme.star,

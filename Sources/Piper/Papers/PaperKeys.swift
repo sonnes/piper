@@ -20,17 +20,26 @@ struct PaperKey {
         PaperKey(key: CommandKey("t", []), title: "tidy", run: run)
     }
 
-    /// The key of Keep in Today keeps an article, and B opens it in the
-    /// browser, on its row of a feed and on its paper.
-    @MainActor static func articleKeys(actions: ArticleActions, article: @escaping () -> Article?) -> [PaperKey] {
+    /// K favorites an article, E marks it read or unread with Undo, and B
+    /// opens it in the browser, on its row of a feed and on its paper.
+    @MainActor static func articleKeys(actions: ArticleActions, toggleRead: @escaping (Article) -> Void,
+                                       article: @escaping () -> Article?) -> [PaperKey] {
         [
-            PaperKey(key: TodayVerb.keep.keys[0], title: TodayVerb.keep.id, isOn: { article() != nil }) {
+            PaperKey(key: .favorite, title: "favorite", isOn: { article() != nil }) {
                 if let article = article() { actions.toggleFavorite(article) }
+            },
+            PaperKey(key: .toggleRead, title: "mark as read", isOn: { article() != nil }) {
+                if let article = article() { toggleRead(article) }
             },
             PaperKey(key: CommandKey("b", []), title: "open in browser", isOn: { article() != nil }) {
                 if let article = article() { actions.openInBrowser(article) }
             }
         ]
+    }
+
+    /// F opens Move To for the selected or open note, article, or file.
+    static func moveTo(isOn: @escaping () -> Bool, _ run: @escaping () -> Void) -> PaperKey {
+        PaperKey(key: .moveTo, title: "move to", isOn: isOn, run: run)
     }
 
     /// The same key, on only while `condition` is also true.
@@ -53,6 +62,9 @@ extension CommandKey {
     static let space = CommandKey(" ", [])
     static let pageUp = CommandKey("\u{F72C}", [])
     static let pageDown = CommandKey("\u{F72D}", [])
+    static let favorite = CommandKey("k", [])
+    static let toggleRead = CommandKey("e", [])
+    static let moveTo = CommandKey("f", [])
 
     var shifted: CommandKey { CommandKey(character, modifiers.union(.shift)) }
 }

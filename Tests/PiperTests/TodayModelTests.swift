@@ -142,14 +142,20 @@ final class TodayModelTests: XCTestCase {
         XCTAssertEqual(model.feeds.article("one")?.state, .read)
     }
 
-    func testKOnAnArticleFavoritesItAndBIsTheOtherArticleKey() throws {
-        let article = try XCTUnwrap(model.feeds.article("two"))
-        let keys = PaperKey.articleKeys(actions: model.articleActions) { article }
-        XCTAssertEqual(keys.map(\.key), [CommandKey("k", []), CommandKey("b", [])])
+    func testKFavoritesAnArticleAndEMarksItReadWithUndo() throws {
+        let keys = PaperKey.articleKeys(actions: model.articleActions, toggleRead: { [today] in
+            today!.toggleRead([.article($0, feed: nil)])
+        }) { self.model.feeds.article("two") }
+        XCTAssertEqual(keys.map(\.key), [CommandKey("k", []), CommandKey("e", []), CommandKey("b", [])])
         XCTAssertEqual(model.feeds.article("two")?.state, .unread)
+        keys[1].run()
+        XCTAssertEqual(model.feeds.article("two")?.read, true)
+        XCTAssertEqual(today.undo?.message, "Marked read · 1 item")
+        today.runUndo()
+        XCTAssertEqual(model.feeds.article("two")?.read, false)
         keys[0].run()
         XCTAssertEqual(model.feeds.article("two")?.state, .fav)
-        XCTAssertFalse(PaperKey.articleKeys(actions: model.articleActions) { nil }.contains { $0.isOn() })
+        XCTAssertFalse(PaperKey.articleKeys(actions: model.articleActions, toggleRead: { _ in }) { nil }.contains { $0.isOn() })
     }
 
     func testOpenInBrowserOpensTheLinkAndMarksTheArticleRead() throws {
