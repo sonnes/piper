@@ -54,8 +54,8 @@ struct TabIsland<Tab: Hashable>: View {
         .overlay(Capsule().strokeBorder(PiperTheme.barEdge, lineWidth: Metrics.barEdgeLine))
         .shadow(color: PiperTheme.barContactShadow, radius: Metrics.barContactShadow.radius, y: Metrics.barContactShadow.y)
         .shadow(color: PiperTheme.barSoftShadow, radius: Metrics.barSoftShadow.radius, y: Metrics.barSoftShadow.y)
-        .padding(.bottom, Metrics.bottomMargin)
-        .padding(.trailing, cardPresented ? layout.tabsTrailingInset : 0)
+        .padding(.bottom, Metrics.bottomMargin + (cardPresented ? 0 : layout.pillBottomInset))
+        .padding(.trailing, cardPresented ? layout.tabsTrailingInset : layout.pillTrailingInset)
         .accessibilityElement(children: .contain)
         .accessibilityLabel("View")
     }

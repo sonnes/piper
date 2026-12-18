@@ -51,9 +51,21 @@ struct ReaderPaper: View {
         }
     }
 
+    /// The header starts at the left margin of the content under it.
     private var headerPadding: EdgeInsets {
         if showsBrowserBar { return Metrics.browserHeaderPadding }
-        return shortNote != nil ? Metrics.noteHeaderPadding : Metrics.readerHeaderPadding
+        switch item {
+        case .session, .newSession:
+            return Metrics.sessionHeaderPadding
+        case .note(let id):
+            guard let note = model.notes.note(id: id), note.isLink, let registry = desk?.viewers else {
+                return Metrics.noteHeaderPadding
+            }
+            return activeViewer(for: .note(id: id, hasURL: true), registry: registry) == .editor
+                ? Metrics.noteHeaderPadding : Metrics.readerHeaderPadding
+        default:
+            return Metrics.readerHeaderPadding
+        }
     }
 
     private var shortNote: Note? {
@@ -553,6 +565,7 @@ struct FilePaperContent: View {
                     .background(paper)
                 } else if files.showsFileSource, let source = FilePresentation.sourceText(for: document) {
                     PlainTextPreview(text: source)
+                        .padding(.bottom, TabIslandMetrics.clearance)
                 } else {
                     FilePreview(library: files.library, document: document)
                 }
@@ -598,6 +611,8 @@ extension ReaderPaper {
         static let readerHeaderPadding = EdgeInsets(top: 14, leading: 56, bottom: 0, trailing: 16)
         /// The grip of a note paper, which has narrower margins.
         static let noteHeaderPadding = EdgeInsets(top: 14, leading: 28, bottom: 0, trailing: 16)
+        /// The grip of a session paper, at the margin of the transcript.
+        static let sessionHeaderPadding = EdgeInsets(top: 14, leading: 14, bottom: 0, trailing: 16)
         /// The header of a browser paper, balanced for the inline address field.
         static let browserHeaderPadding = EdgeInsets(top: 10, leading: 16, bottom: 10, trailing: 16)
         static let noteFootPadding = EdgeInsets(top: 10, leading: 28, bottom: 14, trailing: 20)

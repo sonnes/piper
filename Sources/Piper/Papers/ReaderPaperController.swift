@@ -121,6 +121,7 @@ final class ReaderPaperController: NSWindowController, NSWindowDelegate {
         default: sessions = false
         }
         viewController.setOverlay(shown && !sessions ? AnyView(SessionOverlay(model: model)) : AnyView(EmptyView()))
+        viewController.layout.pillPresented = shown && !sessions && model.sessionPresentation == .pill
     }
 
     // MARK: - Keyboard
@@ -257,7 +258,7 @@ final class ReaderPaperViewController: NSViewController {
     private var hostingView: NSHostingView<AnyView>?
     private var overlayView: NSHostingView<AnyView>?
     private var paperView: PaperContainerView?
-    private let layout = PaperLayout()
+    let layout = PaperLayout()
     private let tilt: CGFloat
 
     init(tilt: CGFloat) {
@@ -390,4 +391,26 @@ final class PaperLayout {
 
     var cardBottomInset: CGFloat { stacksControls ? TabIslandMetrics.clearance : 0 }
     var tabsTrailingInset: CGFloat { stacksControls ? 0 : SessionCard.Metrics.width + SessionCard.Metrics.margin }
+
+    /// True while the session pill shows in the bottom right corner of the paper.
+    var pillPresented = false
+
+    /// The room of the pill and its margin at the right of the bottom edge.
+    private var pillRoom: CGFloat { SessionCard.Metrics.pillMaximumWidth + SessionCard.Metrics.margin }
+
+    /// True when the centered tabs would run under the pill.
+    private var tabsMeetPill: Bool {
+        pillPresented && width > 0 && width < 2 * pillRoom + SessionCard.Metrics.tabsMinimumWidth
+    }
+
+    /// The space that the tabs leave at the right for the pill, on a paper with room for both side by side.
+    var pillTrailingInset: CGFloat {
+        tabsMeetPill && width - pillRoom >= SessionCard.Metrics.tabsMinimumWidth ? pillRoom : 0
+    }
+
+    /// The rise of the tabs over the pill, on a paper too narrow for both side by side.
+    var pillBottomInset: CGFloat {
+        tabsMeetPill && width - pillRoom < SessionCard.Metrics.tabsMinimumWidth
+            ? SessionCard.Metrics.pillHeight + SessionCard.Metrics.margin : 0
+    }
 }

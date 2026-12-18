@@ -47,7 +47,7 @@ private struct LinkNoteDetail: View {
                     EmptyPane(title: "Browser Unavailable")
                 }
             case .editor:
-                PlainNoteEditor(model: model, note: note)
+                PlainNoteEditor(model: model, note: note, bottomClearance: TabIslandMetrics.clearance)
             default:
                 ReaderTabPage(model: model, state: loader.state, url: url, title: note.displayTitle,
                               perform: perform, showWebPage: { select(.web) })
@@ -107,6 +107,8 @@ private struct PlainNoteEditor: View {
 
     @Bindable var model: AppModel
     let note: Note
+    /// The space under the text for the tabs that float over the bottom of a link note.
+    var bottomClearance: CGFloat = 0
     @State private var session: NoteEditSession?
     @State private var pendingSave: Task<Void, Never>?
 
@@ -140,6 +142,7 @@ private struct PlainNoteEditor: View {
             }
         }
         .padding(NoteDetail.Metrics.bodyPadding)
+        .padding(.bottom, bottomClearance)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
     }
 
