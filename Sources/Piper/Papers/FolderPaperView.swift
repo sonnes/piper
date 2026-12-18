@@ -14,6 +14,8 @@ struct FolderPaperView: View {
     let window: () -> NSWindow?
 
     @State private var composing = false
+    /// The width of the header row, without its padding.
+    @State private var headerWidth: CGFloat = 0
     @State private var composerTextHeight: CGFloat = 0
     @State private var completionIndex = 0
     @State private var chosenAction: SkillFolders.Action?
@@ -96,27 +98,16 @@ struct FolderPaperView: View {
 
     // MARK: - Header
 
+    /// The width of the header picks the tier, so a long title truncates and the buttons stay.
     private var header: some View {
-        ViewThatFits(in: .horizontal) {
-            headerRow(tier: .full)
-            headerRow(tier: .compactActions)
-            headerRow(tier: .iconAncestors)
-            headerRow(tier: .titleOnly)
-            headerRow(tier: .bare)
-        }
-        .padding(Metrics.headerPadding)
-        .background(WindowDragArea())
+        headerRow(tier: FolderHeaderTier(width: headerWidth))
+            .frame(maxWidth: .infinity)
+            .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { headerWidth = $0 }
+            .padding(Metrics.headerPadding)
+            .background(WindowDragArea())
     }
 
-    private enum HeaderTier {
-        case full
-        case compactActions
-        case iconAncestors
-        case titleOnly
-        case bare
-    }
-
-    private func headerRow(tier: HeaderTier) -> some View {
+    private func headerRow(tier: FolderHeaderTier) -> some View {
         let crumbs = breadcrumbs
         let atRoot = crumbs.count <= 1
         return HStack(alignment: .center, spacing: Metrics.headerSpacing) {
@@ -160,7 +151,7 @@ struct FolderPaperView: View {
             if tier != .bare, paper.showsFeedList {
                 ArticleListActions(feeds: model.feeds, error: paper.currentFeedError,
                                    hasUnread: paper.listHasUnread,
-                                   compact: tier == .iconAncestors || tier == .titleOnly,
+                                   compact: tier != .full,
                                    markAllRead: paper.markAllRead)
             }
             if tier == .full, currentFolder == .agents {
@@ -568,7 +559,8 @@ struct FolderPaperView: View {
         let feed = node.id.feedID.flatMap(model.feeds.feed)
         let isMutedFeed = feed?.mode == .off
         let hasFeedError = feed?.error?.isEmpty == false
-        return PaperRow(item: item, selected: selected, time: trailingText(for: node), action: {
+        return PaperRow(item: item, selected: selected, actionsOnSelection: marks?.feedFocused == true,
+                        hasActions: Self.hasHoverActions(node), time: trailingText(for: node), action: {
             composing = false
             window()?.makeFirstResponder(nil)
             paper.open(node)
@@ -696,6 +688,15 @@ struct FolderPaperView: View {
                     .font(.system(size: Metrics.symbolGlyph))
                     .foregroundStyle(PiperTheme.paperMuted)
             }
+        }
+    }
+
+    /// True when `hoverActions(for:)` draws at least one button for the row.
+    static func hasHoverActions(_ node: Node) -> Bool {
+        guard case .file(let kind) = node.kind else { return false }
+        switch kind {
+        case .article, .note, .disk: return true
+        case .session, .browser: return false
         }
     }
 
@@ -961,6 +962,11 @@ extension FolderPaperView {
         static let headerPadding = EdgeInsets(top: 24, leading: 28, bottom: 4, trailing: 20)
         static let headerSpacing: CGFloat = 10
         static let headerGap: CGFloat = 8
+        /// The narrowest header row of each tier. See `FolderHeaderTier`.
+        static let fullHeaderWidth: CGFloat = 460
+        static let compactActionsHeaderWidth: CGFloat = 380
+        static let iconAncestorsHeaderWidth: CGFloat = 300
+        static let titleOnlyHeaderWidth: CGFloat = 160
         static let navSpacing: CGFloat = 2
         static let navGlyph: CGFloat = 12
         static let navButtonSize: CGFloat = 24
@@ -1008,5 +1014,26 @@ extension FolderPaperView {
         static let toastPadding: CGFloat = 16
         static let ruleWidth: CGFloat = 1
         static let motionDuration: Double = 0.2
+    }
+}
+
+/// How much of its header a folder paper shows at the width of the header row.
+enum FolderHeaderTier: Equatable {
+    case full
+    case compactActions
+    case iconAncestors
+    case titleOnly
+    case bare
+
+    /// A width of zero is a header that has not laid out yet. It shows the full header.
+    init(width: CGFloat) {
+        typealias Metrics = FolderPaperView.Metrics
+        switch width {
+        case ...0, Metrics.fullHeaderWidth...: self = .full
+        case Metrics.compactActionsHeaderWidth...: self = .compactActions
+        case Metrics.iconAncestorsHeaderWidth...: self = .iconAncestors
+        case Metrics.titleOnlyHeaderWidth...: self = .titleOnly
+        default: self = .bare
+        }
     }
 }

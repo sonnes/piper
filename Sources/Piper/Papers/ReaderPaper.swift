@@ -80,14 +80,12 @@ struct ReaderPaper: View {
     // MARK: - Header
 
     /// The header: what the paper shows at the left, and a floating toolbar
-    /// of symbols at the right, as in the Apple apps.
-    @ViewBuilder private var header: some View {
-        ViewThatFits(in: .horizontal) {
-            headerContent(compact: false, bare: false)
-            headerContent(compact: true, bare: false)
-            headerContent(compact: true, bare: true)
-        }
-        .font(PiperTheme.paperUI(.body, weight: .medium))
+    /// of symbols at the right, as in the Apple apps. The width of the paper
+    /// picks the tier, so a long title truncates and the buttons stay.
+    private var header: some View {
+        let tier = HeaderTier(width: layout.width)
+        return headerContent(compact: tier != .full, bare: tier == .bare)
+            .font(PiperTheme.paperUI(.body, weight: .medium))
     }
 
     private func headerContent(compact: Bool, bare: Bool) -> some View {
@@ -445,6 +443,19 @@ struct ReaderPaper: View {
     }
 }
 
+/// How much of its header a reader paper shows at its width.
+enum HeaderTier: Equatable {
+    case full, compact, bare
+
+    /// A width of zero is a paper that has not laid out yet. It shows the full header.
+    init(width: CGFloat, compactBelow: CGFloat = ReaderPaper.Metrics.compactHeaderWidth,
+         bareBelow: CGFloat = ReaderPaper.Metrics.bareHeaderWidth) {
+        if width <= 0 || width >= compactBelow { self = .full }
+        else if width >= bareBelow { self = .compact }
+        else { self = .bare }
+    }
+}
+
 /// The trailing header actions of a reader paper, laid directly on the paper without an extra card.
 struct PaperToolbar<Content: View>: View {
     @ViewBuilder let content: () -> Content
@@ -570,6 +581,10 @@ extension ReaderPaper {
         static let pressedOpacity = 0.7
         static let pressedScale: CGFloat = 0.96
         static let readerHeaderHeight: CGFloat = 48
+        /// Below this paper width the header drops its secondary buttons and the time.
+        static let compactHeaderWidth: CGFloat = 520
+        /// Below this paper width the header shows only the Put Back button.
+        static let bareHeaderWidth: CGFloat = 240
         /// The grip of a reader paper. Its text starts at the side margin of the article.
         static let readerHeaderPadding = EdgeInsets(top: 14, leading: 56, bottom: 0, trailing: 16)
         /// The grip of a note paper, which has narrower margins.

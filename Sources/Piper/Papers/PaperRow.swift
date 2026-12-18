@@ -20,6 +20,8 @@ struct PaperRow<Mark: View, Content: View, Actions: View>: View {
     /// True when the selected row shows its actions too, so that no action
     /// needs the pointer.
     var actionsOnSelection = false
+    /// False when the actions draw no button for this row, so the time stays and no empty capsule shows.
+    var hasActions = true
     let time: String
     let action: () -> Void
     @ViewBuilder let mark: () -> Mark
@@ -34,7 +36,9 @@ struct PaperRow<Mark: View, Content: View, Actions: View>: View {
     private typealias Metrics = PaperRowMetrics
 
     private var lifted: Bool { item.map { marks?.isOpen($0) == true } ?? false }
-    private var showsActions: Bool { (hovered || (actionsOnSelection && selected)) && Actions.self != EmptyView.self }
+    private var showsActions: Bool {
+        (hovered || (actionsOnSelection && selected)) && hasActions && Actions.self != EmptyView.self
+    }
 
     var body: some View {
         decorated
@@ -119,8 +123,8 @@ struct PaperRow<Mark: View, Content: View, Actions: View>: View {
         }
     }
 
-    /// True when the actions take the place of the time.
-    private var actionsShown: Bool { showsActions && (!lifted || actionsOnSelection) }
+    /// True when the actions take the place of the time, also on a row that is on the desk.
+    private var actionsShown: Bool { showsActions }
 
     private var timeLabel: some View {
         let text: String = lifted ? "on the desk" : time
