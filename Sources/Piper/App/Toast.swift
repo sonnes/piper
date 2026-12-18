@@ -187,7 +187,7 @@ private struct MessageCard: View {
                 Spacer(minLength: 0)
                 if let action {
                     Button(action.title, action: action.perform).buttonStyle(ToastButtonStyle())
-                } else if !message.isError {
+                } else if message.isCapture {
                     Text(Command.today.key?.glyph ?? "").font(PiperTheme.paperUI(.body)).foregroundStyle(PiperTheme.paperFaint)
                 }
             }

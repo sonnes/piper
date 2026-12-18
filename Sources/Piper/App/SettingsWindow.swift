@@ -264,7 +264,7 @@ private struct AISettings: View {
             }
             Section {
                 if model.skills.available.isEmpty {
-                    Text("No folder on the Folders index has skills in .claude/skills.")
+                    Text("No folder that Piper opens has skills in .claude/skills.")
                         .foregroundStyle(PiperTheme.paperMuted)
                 }
                 ForEach(model.skills.available) { folder in

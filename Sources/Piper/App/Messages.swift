@@ -15,6 +15,8 @@ struct Message {
     let text: String
     let action: Action?
     let isError: Bool
+    /// True for a message about a new capture. Its toast names the key of Today, where the capture went.
+    var isCapture = false
 }
 
 /// The one channel for the messages of the app. The toast shows each message.
@@ -39,6 +41,11 @@ final class Messages {
 
     func show(_ text: String, action: Message.Action?) {
         post(Message(text: text, action: action, isError: false))
+    }
+
+    /// Shows the message of a new capture.
+    func showCapture(_ text: String) {
+        post(Message(text: text, action: nil, isError: false, isCapture: true))
     }
 
     /// Puts the text on the clipboard and shows "Copied", or reports that the clipboard did not take it.

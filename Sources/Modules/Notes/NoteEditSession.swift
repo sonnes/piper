@@ -9,6 +9,8 @@ public final class NoteEditSession: Identifiable {
     public var note: Note
     public var text: String
     public var hasChanges: Bool { text != note.body }
+    /// A link note keeps its address, so it can save with no text. Another note needs text.
+    public var canSave: Bool { note.isLink || !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
 
     public init(note: Note) {
         self.note = note

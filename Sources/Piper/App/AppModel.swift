@@ -186,8 +186,8 @@ final class AppModel {
                 notes: notes,
                 fetchOEmbed: fetchOEmbed
             )
-        let message = saved.isNew ? (saved.isTweet ? "Saved tweet" : "Saved") : "Already saved"
-            messages.show(message)
+            let message = saved.isNew ? (saved.isTweet ? "Saved tweet" : "Saved") : "Already saved"
+            messages.showCapture(message)
             return saved
         } catch {
             messages.report(error)

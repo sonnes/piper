@@ -216,18 +216,14 @@ A file with frontmatter shows its keys as properties over the text. You can chan
 
 A save writes the text of the editor. The editor changes some Markdown to one form. For example, `*` bullets become `-`, and `__bold__` becomes `**bold**`. The text, the links, and the frontmatter do not change.
 
-### Highlight And Ask In A File
+### Highlight And Capture In A File
 
-Select text in a file to show the selection bar. It is the bar of the Reader tab, with Bold, Italic, and Link at the end. See [Highlight and ask in the Reader tab](#highlight-and-ask-in-the-reader-tab).
+Select text in a file to show the selection bar. It has Highlight, Capture, Bold, Italic, and Link.
 
 - Highlight writes `==text==` into the file. To remove the highlight, select the text and select Highlight again. A green or pink highlight from an older version stays `<mark class="green">text</mark>` or `<mark class="pink">text</mark>`.
-- Note writes a highlight into the file, and keeps your note in Piper. The note shows as a card in the margin.
-- Ask, Explain, and Define send the selection to the margin agent. The answer shows as a card in the margin, and Piper keeps it. The file does not change. A dashed line marks the text of each question.
-- Capture saves the selection as a new capture in Inbox.
+- Capture saves the selection as a new note in Notes. A toast confirms it.
 
-Piper keeps the notes and the answers of a file under one capture, with the address `piper-file://` and the path of the file. If you rename or move the file, its cards do not follow it.
-
-If the paper is too narrow for the margin, the cards show under the text. In a read-only Preview, the bar has no Highlight, no Note highlight, and no formatting.
+In a read-only Preview, the bar has Capture only.
 
 ### When Preview Is Read-Only
 
@@ -295,34 +291,9 @@ While the article loads, the Reader tab shows the site, the title when Piper kno
 
 The row of the article in the list shows the reading time and the progress. Piper saves your place when you stop scrolling. The next time, the article opens at that place, and a line over the article says so. To go to the title, select Start from the top. An article that you highlighted in a browser, and did not open in Piper, opens at your newest highlight.
 
-### Highlight And Ask In The Reader Tab
+### Capture In The Reader Tab
 
-![Close-up of the Reader tab with colored highlights, a note under a highlight, and a figure of a fictional article](../images/reader-highlights.png)
-
-Select text in the article to show the selection bar. The bar has Highlight and Note, then Ask, Explain, Define, and Capture.
-
-- To mark the text, select Highlight or press H. The highlight is indigo. Green and pink highlights from older versions keep their color.
-- To get an explanation, select Explain.
-- To get the meaning of a word or a phrase, select Define.
-- To ask your own question, select Ask or press Command-K. Type the question, then press Return.
-- To write your own note, select Note or press N. A note field opens under the passage. Type the note, then press Return. Piper saves a highlight with the note. Escape closes the field and keeps the highlight.
-- To save the selection as a new capture in Inbox, select Capture.
-
-Ask, Explain, and Define send the selection to the margin agent. By default, the margin agent is Claude Code with Haiku. To change the agent or the model, open Settings > AI > Defaults.
-
-The first question about a capture also sends the article text. One hidden session answers every question about one capture. The Agents tab does not show this session.
-
-The margin agent works in the folder of the Send buttons. It can read the files of that folder and search the web. It cannot change a file or run a command, so it never asks for your approval. Claude Code gets only the Read, Grep, Glob, WebSearch, and WebFetch tools, and no MCP server. For an ACP agent, Piper uses the read-only mode of the agent, such as Plan. Piper also allows each request that only reads, and denies each other request. An ACP agent without a read-only mode cannot answer in the margin. See [Choose the agent, the model, and the mode](claude.md#choose-the-agent-the-model-and-the-mode).
-
-Your notes show under their passage, with the app and the time. Up Arrow and Down Arrow scroll the article, also while the list has the focus. To move to the next or the previous mark, press Option-Down Arrow or Option-Up Arrow.
-
-The answer shows as a card under the passage, and the text of the question is underlined. The card names the model and the agent. If the answer used tools, a line under the answer names them, for example "Used 2 reads, 1 search". To ask a follow-up question, type in the card and press Return. To hide a card, select its close button. To show the card again, select the underlined text.
-
-To continue with an agent that can change files, select Continue in Session on the card. Piper opens a draft session with the question thread and the address of the page. The agent starts only after you send the draft.
-
-Each highlight and each question is a note under the link capture. In the list, these notes show under the capture with their tags: highlight and a color, or question. Select a note in the list to scroll the Reader tab to its text. To add a tag, Control-click the note and choose Add Tag. When you delete the capture, Piper also deletes its notes.
-
-Each note keeps the quoted text and its place in the article. If the article text changes, Piper looks for the quote in the same paragraph first, then in the whole article. If the quote is gone, the note stays in the list and the article shows no mark.
+Select text in the article to show the selection bar. Select Capture to save the selection as a new note in Notes. Escape closes the bar.
 
 ### Use The Web Tab
 

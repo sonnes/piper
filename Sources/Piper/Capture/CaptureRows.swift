@@ -68,8 +68,7 @@ struct NoteEditor: View {
     }
     var body: some View {
         VStack(spacing: 0) {
-            TextEditor(text: $session.text).font(PiperTheme.paperUI(.row)).lineSpacing(Metrics.lineSpacing)
-                .scrollContentBackground(.hidden)
+            NoteTextEditor(text: $session.text, font: PiperTheme.paperUINS(.row))
                 .padding(Metrics.textPadding)
                 .accessibilityLabel("Edit note text")
                 .frame(minHeight: Metrics.textMinimumHeight)
@@ -87,7 +86,7 @@ struct NoteEditor: View {
                 Button("Save", action: save)
                     .keyboardShortcut(.return, modifiers: .command)
                     .buttonStyle(.borderedProminent)
-                    .disabled(session.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                    .disabled(!session.canSave)
             }
             .padding(Metrics.barPadding)
         }
@@ -107,7 +106,6 @@ extension NoteEditor {
         static let sheetHeight: CGFloat = 300
         /// The first size of the Edit Note window.
         static let windowSize = NSSize(width: width, height: 360)
-        static let lineSpacing: CGFloat = 3
         static let textPadding = EdgeInsets(top: 12, leading: 14, bottom: 12, trailing: 14)
         static let textMinimumHeight: CGFloat = 180
         /// The bar of the Save and the Cancel buttons.

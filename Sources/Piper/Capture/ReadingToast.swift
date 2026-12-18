@@ -1,3 +1,4 @@
+import Feeds
 import Notes
 import PiperCore
 import SwiftUI
@@ -16,14 +17,16 @@ final class ReadingToast {
 
     private(set) var content: Content?
     private let notes: NotesStore
+    private let favicons: FaviconStore
     private let toast: Toast
     /// Opens a link note as a reader paper.
     var open: (String) -> Void = { _ in }
 
     // MARK: - Initialization
 
-    init(notes: NotesStore, toast: Toast) {
+    init(notes: NotesStore, favicons: FaviconStore, toast: Toast) {
         self.notes = notes
+        self.favicons = favicons
         self.toast = toast
     }
 
@@ -55,7 +58,7 @@ private extension ReadingToast {
             let heading = isNew ? (isTweet ? "Saved tweet" : "Saved") : "Already Saved"
             return AnyView(ToastCard {
                 ToastHeader(title: heading, detail: nil)
-                ToastNote(note: note, detail: minutes)
+                ToastNote(note: note, favicons: favicons, detail: minutes)
                 HStack {
                     Spacer()
                     Button("Read Now") { [weak self] in self?.continueReading(noteID) }
@@ -94,12 +97,14 @@ private struct ToastHeader: View {
 
 private struct ToastNote: View {
     let note: Note
+    let favicons: FaviconStore
     let detail: String?
 
     var body: some View {
         let host = note.url.flatMap(URL.init(string:)).flatMap(Site.init)?.key ?? ""
         HStack(spacing: ReadingToast.Metrics.articleSpacing) {
-            ArticleBadge(host: host, size: ReadingToast.Metrics.badgeSize)
+            SiteIcon(favicons: favicons, host: host, title: host.isEmpty ? note.displayTitle : host,
+                     side: ReadingToast.Metrics.badgeSize)
             VStack(alignment: .leading, spacing: ReadingToast.Metrics.articleLineSpacing) {
                 Text(note.displayTitle).font(PiperTheme.paperUI(.body, weight: .semibold)).lineLimit(2)
                 Text([host.isEmpty ? nil : host, detail].compactMap { $0 }.joined(separator: " · "))
@@ -109,21 +114,6 @@ private struct ToastNote: View {
         }
         .padding(ReadingToast.Metrics.articlePadding)
         .background(PiperTheme.rowHover, in: RoundedRectangle(cornerRadius: ReadingToast.Metrics.articleRadius))
-    }
-}
-
-/// A square with the first letter of a site, in a color that the site name picks.
-struct ArticleBadge: View {
-    let host: String
-    let size: CGFloat
-
-    var body: some View {
-        Text(host.first.map { String($0).uppercased() } ?? "?")
-            .font(.system(size: size * Metrics.fontFraction, weight: .bold))
-            .foregroundStyle(PiperTheme.onAccent)
-            .frame(width: size, height: size)
-            .background(Color(nsColor: SiteIcon.tagColor(for: host)), in: RoundedRectangle(cornerRadius: size * Metrics.cornerFraction))
-            .accessibilityHidden(true)
     }
 }
 
@@ -137,12 +127,5 @@ extension ReadingToast {
         static let articleLineSpacing: CGFloat = 1
         static let articlePadding = EdgeInsets(top: 8, leading: 10, bottom: 8, trailing: 10)
         static let articleRadius: CGFloat = 8
-    }
-}
-
-extension ArticleBadge {
-    enum Metrics {
-        static let fontFraction: CGFloat = 0.5
-        static let cornerFraction: CGFloat = 0.24
     }
 }

@@ -77,7 +77,7 @@ final class FileEditor {
     func captureQuote(_ text: String) {
         do {
             let note = try notes.add(body: text)
-            messages.show("Saved to \(note.folder)")
+            messages.showCapture("Saved to \(note.folder)")
         } catch {
             messages.report(error)
         }

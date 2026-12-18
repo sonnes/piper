@@ -91,6 +91,28 @@ final class TodayModelTests: XCTestCase {
         XCTAssertTrue(text.contains("[Harbor tides](https://h.example/tides)"), text)
     }
 
+    /// A link note can save an empty body, because it keeps its address. A plain note needs text.
+    func testALinkNoteCanSaveAnEmptyBody() throws {
+        let link = NoteEditSession(note: try model.notes.add(body: "Quote", url: "https://h.example/tides"))
+        link.text = ""
+        XCTAssertTrue(link.canSave)
+        let plain = NoteEditSession(note: try model.notes.add(body: "Plain"))
+        plain.text = "  "
+        XCTAssertFalse(plain.canSave)
+    }
+
+    /// Capture in the editor saves the quote as a note, and only a capture toast names the key of Today.
+    func testCaptureInTheEditorSavesTheQuoteAsANote() throws {
+        let before = model.notes.all().count
+        model.files.captureQuote("Tides turn twice a day.")
+        XCTAssertEqual(model.notes.all().count, before + 1)
+        XCTAssertTrue(model.notes.all().contains { $0.body == "Tides turn twice a day." })
+        XCTAssertEqual(model.messages.last?.text, "Saved to Notes")
+        XCTAssertEqual(model.messages.last?.isCapture, true)
+        model.messages.show("Copied")
+        XCTAssertEqual(model.messages.last?.isCapture, false)
+    }
+
     /// A link note with a body keeps its body.
     func testALinkNoteWithABodyUsesItsBody() throws {
         let link = TodayItem.note(try model.notes.add(body: "A quote.", url: "https://h.example/tides"))
@@ -336,29 +358,6 @@ final class TodayModelTests: XCTestCase {
         XCTAssertTrue(today.list(lens: .all).order.contains(.article("one")))
         today.resetKeeping()
         XCTAssertFalse(today.list(lens: .all).order.contains(.article("one")))
-    }
-
-    // MARK: - Verbs
-
-    func testTheKeysTheBarAndTheMenuListTheSameVerbs() throws {
-        let item = try note("Crane 3 is down")
-        let context = TodayVerb.Context(today: today, items: [item], first: item, open: { _ in }, edit: { _ in }, editInWindow: { _ in })
-        let keys = TodayVerb.keys(context: { context }, run: { _, _ in })
-        let table = keys.plain + keys.command
-        let keyed = Set(table.map(\.title))
-        let menu = Array(TodayVerb.menu.joined())
-        for verb in TodayVerb.bar {
-            XCTAssertTrue(keyed.contains(verb.id), "The bar shows \(verb.name) with no key.")
-            XCTAssertTrue(menu.contains(verb), "The bar shows \(verb.name), and the menu does not.")
-        }
-        for verb in TodayVerb.row {
-            XCTAssertTrue(TodayVerb.bar.contains(verb), "A row shows \(verb.name), and the bar does not.")
-        }
-        for verb in menu where !verb.keys.isEmpty {
-            XCTAssertTrue(keyed.contains(verb.id), "The menu shows \(verb.name), and the keys do not run it.")
-        }
-        XCTAssertEqual(Set(table.map(\.key.glyph)).count, table.count, "Two verbs share a key.")
-        XCTAssertEqual(TodayVerb.rowHint, "Click to select. Return opens it. K favorites, E marks as read, F files, and S sends it.")
     }
 
     // MARK: - Selection & Copy

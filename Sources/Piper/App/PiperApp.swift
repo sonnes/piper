@@ -56,7 +56,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenu
         if model.sessionPresentation == .detached { DispatchQueue.main.async { [weak self] in self?.desk.showSessionPanel() } }
         model.messages.present = { [toast] message in toast.show(message) }
         if let message = model.messages.last { toast.show(message) }
-        let readingToast = ReadingToast(notes: model.notes, toast: toast)
+        let readingToast = ReadingToast(notes: model.notes, favicons: model.favicons, toast: toast)
         readingToast.open = { [weak self] id in self?.desk.open(.note(id)) }
         self.readingToast = readingToast
         capture.didCapture = { [weak self] outcome in self?.captured(outcome) }

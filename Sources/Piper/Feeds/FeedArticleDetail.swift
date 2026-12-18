@@ -74,7 +74,7 @@ struct FeedArticleDetail: View {
         if case .capture(let text) = action {
             do {
                 let note = try model.notes.add(body: text)
-                model.messages.show("Saved to \(note.folder)")
+                model.messages.showCapture("Saved to \(note.folder)")
             } catch {
                 model.messages.report(error)
             }

@@ -232,7 +232,7 @@ final class CommandRunner: NSObject {
         alert.messageText = "Save changes to this note?"
         alert.informativeText = String(session.text.prefix(160))
         alert.addButton(withTitle: "Save")
-        alert.buttons[0].isEnabled = !session.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+        alert.buttons[0].isEnabled = session.canSave
         alert.addButton(withTitle: "Discard")
         alert.addButton(withTitle: "Cancel")
         switch alert.runModal() {

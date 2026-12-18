@@ -14,9 +14,9 @@ read_when:
 | Shift, Shift | Capture the selection in another app (default). On a web page, highlight the selection, or save the page when no text is selected. While a highlight toast shows, add a note to the highlight. |
 | Control-Option-Space | Capture the selection, if you choose it in Settings > Capture |
 | Control-Option-W | Save the clipboard to Inbox and open a draft for the default folder, while a folder has Claude skills |
-| Command-1 | Show the feed paper on Today, with the cursor in the capture field. This works from every paper. |
-| Command-2 | Show the feed paper on Feeds, with All Unread |
-| Command-3 | Show the feed paper on Hacker News, with the top stories of Hacker News |
+| Command-1 | Show the feed paper on Today. This works from every paper. |
+| Command-2 | Show the feed paper on Notes |
+| Command-3 | Show the feed paper on Feeds |
 | Shift-Command-N | Add a feed: show Sources with the cursor in its address field |
 | Command-0 | Show the feed paper and the open reader papers |
 | Command-comma | Open Settings |
@@ -80,7 +80,7 @@ In the File list, Up Arrow and Down Arrow choose a place, Return files the rows,
 | Escape | Close the reader paper with the focus. On the feed paper, go from the index back to the list. On the list of Today or Feeds, Esc shows All or All Unread. |
 | Command-` | Move the focus to the next paper |
 | T | Put each reader paper back in its place of the cascade |
-| Command-4 to Command-9 | On the feed paper, show the tab with that number at its first scope, in the order of the column |
+| Command-1 to Command-9 | On the feed paper, show the tab with that number, in the order of the column |
 | Left Arrow | On the feed paper, open the index of Today, Feeds, or Agents |
 | Up Arrow / Down Arrow | On the index, move the cursor. In the folder tree, move the cursor through the rows that show. In a list of sessions, select the previous or next row. |
 | Return / Right Arrow | On the index, show the scope at the cursor. Return in a list of sessions opens the row on a paper. |
@@ -89,9 +89,6 @@ In the File list, Up Arrow and Down Arrow choose a place, Return files the rows,
 | Return | In the folder tree, open a file on the file paper, or open or close a folder |
 | `[` / `]` | On the feed paper, show the previous or the next scope of the tab |
 | Option-Command-C | Open or close the session card of the reader paper with the focus. With no reader paper open, open the detached session panel. |
-| Command-K | In the Reader tab, with text selected, ask about the selected text |
-| H | In the Reader tab, highlight the selected text |
-| N | In the Reader tab, write a note on the selected text. Return saves the note. Escape keeps the highlight with no note. |
 | Up Arrow / Down Arrow | In the Reader tab, scroll the article. On the comments of a Hacker News story, scroll the comments. |
 | Page Up / Page Down | In the Reader tab, or on the comments of a Hacker News story, scroll one screen up or down |
 | Option-Down Arrow / Option-Up Arrow | In the Reader tab, move to the next or the previous mark |
@@ -99,13 +96,16 @@ In the File list, Up Arrow and Down Arrow choose a place, Return files the rows,
 
 ## Feeds
 
-These shortcuts work in the list of one feed. K and B also work on an article paper with the focus. See [Read feeds](feeds.md).
+These shortcuts work on the selected row of a folder list. K, E, B, and F also work on the paper of an article with the focus. See [Read feeds](feeds.md).
 
 | Shortcut | Action |
 | --- | --- |
 | Space | Open the next unread article |
-| K | Keep the selected article |
+| K | Favorite the selected article, or remove the favorite |
+| E | Mark the selected article as read or unread. Undo shows for 5 seconds. |
 | B | Open the selected article in the browser |
+| F | Move the selected note, article, or file with Move To |
+| Delete | Delete the selected note with Undo, unsubscribe from the selected feed, or move the selected file to the Trash |
 | Shift-Command-K | Mark all articles in the list of a feed, or in All Unread, as read. File > Mark All as Read does the same. Command-Z undoes it. |
 
 ## Claude Sessions

@@ -93,7 +93,7 @@ private struct LinkNoteDetail: View {
         if case .capture(let text) = action {
             do {
                 let captured = try model.notes.add(body: text)
-                model.messages.show("Saved to \(captured.folder)")
+                model.messages.showCapture("Saved to \(captured.folder)")
             } catch {
                 model.messages.report(error)
             }
