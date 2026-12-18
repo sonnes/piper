@@ -41,7 +41,7 @@ Open the Add Feed prompt in any of these ways:
 - Paste a site or feed address into the capture field of Today or Notes and press Return.
 - In a browser paper, select Subscribe to Site in the header or choose File > Subscribe to Site.
 
-Type or paste a site domain, a blog page URL, or a direct feed URL in Add Feed and press Return. For example, `https://jvns.ca/atom.xml` is an Atom feed, `https://antirez.com/rss` is an RSS feed, and `https://inessential.com/feed.json` is a JSON Feed. A site domain, such as `lucumr.pocoo.org`, works when its home page links to its feed. Piper discovers RSS, Atom, and JSON feeds automatically. When a site offers one feed, Piper subscribes immediately. When a site offers several feeds, the prompt lists each feed so you can select the one you want.
+Type or paste a site domain, a blog page URL, or a direct feed URL in Add Feed and press Return. For example, `https://jvns.ca/atom.xml` is an Atom feed, `https://antirez.com/rss` is an RSS feed, and `https://inessential.com/feed.json` is a JSON Feed. A site domain works when its home page links to its feed. Piper discovers RSS, Atom, and JSON feeds automatically. When a site offers one feed, Piper subscribes immediately. For example, `jvns.ca` links to one Atom feed. When a site offers several feeds, the prompt lists each feed so you can select the one you want. For example, `lucumr.pocoo.org` links to an Atom feed and an RSS feed.
 
 ## Sites You Read Often
 
