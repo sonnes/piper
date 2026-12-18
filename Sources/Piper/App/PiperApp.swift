@@ -69,8 +69,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenu
         self.sendShortcut = sendShortcut
         stopRunsOnTerminateSignal()
         model.captureShortcutChanged = { [weak capture] in capture?.start() }
-        // In QA mode, Piper records neither the clipboard nor the selections of the
-        // user, so that no private text gets into a test or a screenshot.
+        // In QA mode, Piper does not read the selections of the user, so that
+        // no private text gets into a test or a screenshot.
         if !QA.isOn {
             capture.start()
         }

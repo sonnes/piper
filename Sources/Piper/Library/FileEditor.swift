@@ -6,8 +6,8 @@ import Observation
 import PiperCore
 import Vault
 
-/// The open file of the file paper: its history, its editor sessions, the
-/// editor page, and its margin notes.
+/// The open file of the file paper: its history, its editor sessions, and the
+/// editor page.
 @MainActor @Observable
 final class FileEditor {
     /// Seconds after a Piper session wrote a file during which a change on

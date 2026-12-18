@@ -1,7 +1,7 @@
 import Foundation
 import PiperCore
 
-/// The sites that the history scan of Sources never reads.
+/// The sites that the history scan of Sites You Read Often never reads.
 public enum BlockedSites {
 
     public static let defaults = [

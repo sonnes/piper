@@ -503,7 +503,7 @@ private extension CommandRunner {
         settingsWindowController?.show()
     }
 
-    /// Saves the clipboard to Inbox and opens a draft in the default folder.
+    /// Saves the clipboard to Notes and opens a draft in the default folder.
     func sendClipboard() {
         do {
             showDraft(try model.send.pasteboard())

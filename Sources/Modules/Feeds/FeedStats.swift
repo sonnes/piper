@@ -1,6 +1,6 @@
 import Foundation
 
-/// How often a feed posts, for the row of the feed on Sources.
+/// How often a feed posts, for the row of the feed in Feeds.
 public struct FeedStats: Equatable, Sendable {
 
     /// The days that the counts cover.

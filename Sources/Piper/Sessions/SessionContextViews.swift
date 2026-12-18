@@ -78,7 +78,7 @@ struct MentionOption: Identifiable, Equatable {
 
     let item: ContextItem
     let title: String
-    /// The folder of a file, or the site or the section of a capture.
+    /// The folder of a file or of a note, or the site of a page.
     let detail: String
     let group: Group
     /// The text that the composer puts after the `@`.

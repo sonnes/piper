@@ -25,7 +25,7 @@ final class AppModel {
     let feeds: FeedStore
     /// State changes, open in the browser, copy link, and save as file for articles.
     let articleActions: ArticleActions
-    /// The icon of each site, for the rows of Today and Sources.
+    /// The icon of each site, for the rows of Today and Feeds.
     let favicons: FaviconStore
     /// The sites of browser history and their feeds.
     let siteScan: SiteScan

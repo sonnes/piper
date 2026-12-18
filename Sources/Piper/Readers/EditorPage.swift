@@ -145,7 +145,7 @@ final class EditorPage: NSObject, WKScriptMessageHandlerWithReply {
         bridge.load()
     }
 
-    /// Shows a file and its margin notes. A new file or a new mode opens the
+    /// Shows a file. A new file or a new mode opens the
     /// file again. A new revision of the same file loads the disk text with no
     /// undo step. A new anchor request scrolls to the anchor.
     func show(_ request: EditorOpenRequest, session: ObjectIdentifier, revision: Int, theme: EditorTheme,

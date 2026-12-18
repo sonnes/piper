@@ -3,7 +3,7 @@ import SwiftUI
 
 /// Owns the feed paper window.
 ///
-/// The window holds the column of tabs and the paper. Its tab and its scope
+/// The window holds the column of tabs and the paper. Its tab and its folder
 /// come back from `PaperDeskState`. `PaperDesk` places the window and saves its frame.
 @MainActor
 final class FeedPaperController: NSWindowController, NSWindowDelegate {
