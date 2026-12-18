@@ -1,20 +1,15 @@
-// The selection bar and the margin cards of the Reader tab, in the editor.
-// Ported from Sources/Piper/Resources/reader.html. A highlight goes into the
-// file. A note, a question, and an answer are notes in Piper, which the margin
-// cards show.
+// The selection bar of the Reader tab, in the editor. Ported from
+// Sources/Piper/Resources/reader.html. A highlight goes into the file. Capture
+// saves the selected text as a note in Piper.
 
 import { Extension } from "@tiptap/core";
 import type { Node as PMNode } from "@tiptap/pm/model";
 import { type EditorState, Plugin, PluginKey } from "@tiptap/pm/state";
 import { Decoration, DecorationSet } from "@tiptap/pm/view";
 import type { Editor } from "@tiptap/core";
-import { type ReactNode, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { type Anchor, type PageNote, send } from "./bridge";
-
-const CARD_WIDTH = 250;
-const CARD_GAP = 36;
-const COLUMN = 736;
 
 /** A run of the text of a block. A gap separates two paragraphs of one block, or stands for a line break. */
 type Segment = { pos: number; text: string; gap: boolean };
@@ -209,9 +204,6 @@ export function ReaderLayer({
 	notes: PageNote[];
 	editable: boolean;
 }) {
-	const cards = notes.filter((note) => note.kind === "question" || note.kind === "note");
-	const wide = useWide(viewport, cards.length > 0);
-
 	useEffect(() => {
 		if (!editor || editor.isDestroyed) return;
 		const questions = notes.filter((note) => note.kind === "question");
@@ -219,49 +211,11 @@ export function ReaderLayer({
 	}, [editor, notes]);
 
 	if (!editor || !viewport) return null;
-	return createPortal(
-		<>
-			<SelectionBar editor={editor} viewport={viewport} editable={editable} />
-			<MarginCards editor={editor} viewport={viewport} cards={cards} wide={wide} />
-		</>,
-		viewport,
-	);
+	return createPortal(<SelectionBar editor={editor} viewport={viewport} editable={editable} />, viewport);
 }
-
-/** True when the pane has room for the margin beside the column. Moves the column to make room. */
-function useWide(viewport: HTMLDivElement | null, hasCards: boolean) {
-	const [wide, setWide] = useState(false);
-	useLayoutEffect(() => {
-		if (!viewport) return;
-		const update = () => {
-			const width = viewport.clientWidth;
-			const room = hasCards && width >= 480 + CARD_WIDTH + CARD_GAP + 48;
-			setWide(room);
-			viewport.classList.toggle("piper-has-margin", room);
-			if (room) {
-				const column = Math.min(COLUMN, width - CARD_WIDTH - CARD_GAP - 24);
-				const left = Math.max(0, (width - column - CARD_WIDTH - CARD_GAP) / 2);
-				viewport.style.setProperty("--piper-column", `${column}px`);
-				viewport.style.setProperty("--piper-column-left", `${left}px`);
-			}
-		};
-		update();
-		const observer = new ResizeObserver(update);
-		observer.observe(viewport);
-		return () => {
-			observer.disconnect();
-			viewport.classList.remove("piper-has-margin");
-		};
-	}, [viewport, hasCards]);
-	return wide;
-}
-
-type Line = { kind: "ask" | "note"; anchor: Anchor } | null;
 
 function SelectionBar({ editor, viewport, editable }: { editor: Editor; viewport: HTMLDivElement; editable: boolean }) {
 	const [place, setPlace] = useState<{ left: number; top: number } | null>(null);
-	const [line, setLine] = useState<Line>(null);
-	const [input, setInput] = useState("");
 	const barRef = useRef<HTMLDivElement | null>(null);
 
 	useEffect(() => {
@@ -300,22 +254,12 @@ function SelectionBar({ editor, viewport, editable }: { editor: Editor; viewport
 		};
 	}, [editor, viewport]);
 
-	const close = () => {
-		setPlace(null);
-		setLine(null);
-		setInput("");
-	};
+	const close = () => setPlace(null);
 
-	const act = (action: "explain" | "define" | "ask" | "note" | "capture") => {
+	const capture = () => {
 		const anchor = selectedAnchor(editor.state);
 		if (!anchor) return close();
-		if (action === "ask" || action === "note") {
-			setLine({ kind: action, anchor });
-			setInput("");
-			return;
-		}
-		if (action === "capture") void send({ action: "capture", text: anchor.quote });
-		else void send({ action, anchor });
+		void send({ action: "capture", text: anchor.quote });
 		collapse();
 		close();
 	};
@@ -333,38 +277,7 @@ function SelectionBar({ editor, viewport, editable }: { editor: Editor; viewport
 		editor.chain().setTextSelection(to).run();
 	};
 
-	const submit = () => {
-		const text = input.trim();
-		if (!text || !line) return;
-		if (line.kind === "ask") {
-			void send({ action: "ask", anchor: line.anchor, question: text });
-		} else {
-			if (editable) editor.chain().focus().setMark("highlight", { color: "yellow" }).run();
-			void send({ action: "note", anchor: line.anchor, text });
-		}
-		collapse();
-		close();
-	};
-
 	if (!place) return null;
-	if (line) {
-		return (
-			<div className={`piper-askline ${line.kind}`} style={{ left: place.left, top: place.top }}>
-				<span className="star">{line.kind === "ask" ? "✳" : "✎"}</span>
-				<input
-					autoFocus
-					value={input}
-					placeholder={line.kind === "ask" ? "Ask about the selected text" : "Add a note to the selected text"}
-					onChange={(event) => setInput(event.target.value)}
-					onKeyDown={(event) => {
-						if (event.key === "Escape") close();
-						if (event.key === "Enter" && !event.nativeEvent.isComposing) submit();
-					}}
-				/>
-				<kbd>↩</kbd>
-			</div>
-		);
-	}
 	return (
 		<div
 			ref={barRef}
@@ -377,12 +290,9 @@ function SelectionBar({ editor, viewport, editable }: { editor: Editor; viewport
 					Highlight
 				</button>
 			)}
-			<button type="button" onClick={() => act("note")}>Note</button>
-			<span className="div" />
-			<button type="button" onClick={() => act("ask")}>Ask</button>
-			<button type="button" onClick={() => act("explain")}>Explain</button>
-			<button type="button" onClick={() => act("define")}>Define</button>
-			<button type="button" onClick={() => act("capture")}>Capture</button>
+			<button type="button" onClick={capture}>
+				Capture
+			</button>
 			{editable && (
 				<>
 					<span className="div" />
@@ -406,205 +316,6 @@ function SelectionBar({ editor, viewport, editable }: { editor: Editor; viewport
 					</button>
 				</>
 			)}
-		</div>
-	);
-}
-
-function MarginCards({
-	editor,
-	viewport,
-	cards,
-	wide,
-}: {
-	editor: Editor;
-	viewport: HTMLDivElement;
-	cards: PageNote[];
-	wide: boolean;
-}) {
-	const [collapsed, setCollapsed] = useState<Set<string>>(new Set());
-	const slots = useRef(new Map<string, HTMLDivElement>());
-
-	useEffect(() => {
-		const expand = (event: MouseEvent) => {
-			const mark = (event.target as HTMLElement).closest?.(".piper-question") as HTMLElement | null;
-			const id = mark?.dataset.n;
-			if (!id || !editor.state.selection.empty) return;
-			setCollapsed((value) => {
-				const next = new Set(value);
-				next.delete(id);
-				return next;
-			});
-		};
-		const dom = editor.view.dom;
-		dom.addEventListener("click", expand);
-		return () => dom.removeEventListener("click", expand);
-	}, [editor]);
-
-	// Each card sits beside its passage, and never over the card above it.
-	useLayoutEffect(() => {
-		const place = () => {
-			if (!wide) {
-				for (const slot of slots.current.values()) slot.style.top = "";
-				return;
-			}
-			const box = viewport.getBoundingClientRect();
-			const wanted = cards.map((card) => {
-				const range = findQuote(editor.state.doc, card);
-				const y = range ? editor.view.coordsAtPos(range.from).top - box.top + viewport.scrollTop - 10 : Number.POSITIVE_INFINITY;
-				return { id: card.id, y };
-			});
-			wanted.sort((a, b) => a.y - b.y);
-			let floor = 0;
-			for (const { id, y } of wanted) {
-				const top = Math.max(Number.isFinite(y) ? y : floor, floor);
-				const slot = slots.current.get(id);
-				if (slot) slot.style.top = `${top}px`;
-				floor = top + (slot?.offsetHeight ?? 80) + 12;
-			}
-		};
-		place();
-		editor.on("update", place);
-		const observer = new ResizeObserver(place);
-		observer.observe(viewport);
-		return () => {
-			editor.off("update", place);
-			observer.disconnect();
-		};
-	}, [cards, wide, collapsed, editor, viewport]);
-
-	if (cards.length === 0) return null;
-	const toggle = (id: string, hide: boolean) =>
-		setCollapsed((value) => {
-			const next = new Set(value);
-			if (hide) next.add(id);
-			else next.delete(id);
-			return next;
-		});
-
-	return (
-		<div className={wide ? "piper-margin wide" : "piper-margin"}>
-			{cards.map((card) => (
-				<div
-					key={card.id}
-					ref={(element) => {
-						if (element) slots.current.set(card.id, element);
-						else slots.current.delete(card.id);
-					}}
-					className="piper-card-slot"
-				>
-					{card.kind === "note" ? (
-						<MineCard card={card} />
-					) : (
-						<QuestionCard card={card} collapsed={collapsed.has(card.id)} toggle={(hide) => toggle(card.id, hide)} />
-					)}
-				</div>
-			))}
-		</div>
-	);
-}
-
-function Paragraphs({ text }: { text: string }) {
-	return (
-		<>
-			{text
-				.split(/\n{2,}/)
-				.filter((part) => part.trim())
-				.map((part, index) => (
-					<p key={index}>{inlineCode(part)}</p>
-				))}
-		</>
-	);
-}
-
-function inlineCode(text: string): ReactNode[] {
-	return text.split(/(`[^`]+`)/).map((part, index) =>
-		part.startsWith("`") && part.endsWith("`") && part.length > 1 ? (
-			<code key={index}>{part.slice(1, -1)}</code>
-		) : (
-			part
-		),
-	);
-}
-
-function MineCard({ card }: { card: PageNote }) {
-	return (
-		<div className="piper-card mine">
-			<div className="ch">
-				<b>Your note</b>
-				<span className="when">{card.origin}</span>
-			</div>
-			<div className="quote">{card.quote.length > 90 ? `${card.quote.slice(0, 90)}…` : card.quote}</div>
-			<Paragraphs text={card.comment} />
-		</div>
-	);
-}
-
-function QuestionCard({ card, collapsed, toggle }: { card: PageNote; collapsed: boolean; toggle: (hide: boolean) => void }) {
-	const [follow, setFollow] = useState("");
-	if (collapsed) {
-		return (
-			<button type="button" className="piper-card min" onClick={() => toggle(false)} aria-label={`Show ${card.label}`}>
-				<span className="ch">
-					<b>✳ {card.label}</b>
-					<span>{card.quote.length > 28 ? `${card.quote.slice(0, 28)}…` : card.quote}</span>
-				</span>
-			</button>
-		);
-	}
-	const turns = card.turns.length;
-	return (
-		<div className="piper-card">
-			<div className="ch">
-				<b>✳ {card.label}</b>
-				<span>{card.agent || "Agent"}</span>
-				<button type="button" className="x" title="Hide" aria-label="Hide" onClick={() => toggle(true)}>
-					×
-				</button>
-			</div>
-			<div className="quote">{card.quote.length > 90 ? `${card.quote.slice(0, 90)}…` : card.quote}</div>
-			{card.turns.map((turn, index) => (
-				<div key={index}>
-					{turn.question ? <div className="q">{turn.question}</div> : null}
-					{turn.answer ? (
-						<Paragraphs text={turn.answer} />
-					) : index === turns - 1 && card.pending ? (
-						<p className="typing">
-							<i />
-							<i />
-							<i />
-						</p>
-					) : null}
-				</div>
-			))}
-			{card.tools && !card.pending ? <div className="tools">{card.tools}</div> : null}
-			{card.failure ? <p className="failure">{card.failure}</p> : null}
-			{!card.pending ? (
-				<>
-					<div className="acts">
-						<button type="button" onClick={() => void send({ action: "open", id: card.id })}>Open Note</button>
-						<button type="button" onClick={() => void send({ action: "copy", id: card.id })}>Copy</button>
-						<button
-							type="button"
-							title="Open a session with this thread and the page, with every tool"
-							onClick={() => void send({ action: "continue", id: card.id })}
-						>
-							Continue in Session
-						</button>
-						<span className="muted">#question{turns > 1 ? ` · ${turns} turns` : ""}</span>
-					</div>
-					<input
-						className="follow"
-						placeholder="Ask a follow-up"
-						value={follow}
-						onChange={(event) => setFollow(event.target.value)}
-						onKeyDown={(event) => {
-							if (event.key !== "Enter" || event.nativeEvent.isComposing || !follow.trim()) return;
-							void send({ action: "followup", id: card.id, question: follow.trim() });
-							setFollow("");
-						}}
-					/>
-				</>
-			) : null}
 		</div>
 	);
 }

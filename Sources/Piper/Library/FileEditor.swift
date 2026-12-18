@@ -1,6 +1,7 @@
 import Agents
 import AppKit
 import CryptoKit
+import Notes
 import Observation
 import PiperCore
 import Vault
@@ -40,14 +41,16 @@ final class FileEditor {
     @ObservationIgnored private var wholeFileCache: (listed: VaultFile, file: VaultFile)?
     @ObservationIgnored private let agents: AgentSettings
     @ObservationIgnored let messages: Messages
+    @ObservationIgnored private let notes: NotesStore
     @ObservationIgnored private let preferences: UserDefaults
     @ObservationIgnored private let open: (PaperItem) -> Void
 
-    init(library: Library, agents: AgentSettings, messages: Messages,
+    init(library: Library, agents: AgentSettings, messages: Messages, notes: NotesStore,
          preferences: UserDefaults, open: @escaping (PaperItem) -> Void) {
         self.library = library
         self.agents = agents
         self.messages = messages
+        self.notes = notes
         self.preferences = preferences
         self.open = open
         showsFileSource = preferences.bool(forKey: AppDefaults.Key.showsFileSource)
@@ -68,6 +71,16 @@ final class FileEditor {
         let page = EditorPage(files: self)
         loadedEditorPage = page
         return page
+    }
+
+    /// Saves a quote that the selection bar of the editor captured as a note.
+    func captureQuote(_ text: String) {
+        do {
+            let note = try notes.add(body: text)
+            messages.show("Saved to \(note.folder)")
+        } catch {
+            messages.report(error)
+        }
     }
 
     /// Opens a file that a run wrote, in the folder it ran in.

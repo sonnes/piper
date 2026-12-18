@@ -62,6 +62,8 @@ enum EditorMessage: Decodable, Equatable {
     case lossy(path: String, reasons: [String])
     /// An uncaught error or an unhandled rejection of the page.
     case error(message: String)
+    /// The Capture button of the selection bar. The text becomes a note.
+    case capture(text: String)
     case ignored
 
     private enum Key: String, CodingKey { case action, path, text, kind, target, type, data, reasons, message }
@@ -82,6 +84,8 @@ enum EditorMessage: Decodable, Equatable {
             self = .lossy(path: try values.decode(String.self, forKey: .path), reasons: try values.decode([String].self, forKey: .reasons))
         case "error":
             self = .error(message: try values.decode(String.self, forKey: .message))
+        case "capture":
+            self = .capture(text: try values.decode(String.self, forKey: .text))
         default:
             self = .ignored
         }
@@ -217,6 +221,8 @@ final class EditorPage: NSObject, WKScriptMessageHandlerWithReply {
             files.editors[path]?.lossy = reasons
         case .error(let message):
             bridge.report(PiperError("The editor page failed. \(message)"))
+        case .capture(let text):
+            files.captureQuote(text)
         case .ignored:
             break
         }

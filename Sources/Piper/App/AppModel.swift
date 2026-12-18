@@ -145,7 +145,7 @@ final class AppModel {
         self.library = library
         articleActions = ArticleActions(feeds: feedStore, undoManager: notes.undoManager, messages: messages,
                                         library: library, open: open)
-        files = FileEditor(library: library, agents: agents, messages: messages, preferences: preferences, open: open)
+        files = FileEditor(library: library, agents: agents, messages: messages, notes: notes, preferences: preferences, open: open)
         siteScan = SiteScan(feeds: feedStore, messages: messages, preferences: preferences)
     }
 

@@ -15,15 +15,7 @@ const actions = values<Outgoing["action"]>({
 	image: true,
 	lossy: true,
 	error: true,
-	explain: true,
-	define: true,
-	ask: true,
-	note: true,
 	capture: true,
-	open: true,
-	copy: true,
-	continue: true,
-	followup: true,
 });
 
 describe("editor messages", () => {

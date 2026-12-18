@@ -53,14 +53,8 @@ export type PageNote = {
 
 export type Anchor = { quote: string; block: number; offset: number };
 
-/** An action of the selection bar or a margin card. `ReaderAction` in Swift decodes it. */
-export type MarkAction =
-	| { action: "explain" | "define"; anchor: Anchor }
-	| { action: "ask"; anchor: Anchor; question: string }
-	| { action: "note"; anchor: Anchor; text: string }
-	| { action: "capture"; text: string }
-	| { action: "open" | "copy" | "continue"; id: string }
-	| { action: "followup"; id: string; question: string };
+/** An action of the selection bar. `EditorMessage` in Swift decodes it. */
+export type MarkAction = { action: "capture"; text: string };
 
 export type Outgoing =
 	| { action: "ready" }

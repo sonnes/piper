@@ -16,16 +16,16 @@ final class WebPageBridgeTests: XCTestCase {
 
     func testEachEditorMessageSampleDecodes() throws {
         let messages: [EditorMessage] = try samples("editor-messages.json").map { try WebPageBridge.decode($0) }
-        XCTAssertEqual(Array(messages.prefix(7)), [
+        XCTAssertEqual(messages, [
             .ready,
             .change(path: "Tea.md", text: "# Tea\n\nGreen tea.\n"),
             .link(kind: .url, target: "https://example.com/tea"),
             .link(kind: .wiki, target: "Matcha#Shade"),
             .image(path: "Tea.md", type: "image/png", data: "iVBORw0KGgo="),
             .lossy(path: "Tea.md", reasons: ["link titles"]),
-            .error(message: "TypeError: null is not an object")
+            .error(message: "TypeError: null is not an object"),
+            .capture(text: "less caffeine")
         ])
-        XCTAssertTrue(messages.dropFirst(7).allSatisfy { $0 == .ignored })
     }
 
     func testEachEditorCallEncodesAsItsSample() throws {

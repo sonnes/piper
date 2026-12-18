@@ -100,7 +100,7 @@ body::after { bottom: 0; background: linear-gradient(rgba(0,0,0,0), var(--reader
 .article th, .article td { border-bottom: .5px solid var(--sep); padding: 6px 14px 6px 0; text-align: left; vertical-align: top; }
 .article th { font-weight: 600; }
 mark { color: inherit; border-radius: 4px; padding: .06em .14em; margin: 0 -.14em; background: none; -webkit-box-decoration-break: clone; box-decoration-break: clone; }
-mark.yellow, mark.pending { background: var(--mark); color: var(--mark-ink); }
+mark.yellow { background: var(--mark); color: var(--mark-ink); }
 mark.green { background: var(--mark-green); }
 mark.pink { background: var(--mark-pink); }
 mark.now { box-shadow: 0 0 0 3px var(--accent); }
@@ -135,21 +135,6 @@ mark.q { text-decoration: underline; text-decoration-color: var(--claude); text-
 .selbar { position: absolute; display: none; align-items: center; flex-wrap: wrap; max-width: 100%; gap: 0; padding: 3px; border-radius: 999px; background: var(--bar-glass); -webkit-backdrop-filter: blur(20px) saturate(180%); backdrop-filter: blur(20px) saturate(180%); border: .5px solid rgba(255,255,255,.12); color: #fff; font: 500 14px var(--font); box-shadow: 0 1px 2px rgba(0,0,0,.2), 0 10px 28px rgba(0,0,0,.28); white-space: nowrap; z-index: 5; -webkit-user-select: none; user-select: none; }
 .selbar span { display: inline-flex; align-items: center; gap: 6px; padding: 6px 12px; border-radius: 999px; cursor: default; transition: background .12s ease; }
 .selbar span:hover { background: var(--bar-hover); }
-.selbar .div { width: 1px; height: 16px; background: var(--bar-key); margin: 0 3px; padding: 0; }
-.selbar .div:hover { background: var(--bar-key); }
-.selbar kbd { font: 500 14px var(--font); line-height: 1; padding: 2px 5px; border: .5px solid var(--bar-key); border-radius: 6px; color: var(--bar-key-ink); }
-.askline { position: absolute; display: none; align-items: center; gap: 8px; width: 420px; max-width: 100%; padding: 4px 4px 4px 16px; border-radius: 999px; background: var(--bar-glass); -webkit-backdrop-filter: blur(20px) saturate(180%); backdrop-filter: blur(20px) saturate(180%); color: #fff; font: 16px var(--font); box-shadow: 0 6px 20px rgba(0,0,0,.3); z-index: 6; }
-.askline input { flex: 1; min-width: 0; height: 32px; background: none; border: 0; outline: 0; color: #fff; font: inherit; }
-.askline input::placeholder { color: rgba(255,255,255,.55); }
-.askline kbd { font: 500 14px var(--font); padding: 4px 8px; border-radius: 7px; background: var(--claude); color: #fff; }
-.askline .star { color: var(--claude); }
-
-/* the note slip under a passage */
-#noteline { display: none; }
-.slip { font: 16px/1.5 var(--font); margin: -.2em 0 1.1em; padding: 2px 0 2px 16px; border-left: 2px solid var(--accent); color: var(--label); }
-.slip input { width: 100%; height: 44px; border: 0; background: var(--hover); border-radius: 12px; padding: 0 12px; font: 16px var(--font); color: var(--label); caret-color: var(--accent); outline: 0; }
-.slip input:focus-visible { box-shadow: 0 0 0 3px var(--accent); }
-.slip small { display: block; margin-top: 6px; font-size: 14px; color: var(--tertiary); }
 
 /* the notes and the questions, each under its passage */
 .margin { display: none; }
@@ -190,26 +175,16 @@ mark.q { text-decoration: underline; text-decoration-color: var(--claude); text-
   <div class="margin" id="margin"></div>
 </div>
 <div class="selbar" id="selbar" role="toolbar" aria-label="Selected text">
-  <span data-act="highlight" data-color="yellow">Highlight <kbd>H</kbd></span>
-  <span data-act="note">Note <kbd>N</kbd></span>
-  <span class="div"></span>
-  <span data-act="ask">Ask <kbd>&#8984;K</kbd></span>
-  <span data-act="explain">Explain</span>
-  <span data-act="define">Define</span>
   <span data-act="capture">Capture</span>
 </div>
-<div class="askline" id="askline"><span class="star">&#10035;</span><input id="askinput" placeholder="Ask about the selected text"><kbd>&#8617;</kbd></div>
-<div class="slip" id="noteline"><input id="noteinput" placeholder="Add a note" aria-label="Note on the highlight"><small>Return saves the note. Escape keeps the highlight only.</small></div>
 <script>
 (() => {
   const $ = s => document.querySelector(s);
-  const page = $('#page'), margin = $('#margin'), bar = $('#selbar'), askline = $('#askline'), askinput = $('#askinput');
-  const noteline = $('#noteline'), noteinput = $('#noteinput');
+  const page = $('#page'), margin = $('#margin'), bar = $('#selbar');
   let article = $('#article');
   let blocks = [];
   let notes = [];
   let marksKey = '';
-  let pendingAnchor = null;
   const collapsed = new Set();
 
   const post = message => window.webkit?.messageHandlers?.piper?.postMessage(message);
@@ -626,72 +601,23 @@ mark.q { text-decoration: underline; text-decoration-color: var(--claude); text-
 
   function hideBar() {
     bar.style.display = 'none';
-    askline.style.display = 'none';
-    closeSlip();
-  }
-
-  // Removes the note slip and the mark of its passage.
-  function closeSlip() {
-    noteline.style.display = 'none';
-    article.querySelectorAll('mark.pending').forEach(m => m.replaceWith(...m.childNodes));
   }
 
   function placeBar() {
     const range = getSelection().getRangeAt(0);
     const rect = range.getClientRects()[0] || range.getBoundingClientRect();
     const box = article.getBoundingClientRect();
-    article.append(bar, askline, noteline);
+    article.append(bar);
     bar.style.display = 'flex';
     const left = Math.max(0, Math.min(rect.left - box.left + rect.width / 2 - bar.offsetWidth / 2, box.width - bar.offsetWidth));
     bar.style.left = left + 'px';
     bar.style.top = Math.max(rect.top - box.top - bar.offsetHeight - 8, -36) + 'px';
   }
 
-  function openAsk() {
-    pendingAnchor = selectedAnchor();
-    if (!pendingAnchor) return;
-    if (bar.style.display !== 'flex') placeBar();
-    askline.style.display = 'flex';
-    askline.style.left = Math.min(parseFloat(bar.style.left) || 0, Math.max(0, article.offsetWidth - 380)) + 'px';
-    askline.style.top = bar.style.top;
-    bar.style.display = 'none';
-    askinput.value = '';
-    askinput.focus();
-  }
-
-  // Marks the passage and opens the note slip under its block. Return saves
-  // the note. Escape keeps the highlight only.
-  function openNote() {
-    pendingAnchor = selectedAnchor();
-    if (!pendingAnchor) return;
-    const block = article.querySelector(`[data-b="${pendingAnchor.block}"]`);
-    if (!block) return;
-    bar.style.display = 'none';
-    getSelection().removeAllRanges();
-    markRange(block, pendingAnchor.offset, pendingAnchor.quote.length, 'pending', '');
-    let after = block;
-    while (after.nextElementSibling?.classList.contains('card')) after = after.nextElementSibling;
-    after.after(noteline);
-    noteline.style.display = 'block';
-    noteinput.value = '';
-    noteinput.focus();
-    noteline.scrollIntoView({ block: 'nearest', behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' });
-  }
-
-  // Highlights the selected text, after H or a click on Highlight.
-  function highlightSelection() {
-    const anchor = selectedAnchor();
-    if (!anchor) return false;
-    hideBar();
-    getSelection().removeAllRanges();
-    post({ action: 'highlight', color: 'yellow', anchor });
-    return true;
-  }
-
   document.addEventListener('mouseup', e => {
-    if (bar.contains(e.target) || askline.contains(e.target) || noteline.contains(e.target) || e.target.closest?.('.card')) return;
+    if (bar.contains(e.target) || e.target.closest?.('.card')) return;
     setTimeout(() => {
-      if (selectedAnchor()) { askline.style.display = 'none'; placeBar(); } else if (noteline.style.display !== 'block') { hideBar(); }
+      if (selectedAnchor()) placeBar(); else hideBar();
     });
   });
 
@@ -699,44 +625,11 @@ mark.q { text-decoration: underline; text-decoration-color: var(--claude); text-
   bar.addEventListener('click', e => {
     const target = e.target.closest('[data-act]');
     if (!target) return;
-    const act = target.dataset.act;
-    if (act === 'ask') { openAsk(); return; }
-    if (act === 'note') { openNote(); return; }
     const anchor = selectedAnchor();
     hideBar();
     if (!anchor) return;
     getSelection().removeAllRanges();
-    if (act === 'highlight') post({ action: 'highlight', color: target.dataset.color, anchor });
-    else if (act === 'capture') post({ action: 'capture', text: anchor.quote });
-    else post({ action: act, anchor });
-  });
-
-  askinput.addEventListener('keydown', e => {
-    if (e.key === 'Escape') { hideBar(); return; }
-    if (e.key !== 'Enter' || e.isComposing) return;
-    const question = askinput.value.trim();
-    if (!question || !pendingAnchor) return;
-    post({ action: 'ask', anchor: pendingAnchor, question });
-    pendingAnchor = null;
-    getSelection().removeAllRanges();
-    hideBar();
-  });
-
-  noteinput.addEventListener('keydown', e => {
-    if (e.key === 'Escape') {
-      e.preventDefault();
-      if (pendingAnchor) post({ action: 'highlight', color: 'yellow', anchor: pendingAnchor });
-      pendingAnchor = null;
-      hideBar();
-      return;
-    }
-    if (e.key !== 'Enter' || e.isComposing) return;
-    const text = noteinput.value.trim();
-    if (!pendingAnchor) return;
-    if (text) post({ action: 'note', anchor: pendingAnchor, text });
-    else post({ action: 'highlight', color: 'yellow', anchor: pendingAnchor });
-    pendingAnchor = null;
-    hideBar();
+    if (target.dataset.act === 'capture') post({ action: 'capture', text: anchor.quote });
   });
 
   // Moves to the next or the previous mark below or above the middle of the screen.
@@ -750,22 +643,12 @@ mark.q { text-decoration: underline; text-decoration-color: var(--claude); text-
     if (next) next[0].scrollIntoView({ block: 'center', behavior: 'smooth' });
   }
 
-  // H highlights the selected text and N adds a note to it. The paper
-  // takes the other letters, such as T to tidy the desk.
-  function key(name) {
-    if (name === 'h') return highlightSelection();
-    if (name === 'n' && selectedAnchor()) { openNote(); return true; }
-    return false;
-  }
-
   document.addEventListener('keydown', e => {
     const typing = e.target.closest?.('input, textarea');
     const plain = !e.metaKey && !e.ctrlKey && !e.altKey;
-    if (e.metaKey && e.key.toLowerCase() === 'k' && selectedAnchor()) { e.preventDefault(); openAsk(); }
-    else if (!typing && plain && !e.shiftKey && key(e.key.toLowerCase())) { e.preventDefault(); }
-    else if (!typing && plain && !e.shiftKey && /^[a-z ]$/.test(e.key)) { e.preventDefault(); post({ action: 'key', key: e.key }); }
+    if (!typing && plain && !e.shiftKey && /^[a-z ]$/.test(e.key)) { e.preventDefault(); post({ action: 'key', key: e.key }); }
     else if (!typing && e.altKey && (e.key === 'ArrowDown' || e.key === 'ArrowUp')) { e.preventDefault(); jump(e.key === 'ArrowDown' ? 1 : -1); }
-    else if (e.key === 'Escape' && (bar.style.display === 'flex' || askline.style.display === 'flex')) { e.preventDefault(); hideBar(); }
+    else if (e.key === 'Escape' && bar.style.display === 'flex') { e.preventDefault(); hideBar(); }
   });
 
   // Reports the first block on the screen and the part of the page above it,
@@ -816,7 +699,6 @@ mark.q { text-decoration: underline; text-decoration-color: var(--claude); text-
   window.piper = {
     message,
     loading,
-    key,
     scroll(by) { scrollBy(0, by); },
     // One screen down for 1, or up for -1, less a few lines that stay in view.
     page(direction) {
