@@ -67,7 +67,7 @@ final class DatabaseSourceTests: XCTestCase {
     func testNotesAndSubfoldersDeriveFromFolderPrefixes() throws {
         let top = try notes.add(body: "Top note", folder: "Notes", now: fixedNow)
         let deep = try notes.add(body: "Project note", folder: "Notes/Projects/Alpha", now: fixedNow)
-        source.registerNoteFolder("Notes/Empty")
+        try source.registerNoteFolder("Notes/Empty")
 
         let rootChildren = source.children(of: .notes)
         XCTAssertEqual(rootChildren.filter(\.isFolder).map(\.title), ["Empty", "Projects"])

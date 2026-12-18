@@ -402,7 +402,7 @@ private extension CommandRunner {
         case .newNote:
             guard !trimmed.isEmpty else { return "Enter a note title or text." }
             do {
-                let note = try model.notes.add(title: trimmed, body: trimmed, folder: desk.paper.captureNoteFolder)
+                let note = try model.notes.add(title: nil, body: trimmed, folder: desk.paper.captureNoteFolder)
                 desk.open(.note(note.id))
                 return nil
             } catch {

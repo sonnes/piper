@@ -441,7 +441,11 @@ final class FeedPaperModel {
     func createNoteFolder(named name: String) -> NodeID {
         let base = currentFolder.noteFolderPath ?? Note.defaultFolder
         let full = base + "/" + name
-        router.database.registerNoteFolder(full)
+        do {
+            try router.database.registerNoteFolder(full)
+        } catch {
+            model.messages.report(error)
+        }
         let id = NodeID.noteFolder(full)
         openFolder(id)
         return id

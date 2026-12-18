@@ -618,6 +618,25 @@ public extension PiperDatabase {
             folders.append(text(statement, 0))
         }
     }
+
+    /// The note folders that the reader created, which hold no note yet. They live in `meta`.
+    func emptyNoteFolders() throws -> [String] {
+        guard let value = try metaValue(for: Self.emptyNoteFoldersKey) else { return [] }
+        return (try? JSONDecoder().decode([String].self, from: Data(value.utf8))) ?? []
+    }
+
+    /// Keeps a note folder that holds no note yet, so it stays after Piper quits.
+    func saveEmptyNoteFolder(_ folder: String) throws {
+        var folders = try emptyNoteFolders()
+        guard !folders.contains(folder) else { return }
+        folders.append(folder)
+        let data = try JSONEncoder().encode(folders.sorted())
+        try setMetaValue(String(decoding: data, as: UTF8.self), for: Self.emptyNoteFoldersKey)
+    }
+}
+
+extension PiperDatabase {
+    static let emptyNoteFoldersKey = "empty_note_folders"
 }
 
 // MARK: - Pages

@@ -98,6 +98,22 @@ final class TodayModelTests: XCTestCase {
         XCTAssertEqual(TodayModel.noteText(link, markdown: true), "A quote.")
     }
 
+    // MARK: - Note Folders
+
+    /// A new empty note folder is a Move To target, and it stays after Piper quits.
+    func testAnEmptyNoteFolderStaysAndIsAMoveTarget() throws {
+        let database = try PiperDatabase(url: root.appendingPathComponent("folders.sqlite"))
+        let store = NotesStore(database: database)
+        try store.addFolder("Notes/Empty")
+        XCTAssertTrue(store.folders().contains("Notes/Empty"))
+
+        let reopened = NotesStore(database: try PiperDatabase(url: root.appendingPathComponent("folders.sqlite")))
+        XCTAssertEqual(reopened.folders(), ["Notes", "Notes/Empty"])
+
+        try model.notes.addFolder("Notes/Later")
+        XCTAssertTrue(today.fileTargets(query: "").contains(.noteFolder("Notes/Later")))
+    }
+
     // MARK: - Row Time
 
     /// An article row shows the year only for an earlier year. The date is in the time zone of the calendar.

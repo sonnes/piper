@@ -62,7 +62,7 @@ public final class NotesStore {
         _ = revision
         guard let database else { return [Note.defaultFolder] }
         let stored = (try? database.noteFolders()) ?? []
-        var unique = Set(stored)
+        var unique = Set(stored).union((try? database.emptyNoteFolders()) ?? [])
         unique.insert(Note.defaultFolder)
         return unique.sorted { lhs, rhs in
             if lhs == Note.defaultFolder { return true }
@@ -72,6 +72,13 @@ public final class NotesStore {
     }
 
     // MARK: - Writing
+
+    /// Keeps a new note folder that holds no note yet. `folders()` lists it, also after Piper quits.
+    public func addFolder(_ folder: String) throws {
+        guard let database, folder != Note.defaultFolder else { return }
+        try database.saveEmptyNoteFolder(folder)
+        revision += 1
+    }
 
     @discardableResult
     public func add(title: String? = nil, body: String, url: String? = nil, source: String? = nil,

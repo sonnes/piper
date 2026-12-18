@@ -20,8 +20,6 @@ final class DatabaseSource {
     @ObservationIgnored private let keptUnread: () -> Set<String>
     @ObservationIgnored private let openPapers: () -> Set<PaperItem>
     @ObservationIgnored private let openFile: () -> (root: String, relative: String)?
-    /// Note subfolders created during the session before a note is saved inside them.
-    var createdNoteFolders: Set<String> = []
 
     // MARK: - Initialization
 
@@ -39,17 +37,16 @@ final class DatabaseSource {
         self.openFile = openFile
     }
 
-    /// Registers a note subfolder path (such as `"Notes/Projects"`) so it appears even when empty.
-    func registerNoteFolder(_ folder: String) {
+    /// Keeps a note subfolder path (such as `"Notes/Projects"`) so it appears even when empty, also after Piper quits.
+    func registerNoteFolder(_ folder: String) throws {
         let normalized = Self.normalizeNoteFolder(folder)
         guard normalized != Note.defaultFolder else { return }
-        createdNoteFolders.insert(normalized)
+        try notes.addFolder(normalized)
     }
 
-    /// Every known note folder path, including empty folders created during this session.
+    /// Every known note folder path, including empty folders that the reader created.
     func allNoteFolders() -> [String] {
         var unique = Set(notes.folders().map(Self.normalizeNoteFolder))
-        unique.formUnion(createdNoteFolders)
         unique.insert(Note.defaultFolder)
         return unique.sorted { lhs, rhs in
             if lhs == Note.defaultFolder { return true }
