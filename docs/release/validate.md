@@ -202,3 +202,7 @@ Record the macOS version and the SHA-256 checksum.
 - On September 22, 2026, `make release` passed the tests and built Piper 0.1.1 on macOS 27.0 (26A428), Apple silicon.
 - Apple accepted the 0.1.1 DMG. Developer ID signature checks, stapling, and Gatekeeper passed. Artifact: `build/Piper_0.1.1_arm64.dmg`. SHA-256: `319cca3fc017ab6ce664343ba0c5d079cf744af0b394c53a0ba9270c18725d72`.
 - Installation on a clean Mac remains unverified for 0.1.1.
+
+- On December 18, 2026, `make release` passed the tests and built Piper 0.11.0 on macOS 27.3 (26C62), Apple silicon.
+- Apple accepted the 0.11.0 DMG. Developer ID signature checks, stapling, and Gatekeeper passed. Artifact: `build/Piper_0.11.0_arm64.dmg`. SHA-256: `2d7d900fe82afe473be5b861187b8bb367e93c273d4cf372c78468edb76238b4`.
+- Installation on a clean Mac and the manual checks in this page remain unverified for 0.11.0.
