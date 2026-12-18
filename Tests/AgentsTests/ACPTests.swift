@@ -75,15 +75,6 @@ final class ACPMessageTests: XCTestCase {
         })
     }
 
-    func testReadOnlyModeTakesTheBestMatch() {
-        let modes = [ACP.Mode(id: "code", name: "Code"), ACP.Mode(id: "ask", name: "Ask"), ACP.Mode(id: "architect", name: "Plan")]
-        XCTAssertEqual(ACP.Mode.readOnly(in: modes)?.id, "architect")
-        XCTAssertEqual(ACP.Mode.readOnly(in: [ACP.Mode(id: "auto", name: "Auto"), ACP.Mode(id: "read_only", name: "Safe")])?.id,
-                       "read_only")
-        XCTAssertEqual(ACP.Mode.readOnly(in: [ACP.Mode(id: "default", name: "Read-Only")])?.id, "default")
-        XCTAssertNil(ACP.Mode.readOnly(in: [ACP.Mode(id: "build", name: "Build"), ACP.Mode(id: "planner-x", name: "Planner")]))
-    }
-
     func testOldSnapshotDecodesAsAClaudeCodeSession() throws {
         let json = """
         {"id":"8D8B7E6F-5C4B-4A39-8271-6F5E4D3C2B1A","folder":"/w","claudeSessionID":"s-9","state":"idle",

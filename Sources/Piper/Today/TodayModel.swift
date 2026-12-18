@@ -191,19 +191,6 @@ final class TodayModel {
 
     // MARK: - Send
 
-    func send(_ items: [TodayItem], action: SkillFolders.Action?) {
-        for item in items {
-            do {
-                let body = Self.sendText(item)
-                guard !body.isEmpty else { continue }
-                let session = try model.send.text(body, action: action)
-                messages.show("Draft in \(session.folderName)")
-            } catch {
-                messages.report(error)
-            }
-        }
-    }
-
     func ask(_ item: TodayItem) {
         let body = Self.sendText(item)
         guard !body.isEmpty else { return }

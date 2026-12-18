@@ -617,8 +617,6 @@ extension ReaderPaper {
         static let browserHeaderPadding = EdgeInsets(top: 10, leading: 16, bottom: 10, trailing: 16)
         static let noteFootPadding = EdgeInsets(top: 10, leading: 28, bottom: 14, trailing: 20)
         static let footSpacing: CGFloat = 8
-        /// The side padding of Mark as Done.
-        static let doneButtonPadding: CGFloat = 14
         static let headerSpacing: CGFloat = 8
         static let navSpacing: CGFloat = 2
         static let toolbarButton: CGFloat = 30

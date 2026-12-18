@@ -91,23 +91,6 @@ public enum ACP {
             guard let id = json["id"]?.string, let name = json["name"]?.string else { return nil }
             self.init(id: id, name: name, description: json["description"]?.string)
         }
-
-        /// The names of a mode that changes no files, the best match first. Piper
-        /// compares them with the id and the name of a mode, without case,
-        /// spaces, hyphens, or underscores.
-        private static let readOnlyNames = ["readonly", "plan", "ask"]
-
-        /// The mode of a margin session: a mode that changes no files, such as
-        /// Read Only, Plan, or Ask. Nil when the agent offers none.
-        public static func readOnly(in modes: [Mode]) -> Mode? {
-            func key(_ text: String) -> String {
-                text.lowercased().filter { $0.isLetter || $0.isNumber }
-            }
-            for name in readOnlyNames {
-                if let mode = modes.first(where: { key($0.id) == name || key($0.name) == name }) { return mode }
-            }
-            return nil
-        }
     }
 
     /// A select option of a session, for example the model. Piper skips the
