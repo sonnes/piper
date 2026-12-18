@@ -23,7 +23,7 @@ final class SettingsWindowController: NSWindowController {
         tabs.addTab("AI", symbol: "sparkles", size: Metrics.aiSize,
                     content: AISettings(model: model))
         tabs.addTab("Feeds", symbol: "dot.radiowaves.up.forward", size: Metrics.feedsSize,
-                    content: FeedsSettings(scan: model.siteScan))
+                    content: FeedsSettings(model: model, scan: model.siteScan))
 
         let window = NSWindow(contentRect: NSRect(origin: .zero, size: Metrics.generalSize),
                               styleMask: [.titled, .closable], backing: .buffered, defer: false)

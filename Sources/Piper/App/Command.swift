@@ -63,7 +63,8 @@ struct CommandKey: Equatable {
 enum Command: CaseIterable {
     case about, settings, quit
     case undo, redo, cut, copy, paste, selectAll, find
-    case newCapture, newNote, newFolder, moveTo, newBrowser, openLocation, addFeed, save, savePage, refresh, closeWindow
+    case newCapture, newNote, newFolder, moveTo, newBrowser, openLocation, addFeed, subscribeSite, save, savePage, refresh, closeWindow
+    case importNetNewsWire, importOPML, exportOPML
     case reloadPage, stopLoading, openInDefaultBrowser, copyLink
     case zoomIn, zoomOut, actualSize
     case back, forward, goToFile, commandPalette
@@ -91,7 +92,11 @@ enum Command: CaseIterable {
             switch self {
             case .app: return [[.about], [.settings], [.quit]]
             case .edit: return [[.undo, .redo, .cut, .copy, .copyLink, .paste, .selectAll], [.find]]
-            case .file: return [[.newCapture, .newNote, .newFolder, .moveTo, .newBrowser, .openLocation, .addFeed, .markAllAsRead, .save, .savePage, .openInDefaultBrowser, .refresh], [.closeWindow]]
+            case .file: return [
+                [.newCapture, .newNote, .newFolder, .moveTo, .newBrowser, .openLocation, .addFeed, .subscribeSite, .markAllAsRead, .save, .savePage, .openInDefaultBrowser, .refresh],
+                [.importNetNewsWire, .importOPML, .exportOPML],
+                [.closeWindow]
+            ]
             case .view: return [[.reloadPage, .stopLoading], [.zoomIn, .zoomOut, .actualSize]]
             case .go: return [[.back, .forward], [.goToFile, .commandPalette]]
             case .window: return [[.today, .feeds, .feedPaper, .nextPaper, .sessionCard]]
@@ -121,6 +126,10 @@ enum Command: CaseIterable {
         case .newBrowser: return "New Browser"
         case .openLocation: return "Open Location…"
         case .addFeed: return "Add Feed…"
+        case .subscribeSite: return "Subscribe to Site…"
+        case .importNetNewsWire: return "Import from NetNewsWire"
+        case .importOPML: return "Import OPML File…"
+        case .exportOPML: return "Export OPML File…"
         case .save: return "Save"
         case .savePage: return "Save Page"
         case .refresh: return "Refresh"
@@ -149,7 +158,8 @@ enum Command: CaseIterable {
 
     var key: CommandKey? {
         switch self {
-        case .about, .toggleFileSource, .newBrowser, .openInDefaultBrowser, .copyLink, .newFolder, .moveTo: return nil
+        case .about, .toggleFileSource, .newBrowser, .openInDefaultBrowser, .copyLink, .newFolder, .moveTo,
+             .subscribeSite, .importNetNewsWire, .importOPML, .exportOPML: return nil
         case .settings: return CommandKey(",")
         case .quit: return CommandKey("q")
         case .undo: return CommandKey("z")
@@ -233,7 +243,7 @@ enum Command: CaseIterable {
         switch self {
         case .find: return context.editorHasFocus || context.browserHasFocus
         case .markAllAsRead: return context.showsFeedList
-        case .reloadPage, .openInDefaultBrowser, .copyLink, .savePage, .zoomIn, .zoomOut, .actualSize:
+        case .reloadPage, .openInDefaultBrowser, .copyLink, .savePage, .subscribeSite, .zoomIn, .zoomOut, .actualSize:
             return context.browserHasURL
         case .stopLoading: return context.browserIsLoading
         default: return true

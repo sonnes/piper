@@ -1,5 +1,7 @@
 import AppKit
+import Feeds
 import Observation
+import PiperCore
 import PiperDatabase
 import SwiftUI
 import Vault
@@ -10,7 +12,42 @@ enum PalettePromptKind: Equatable, Hashable, Sendable {
     case newNote
     case newFolder
     case addFeed
+    case renameFeed(id: String)
     case moveTo
+}
+
+/// Built-in OPML subscription import sources offered inside `Add Feed`.
+enum FeedImportAction: String, Equatable, Hashable, Sendable {
+    case netNewsWire
+    case opmlFile
+
+    var title: String {
+        switch self {
+        case .netNewsWire: return "Import from NetNewsWire"
+        case .opmlFile: return "Import OPML File…"
+        }
+    }
+
+    var subtitle: String {
+        switch self {
+        case .netNewsWire: return "Reads On My Mac subscriptions"
+        case .opmlFile: return "Choose a .opml or .xml subscription list"
+        }
+    }
+
+    var actionLabel: String {
+        switch self {
+        case .netNewsWire: return "Import"
+        case .opmlFile: return "Choose…"
+        }
+    }
+
+    var icon: String {
+        switch self {
+        case .netNewsWire: return "tray.and.arrow.down"
+        case .opmlFile: return "doc.badge.plus"
+        }
+    }
 }
 
 /// Configuration for an active inline prompt token in the command palette.
@@ -31,18 +68,19 @@ struct PalettePrompt: Equatable, Sendable {
 /// Mutable state of the command palette: query, active prompt token, inline refusal, and row selection.
 @MainActor @Observable
 final class PaletteState {
-    var query = ""
+    var query: String
     var activePrompt: PalettePrompt?
     var refusal: String?
     var selection = 0
 
-    init(initialPrompt: PalettePrompt? = nil) {
+    init(initialPrompt: PalettePrompt? = nil, initialQuery: String = "") {
         self.activePrompt = initialPrompt
+        self.query = initialQuery
     }
 
-    func enter(_ prompt: PalettePrompt) {
+    func enter(_ prompt: PalettePrompt, initialQuery: String = "") {
         activePrompt = prompt
-        query = ""
+        query = initialQuery
         refusal = nil
         selection = 0
     }
@@ -104,6 +142,13 @@ struct PaletteActions {
     let openNewBrowser: () -> Void
     let folderNodes: () -> [Node]
     let moveTargets: (String) -> [FileTarget]
+    let feedSuggestions: () -> [Suggestion]
+    let isSubscribedFeed: (String) -> Bool
+    let scanHistoryIfStale: () -> Void
+    let ignoreSuggestion: (Suggestion) -> Void
+    let subscribeFeed: (String, String?, String?) -> Void
+    let importFeeds: (FeedImportAction) -> Void
+    let discoverFeeds: (String) async throws -> [FeedDiscovery.Found]
     /// Returns nil on success (dismissing the palette), or a refusal message to show inline.
     let submitPrompt: (PalettePromptKind, String, PaletteResults.Row?) -> String?
 }
@@ -115,17 +160,28 @@ final class CommandPaletteController {
     private let database: PiperDatabase?
     private let library: Library
     private let files: FileEditor
+    private let favicons: FaviconStore
 
-    init(database: PiperDatabase?, library: Library, files: FileEditor) {
+    init(database: PiperDatabase?, library: Library, files: FileEditor, favicons: FaviconStore) {
         self.database = database
         self.library = library
         self.files = files
+        self.favicons = favicons
     }
 
-    func toggle(over window: NSWindow, initialPrompt: PalettePrompt? = nil, commands: [PaletteCommand], actions: PaletteActions) {
+    func toggle(over window: NSWindow, initialPrompt: PalettePrompt? = nil, initialQuery: String = "",
+                commands: [PaletteCommand], actions: PaletteActions) {
         if let panel, panel.isVisible {
             close()
             return
+        }
+        present(over: window, initialPrompt: initialPrompt, initialQuery: initialQuery, commands: commands, actions: actions)
+    }
+
+    func present(over window: NSWindow, initialPrompt: PalettePrompt? = nil, initialQuery: String = "",
+                 commands: [PaletteCommand], actions: PaletteActions) {
+        if let panel, panel.isVisible {
+            close()
         }
         let panel = PalettePanel(contentRect: NSRect(origin: .zero, size: CommandPaletteController.Metrics.size),
                                  styleMask: [.borderless, .fullSizeContentView], backing: .buffered, defer: false)
@@ -135,12 +191,13 @@ final class CommandPaletteController {
         panel.hasShadow = true
         panel.isReleasedWhenClosed = false
         panel.onResign = { [weak self] in self?.close() }
-        let state = PaletteState(initialPrompt: initialPrompt)
+        let state = PaletteState(initialPrompt: initialPrompt, initialQuery: initialQuery)
         let view = CommandPaletteView(
             state: state,
             database: database,
             library: library,
             files: files,
+            favicons: favicons,
             commands: commands,
             actions: actions,
             close: { [weak self] in self?.close() }
@@ -188,6 +245,7 @@ extension CommandPaletteController {
         static let sectionTop: CGFloat = 8
         static let sectionBottom: CGFloat = 3
         static let lineSearchDelay = Duration.milliseconds(150)
+        static let feedDiscoveryDelay = Duration.milliseconds(280)
     }
 }
 
@@ -223,6 +281,9 @@ struct PaletteResults {
         case line(VaultFile, PaletteSearch.Excerpt)
         case command(PaletteCommand)
         case target(FileTarget)
+        case discoveredFeed(FeedDiscovery.Found, subscribed: Bool)
+        case feedSuggestion(Suggestion)
+        case feedImport(FeedImportAction)
         case newBrowser
 
         var id: String {
@@ -233,6 +294,9 @@ struct PaletteResults {
             case .line(let file, let excerpt): return "line:\(file.id):\(excerpt.line)"
             case .command(let command): return "command:" + command.title
             case .target(let target): return "target:\(target.title):\(target.detail)"
+            case .discoveredFeed(let found, _): return "discovered:\(found.url)"
+            case .feedSuggestion(let site): return "suggestion:\(site.host)"
+            case .feedImport(let action): return "import:\(action.rawValue)"
             case .newBrowser: return "action:new-browser"
             }
         }
@@ -244,7 +308,10 @@ struct PaletteResults {
     var lines: [Row] = []
     var commands: [Row] = []
     var targets: [Row] = []
-    var all: [Row] { hits + files + folders + lines + commands + targets }
+    var discovered: [Row] = []
+    var suggestions: [Row] = []
+    var imports: [Row] = []
+    var all: [Row] { hits + files + folders + lines + commands + targets + discovered + suggestions + imports }
 
     /// Ranks disk files and commands in the main palette. `recent` lists files to show first when empty.
     static func rank(_ query: String, files: [VaultFile], recent: [String], commands: [PaletteCommand],
@@ -322,6 +389,28 @@ struct PaletteResults {
         return results
     }
 
+    /// Builds the rows for the `Add Feed` prompt: history suggestions and OPML actions when empty,
+    /// or discovered site feeds when typing an address.
+    static func addFeed(_ query: String, discovered: [FeedDiscovery.Found], suggestions: [Suggestion],
+                        isSubscribed: (String) -> Bool) -> PaletteResults {
+        var results = PaletteResults()
+        let trimmed = query.trimmingCharacters(in: .whitespacesAndNewlines)
+        if trimmed.isEmpty {
+            results.suggestions = suggestions.map(Row.feedSuggestion)
+            results.imports = [.feedImport(.netNewsWire), .feedImport(.opmlFile)]
+        } else {
+            results.discovered = discovered.map { Row.discoveredFeed($0, subscribed: isSubscribed($0.url)) }
+        }
+        return results
+    }
+
+    /// True when `query` looks like a host or URL worth probing with `FeedDiscovery`.
+    static func looksLikeFeedCandidate(_ query: String) -> Bool {
+        let trimmed = query.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty, !trimmed.contains(where: \.isWhitespace) else { return false }
+        return trimmed.contains(".") || trimmed.hasPrefix("http://localhost") || trimmed.hasPrefix("https://localhost")
+    }
+
     /// Converts free-form user text into a safe FTS5 prefix query.
     static func ftsQuery(for query: String) -> String? {
         let tokens = query
@@ -364,16 +453,21 @@ private struct CommandPaletteView: View {
     let database: PiperDatabase?
     let library: Library
     let files: FileEditor
+    let favicons: FaviconStore
     let commands: [PaletteCommand]
     let actions: PaletteActions
     let close: () -> Void
 
     @State private var lines: [PaletteResults.Row] = []
+    @State private var discoveredFeeds: [FeedDiscovery.Found] = []
+    @State private var discovering = false
+    @State private var suggestionRevision = 0
     @FocusState private var focused: Bool
 
     private typealias Metrics = CommandPaletteController.Metrics
 
     private var results: PaletteResults {
+        _ = suggestionRevision
         if let prompt = state.activePrompt {
             switch prompt.kind {
             case .goToFile:
@@ -388,7 +482,14 @@ private struct CommandPaletteView: View {
                 var res = PaletteResults()
                 res.targets = actions.moveTargets(state.query).map(PaletteResults.Row.target)
                 return res
-            case .newNote, .newFolder, .addFeed:
+            case .addFeed:
+                return PaletteResults.addFeed(
+                    state.query,
+                    discovered: discoveredFeeds,
+                    suggestions: actions.feedSuggestions(),
+                    isSubscribed: actions.isSubscribedFeed
+                )
+            case .newNote, .newFolder, .renameFeed:
                 return PaletteResults()
             }
         }
@@ -442,6 +543,9 @@ private struct CommandPaletteView: View {
                     let lineOffset = folderOffset + currentResults.folders.count
                     let commandOffset = lineOffset + currentResults.lines.count
                     let targetOffset = commandOffset + currentResults.commands.count
+                    let discoveredOffset = targetOffset + currentResults.targets.count
+                    let suggestionOffset = discoveredOffset + currentResults.discovered.count
+                    let importOffset = suggestionOffset + currentResults.suggestions.count
                     LazyVStack(alignment: .leading, spacing: 0) {
                         section("Library", currentResults.hits, offset: hitOffset)
                         section("Files", currentResults.files, offset: fileOffset)
@@ -449,6 +553,9 @@ private struct CommandPaletteView: View {
                         section("Lines", currentResults.lines, offset: lineOffset)
                         section("Commands", currentResults.commands, offset: commandOffset)
                         section("Destinations", currentResults.targets, offset: targetOffset)
+                        section("Feeds Found", currentResults.discovered, offset: discoveredOffset)
+                        section("Sites You Read Often", currentResults.suggestions, offset: suggestionOffset)
+                        section("Import Subscriptions", currentResults.imports, offset: importOffset)
 
                         if rows.isEmpty, showsEmptyLabel {
                             Text(emptyMessage)
@@ -466,14 +573,43 @@ private struct CommandPaletteView: View {
         .frame(width: Metrics.size.width, height: Metrics.size.height)
         .background(.regularMaterial, in: RoundedRectangle(cornerRadius: Metrics.cornerRadius))
         .overlay(RoundedRectangle(cornerRadius: Metrics.cornerRadius).strokeBorder(.separator))
-        .onAppear { focused = true }
-        .onChange(of: state.query) { _, newValue in
+        .onAppear {
+            focused = true
+            if state.activePrompt?.kind == .addFeed {
+                actions.scanHistoryIfStale()
+            }
+        }
+        .onChange(of: state.activePrompt) { _, prompt in
+            discoveredFeeds = []
+            discovering = false
+            if prompt?.kind == .addFeed {
+                actions.scanHistoryIfStale()
+            }
+        }
+        .onChange(of: state.query) { _, _ in
             state.refusal = nil
             state.selection = 0
-            _ = newValue
+            discoveredFeeds = []
         }
-        .task(id: state.query) {
+        .task(id: "\(state.activePrompt?.title ?? "")|\(state.query)") {
             lines = []
+            if state.activePrompt?.kind == .addFeed {
+                let text = state.query.trimmingCharacters(in: .whitespacesAndNewlines)
+                guard PaletteResults.looksLikeFeedCandidate(text) else {
+                    discovering = false
+                    return
+                }
+                try? await Task.sleep(for: Metrics.feedDiscoveryDelay)
+                guard !Task.isCancelled else { return }
+                discovering = true
+                let found = try? await actions.discoverFeeds(text)
+                guard !Task.isCancelled else { return }
+                discovering = false
+                if let found {
+                    discoveredFeeds = found
+                }
+                return
+            }
             guard state.activePrompt == nil else { return }
             let text = state.query.trimmingCharacters(in: .whitespaces)
             guard text.count >= PaletteSearch.minimumQueryLength, !text.hasPrefix("/") else { return }
@@ -511,6 +647,9 @@ private struct CommandPaletteView: View {
                 .onSubmit {
                     submit(selected: rows.indices.contains(state.selection) ? rows[state.selection] : nil)
                 }
+            if discovering {
+                ProgressView().controlSize(.small)
+            }
         }
         .padding(.horizontal, Metrics.textInset)
         .padding(.vertical, Metrics.queryVerticalPadding)
@@ -520,7 +659,10 @@ private struct CommandPaletteView: View {
         guard let prompt = state.activePrompt else { return true }
         switch prompt.kind {
         case .goToFile, .moveTo: return true
-        case .newNote, .newFolder, .addFeed: return false
+        case .addFeed:
+            return !state.query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && !discovering
+        case .newNote, .newFolder, .renameFeed:
+            return false
         }
     }
 
@@ -529,6 +671,7 @@ private struct CommandPaletteView: View {
             switch prompt.kind {
             case .goToFile: return state.query.isEmpty ? "Type to search notes, articles, and files." : "No matching files."
             case .moveTo: return "No matching destinations."
+            case .addFeed: return "Press Return to search this site for feeds."
             default: return ""
             }
         }
@@ -545,11 +688,19 @@ private struct CommandPaletteView: View {
                 .padding(.top, Metrics.sectionTop)
                 .padding(.bottom, Metrics.sectionBottom)
             ForEach(Array(rows.enumerated()), id: \.element.id) { index, row in
-                PaletteRow(row: row, selected: offset + index == state.selection)
-                    .padding(.horizontal, Metrics.rowInset)
-                    .id(row.id)
-                    .contentShape(Rectangle())
-                    .onTapGesture { submit(selected: row) }
+                PaletteRow(
+                    row: row,
+                    selected: offset + index == state.selection,
+                    favicons: favicons,
+                    ignoreSuggestion: { site in
+                        actions.ignoreSuggestion(site)
+                        suggestionRevision += 1
+                    }
+                )
+                .padding(.horizontal, Metrics.rowInset)
+                .id(row.id)
+                .contentShape(Rectangle())
+                .onTapGesture { submit(selected: row) }
             }
         }
     }
@@ -561,18 +712,60 @@ private struct CommandPaletteView: View {
 
     private func submit(selected: PaletteResults.Row?) {
         if let prompt = state.activePrompt {
-            if prompt.kind == .goToFile, let selected {
-                choose(selected)
+            switch prompt.kind {
+            case .goToFile:
+                if let selected { choose(selected) }
+                return
+            case .addFeed:
+                if let selected {
+                    choose(selected)
+                    return
+                }
+                submitAddFeedDiscovery()
+                return
+            default:
+                if let refusal = actions.submitPrompt(prompt.kind, state.query, selected) {
+                    state.refuse(refusal)
+                } else {
+                    close()
+                }
                 return
             }
-            if let refusal = actions.submitPrompt(prompt.kind, state.query, selected) {
-                state.refuse(refusal)
-            } else {
-                close()
-            }
-            return
         }
         if let selected { choose(selected) }
+    }
+
+    private func submitAddFeedDiscovery() {
+        let trimmed = state.query.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else {
+            state.refuse("Enter a site domain or feed URL.")
+            return
+        }
+        guard !discovering else { return }
+        discovering = true
+        state.refusal = nil
+        Task { @MainActor in
+            do {
+                let found = try await actions.discoverFeeds(trimmed)
+                discovering = false
+                if found.isEmpty {
+                    state.refuse("Piper found no feed at this address.")
+                } else if found.count == 1, let single = found.first {
+                    if actions.isSubscribedFeed(single.url) {
+                        state.refuse("Already subscribed to this feed.")
+                    } else {
+                        actions.subscribeFeed(single.url, single.title, nil)
+                        close()
+                    }
+                } else {
+                    discoveredFeeds = found
+                    state.selection = 0
+                }
+            } catch {
+                discovering = false
+                state.refuse(error.localizedDescription)
+            }
+        }
     }
 
     private func choose(_ row: PaletteResults.Row) {
@@ -589,6 +782,20 @@ private struct CommandPaletteView: View {
         case .newBrowser:
             close()
             actions.openNewBrowser()
+        case .discoveredFeed(let found, let subscribed):
+            if subscribed {
+                state.refuse("Already subscribed to this feed.")
+            } else {
+                actions.subscribeFeed(found.url, found.title, nil)
+                close()
+            }
+        case .feedSuggestion(let site):
+            guard let feedURL = site.feedURL else { return }
+            actions.subscribeFeed(feedURL, site.title, "https://" + site.host)
+            close()
+        case .feedImport(let action):
+            close()
+            actions.importFeeds(action)
         case .target:
             if let prompt = state.activePrompt,
                let refusal = actions.submitPrompt(prompt.kind, state.query, row) {
@@ -611,18 +818,32 @@ private struct CommandPaletteView: View {
 private struct PaletteRow: View {
     let row: PaletteResults.Row
     let selected: Bool
+    let favicons: FaviconStore
+    var ignoreSuggestion: ((Suggestion) -> Void)?
 
     var body: some View {
         VStack(alignment: .leading, spacing: Metrics.lineSpacing) {
             HStack(spacing: Metrics.spacing) {
-                Image(systemName: icon)
-                    .frame(width: Metrics.iconWidth)
-                    .foregroundStyle(selected ? PiperTheme.onAccent : PiperTheme.paperMuted)
-                Text(title).lineLimit(1)
+                leadingMark
+                VStack(alignment: .leading, spacing: Metrics.subtitleSpacing) {
+                    Text(title).lineLimit(1)
+                    if let subtitle {
+                        Text(subtitle)
+                            .lineLimit(1)
+                            .truncationMode(.middle)
+                            .font(PiperTheme.paperUI(.body))
+                            .foregroundStyle(PickRow.secondary(selected, otherwise: PiperTheme.paperMuted))
+                    }
+                }
                 Spacer(minLength: Metrics.spacing)
+                if case .feedSuggestion(let site) = row, let ignoreSuggestion {
+                    Button("Ignore") { ignoreSuggestion(site) }
+                        .buttonStyle(.borderless)
+                        .foregroundStyle(PickRow.secondary(selected, otherwise: PiperTheme.paperMuted))
+                }
                 Text(detail)
                     .lineLimit(1)
-                    .foregroundStyle(PickRow.secondary(selected, otherwise: PiperTheme.paperMuted))
+                    .foregroundStyle(PickRow.secondary(selected, otherwise: detailTint))
             }
             if case .line(_, let excerpt) = row {
                 Text(highlighted(excerpt))
@@ -634,6 +855,21 @@ private struct PaletteRow: View {
         }
         .font(PiperTheme.paperUI(.body))
         .pickRow(chosen: selected)
+    }
+
+    @ViewBuilder
+    private var leadingMark: some View {
+        switch row {
+        case .feedSuggestion(let site):
+            SiteIcon(favicons: favicons, host: site.host, title: site.title ?? site.host, side: Metrics.iconWidth)
+        case .discoveredFeed(let found, _):
+            let host = URL(string: found.url).flatMap(Site.init)?.key ?? found.url
+            SiteIcon(favicons: favicons, host: host, title: found.title ?? host, side: Metrics.iconWidth)
+        default:
+            Image(systemName: icon)
+                .frame(width: Metrics.iconWidth)
+                .foregroundStyle(selected ? PiperTheme.onAccent : PiperTheme.paperMuted)
+        }
     }
 
     private var icon: String {
@@ -649,7 +885,12 @@ private struct PaletteRow: View {
             case .folder: return "folder.badge.plus"
             case .file: return "doc.append"
             }
-        case .newBrowser: return "globe"
+        case .discoveredFeed, .feedSuggestion:
+            return "dot.radiowaves.up.forward"
+        case .feedImport(let action):
+            return action.icon
+        case .newBrowser:
+            return "globe"
         }
     }
 
@@ -660,7 +901,25 @@ private struct PaletteRow: View {
         case .file(let file), .line(let file, _): return file.title
         case .command(let command): return command.title
         case .target(let target): return target.title
+        case .discoveredFeed(let found, _): return found.title ?? found.url
+        case .feedSuggestion(let site): return site.title ?? site.host
+        case .feedImport(let action): return action.title
         case .newBrowser: return "New Browser"
+        }
+    }
+
+    private var subtitle: String? {
+        switch row {
+        case .discoveredFeed(let found, _):
+            return [found.url, found.format, found.articles.map { "\($0) posts" }]
+                .compactMap { $0 }
+                .joined(separator: " · ")
+        case .feedSuggestion(let site):
+            return "\(site.host) · \(site.visits) \(site.visits == 1 ? "visit" : "visits")"
+        case .feedImport(let action):
+            return action.subtitle
+        default:
+            return nil
         }
     }
 
@@ -673,7 +932,21 @@ private struct PaletteRow: View {
             return folder.isEmpty ? "" : folder
         case .command(let command): return command.shortcut
         case .target(let target): return target.detail
+        case .discoveredFeed(_, let subscribed): return subscribed ? "Added" : "Subscribe"
+        case .feedSuggestion: return "Subscribe"
+        case .feedImport(let action): return action.actionLabel
         case .newBrowser: return "Action"
+        }
+    }
+
+    private var detailTint: Color {
+        switch row {
+        case .discoveredFeed(_, let subscribed):
+            return subscribed ? PiperTheme.paperFaint : PiperTheme.brand
+        case .feedSuggestion, .feedImport:
+            return PiperTheme.brand
+        default:
+            return PiperTheme.paperMuted
         }
     }
 
@@ -689,8 +962,9 @@ private struct PaletteRow: View {
 
 extension PaletteRow {
     enum Metrics {
-        static let iconWidth: CGFloat = 16
+        static let iconWidth: CGFloat = 18
         static let spacing: CGFloat = 8
         static let lineSpacing: CGFloat = 2
+        static let subtitleSpacing: CGFloat = 1
     }
 }

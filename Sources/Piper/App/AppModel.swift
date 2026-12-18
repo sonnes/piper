@@ -5,6 +5,7 @@ import Notes
 import Observation
 import PiperCore
 import PiperDatabase
+import UniformTypeIdentifiers
 import Vault
 
 @MainActor @Observable
@@ -185,12 +186,61 @@ final class AppModel {
                 notes: notes,
                 fetchOEmbed: fetchOEmbed
             )
-            let message = saved.isNew ? (saved.isTweet ? "Saved tweet" : "Saved") : "Already saved"
+        let message = saved.isNew ? (saved.isTweet ? "Saved tweet" : "Saved") : "Already saved"
             messages.show(message)
             return saved
         } catch {
             messages.report(error)
             return nil
+        }
+    }
+
+    // MARK: - OPML Import & Export
+
+    @discardableResult
+    func importOPML(from url: URL) -> Int {
+        do {
+            let added = feeds.subscribe(try OPMLImport.entries(in: url))
+            let message = added == 0
+                ? "Piper already has every feed of \(url.lastPathComponent)."
+                : "Added \(added) \(added == 1 ? "feed" : "feeds") from \(url.lastPathComponent)."
+            messages.show(message)
+            return added
+        } catch {
+            messages.report(error)
+            return 0
+        }
+    }
+
+    func importNetNewsWire() {
+        importOPML(from: OPMLImport.netNewsWireFile)
+    }
+
+    func chooseAndImportOPML() {
+        let panel = NSOpenPanel()
+        panel.allowedContentTypes = [UTType(filenameExtension: "opml") ?? .xml, .xml]
+        panel.allowsMultipleSelection = false
+        panel.prompt = "Import"
+        guard panel.runModal() == .OK, let url = panel.url else { return }
+        importOPML(from: url)
+    }
+
+    func exportOPML(to url: URL) throws {
+        let xml = OPMLImport.export(feeds.feeds)
+        try xml.write(to: url, atomically: true, encoding: .utf8)
+    }
+
+    func chooseAndExportOPML() {
+        let panel = NSSavePanel()
+        panel.allowedContentTypes = [UTType(filenameExtension: "opml") ?? .xml]
+        panel.nameFieldStringValue = "Piper Subscriptions.opml"
+        panel.prompt = "Export"
+        guard panel.runModal() == .OK, let url = panel.url else { return }
+        do {
+            try exportOPML(to: url)
+            messages.show("Exported \(feeds.feeds.count) \(feeds.feeds.count == 1 ? "feed" : "feeds")")
+        } catch {
+            messages.report(error)
         }
     }
 }

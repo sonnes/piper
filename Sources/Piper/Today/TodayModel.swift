@@ -326,9 +326,77 @@ final class TodayModel {
     // MARK: - Feeds
 
     func hideInToday(feed id: String) {
-        guard let feed = feeds.feed(id), feed.mode == .on else { return }
-        setMode(.off, of: id)
-        offerUndo("Hid \(feed.title) in Today")
+        setFeedInToday(false, feed: id)
+    }
+
+    func setFeedInToday(_ shown: Bool, feed id: String) {
+        let target: FeedMode = shown ? .on : .off
+        guard let feed = feeds.feed(id), feed.mode != target else { return }
+        setMode(target, of: id)
+        offerUndo(shown ? "Showing \(feed.title) in Today" : "Hid \(feed.title) in Today")
+    }
+
+    func renameFeed(_ title: String, feed id: String) {
+        let trimmed = title.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty, let feed = feeds.feed(id), feed.title != trimmed else { return }
+        applyFeedTitle(trimmed, of: id)
+        offerUndo("Renamed to \(trimmed)")
+    }
+
+    /// Unsubscribes from `id`, saving any favorited articles as link notes in `Notes`
+    /// and registering an undo group that restores the feed, its articles, and `Notes`.
+    func unsubscribe(feed id: String, now: Date = Date()) {
+        guard let feed = feeds.feed(id) else { return }
+        let snapshot = feeds.allArticles(ofFeed: id)
+        let favorites = snapshot.filter(\.isFavorite)
+
+        undoManager.beginUndoGrouping()
+        var savedFavorites = 0
+        for article in favorites {
+            guard let url = URL(string: article.url), url.isWeb else { continue }
+            do {
+                let saved = try notes.saveLink(url: url, title: article.title, source: feed.title, now: now)
+                if saved.isNew {
+                    savedFavorites += 1
+                    if let text = article.contentText, !text.isEmpty {
+                        try? notes.savePage(url: url, text: text, savedAt: now)
+                    }
+                }
+            } catch {
+                messages.report(error)
+            }
+        }
+        performUnsubscribe(feed: feed, articles: snapshot)
+        undoManager.endUndoGrouping()
+
+        let suffix = savedFavorites > 0
+            ? " (\(savedFavorites) \(savedFavorites == 1 ? "favorite" : "favorites") kept in Notes)"
+            : ""
+        offerUndo("Unsubscribed from \(feed.title)\(suffix)")
+    }
+
+    private func performUnsubscribe(feed: Feed, articles: [Article]) {
+        feeds.unsubscribe(feed.id)
+        undoManager.registerUndo(withTarget: self) { today in
+            today.performRestoreFeed(feed, articles: articles)
+        }
+    }
+
+    private func performRestoreFeed(_ feed: Feed, articles: [Article]) {
+        feeds.restoreFeed(feed, articles: articles)
+        undoManager.registerUndo(withTarget: self) { today in
+            today.performUnsubscribe(feed: feed, articles: articles)
+        }
+    }
+
+    private func applyFeedTitle(_ title: String, of id: String) {
+        guard let old = feeds.feed(id)?.title, old != title else { return }
+        feeds.rename(title, of: id)
+        undoManager.beginUndoGrouping()
+        undoManager.registerUndo(withTarget: self) { today in
+            today.applyFeedTitle(old, of: id)
+        }
+        undoManager.endUndoGrouping()
     }
 
     private func setMode(_ mode: FeedMode, of id: String) {

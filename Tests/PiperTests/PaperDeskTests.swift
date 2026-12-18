@@ -436,31 +436,33 @@ final class PaperDeskTests: XCTestCase {
         XCTAssertFalse(noteItem.isArticle)
     }
 
-    func testShowSourcesOpensSourcesPaperWithOptionalAddress() async throws {
-        let model = AppModel(databaseURL: root.appendingPathComponent(".captures.sqlite"), wikiPath: root.path, preferences: temporaryDefaults())
-        let suite = "piper-paper-desk-sources-tests-" + UUID().uuidString
+    func testFeedNavigationAndUnsubscribeReturnToFeedsRoot() async throws {
+        let dbURL = root.appendingPathComponent(".captures.sqlite")
+        let database = try PiperDatabase(url: dbURL)
+        let feedURL = "https://tides.example/feed.xml"
+        try database.saveFeed(Feed(id: feedURL, title: "Tides", nextFetch: .distantFuture).record)
+
+        let model = AppModel(database: database, wikiPath: root.path, preferences: temporaryDefaults())
+        let suite = "piper-paper-desk-feeds-tests-" + UUID().uuidString
         let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
         defer { defaults.removePersistentDomain(forName: suite) }
         let desk = PaperDesk(model: model, defaults: defaults)
         defer { desk.hide() }
-        desk.paper.choose(.agents)
-        desk.showSources()
-        XCTAssertTrue(desk.isVisible)
-        XCTAssertTrue(desk.paper.marks.isOpen(.sources))
-        XCTAssertNil(desk.paper.sourcesAddress)
 
         desk.paper.openFolder(.today)
         XCTAssertEqual(desk.paper.state.tab, .today)
-        desk.paper.openFolder(.feed("https://tides.example/feed.xml"))
+        desk.paper.openFolder(.feed(feedURL))
         XCTAssertEqual(desk.paper.state.tab, .feeds)
+        XCTAssertEqual(desk.paper.currentFolder, .feed(feedURL))
 
-        let request = desk.paper.addressRequest
-        desk.addFeed()
-        XCTAssertNotEqual(desk.paper.addressRequest, request)
+        var promptedAddress: String?
+        desk.paper.promptAddFeed = { promptedAddress = $0 }
+        desk.paper.promptAddFeed(feedURL)
+        XCTAssertEqual(promptedAddress, feedURL)
 
-        desk.paper.openFolder(.today)
-        desk.paper.showSources(address: "https://tides.example/feed.xml")
-        XCTAssertEqual(desk.paper.sourcesAddress, "https://tides.example/feed.xml")
+        desk.paper.unsubscribe(feed: feedURL)
+        XCTAssertEqual(desk.paper.currentFolder, .feeds)
+        XCTAssertNil(model.feeds.feed(feedURL))
     }
 
     func testNewCaptureShowsTodayWithTheCaptureField() async throws {

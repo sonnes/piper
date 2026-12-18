@@ -2,9 +2,10 @@ import AppKit
 import History
 import SwiftUI
 
-/// The Feeds pane of Settings: the history sources and the blocked sites of
+/// The Feeds pane of Settings: OPML import/export, the history sources, and the blocked sites of
 /// Sites You Read Often.
 struct FeedsSettings: View {
+    let model: AppModel
     @Bindable var scan: SiteScan
 
     @State private var blockedText = ""
@@ -13,6 +14,20 @@ struct FeedsSettings: View {
 
     var body: some View {
         Form {
+            Section {
+                HStack(spacing: Metrics.buttonSpacing) {
+                    Button("Import from NetNewsWire") { model.importNetNewsWire() }
+                    Button("Import OPML File…") { model.chooseAndImportOPML() }
+                    Spacer()
+                    Button("Export OPML File…") { model.chooseAndExportOPML() }
+                        .disabled(model.feeds.feeds.isEmpty)
+                }
+            } header: {
+                Text("Subscriptions")
+            } footer: {
+                Text("Import subscriptions from NetNewsWire or any OPML 2.0 file, or export your current subscriptions.")
+                    .font(PiperTheme.paperUI(.body)).foregroundStyle(PiperTheme.paperMuted)
+            }
             Section {
                 if scan.sources.isEmpty {
                     Text("Piper found no browser history on this Mac.")
@@ -68,6 +83,7 @@ struct FeedsSettings: View {
 
 extension FeedsSettings {
     enum Metrics {
+        static let buttonSpacing: CGFloat = 8
         /// The field of the blocked sites.
         static let blockedSitesHeight: CGFloat = 130
     }

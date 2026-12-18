@@ -14,7 +14,6 @@ enum NodeID: Hashable, Codable, Sendable {
     static let feeds = NodeID.virtual("feeds")
     static let feedsUnread = NodeID.virtual("feeds/unread")
     static let feedsFavorites = NodeID.virtual("feeds/favorites")
-    static let feedsSources = NodeID.virtual("feeds/sources")
     static let agents = NodeID.virtual("agents")
 
     static func noteFolder(_ folder: String) -> NodeID {
@@ -61,6 +60,15 @@ enum NodeID: Hashable, Codable, Sendable {
         }
         return nil
     }
+
+    /// The feed URL (`feeds.id`) when this node represents one subscribed feed folder, or nil otherwise.
+    var feedID: String? {
+        guard case .virtual(let path) = self,
+              path.hasPrefix("feeds/"),
+              path != "feeds/unread",
+              path != "feeds/favorites" else { return nil }
+        return String(path.dropFirst("feeds/".count))
+    }
 }
 
 /// The concrete kind of a file node, used to open a paper and select a viewer.
@@ -68,7 +76,6 @@ enum FileKind: Hashable, Sendable {
     case article(id: String)
     case note(id: String, hasURL: Bool = false)
     case session(id: String)
-    case sources
     case disk(url: URL)
     case browser(id: UUID)
 }

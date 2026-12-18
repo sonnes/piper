@@ -80,8 +80,22 @@ public final class FeedStore {
     /// Adds each feed that Piper does not have. Returns the count of new feeds.
     @discardableResult
     public func subscribe(_ specifiers: [OPMLFeedSpecifier]) -> Int {
-        let new = specifiers.filter { feed($0.feedURL) == nil }
-            .map { Feed(id: $0.feedURL, title: $0.title?.nilIfEmptyOrWhitespace ?? $0.feedURL, home: $0.homePageURL) }
+        subscribe(specifiers.map { OPMLImport.Entry(feedURL: $0.feedURL, title: $0.title, homePageURL: $0.homePageURL) })
+    }
+
+    /// Adds each OPML feed entry that Piper does not have, preserving any folder name. Returns the count of new feeds.
+    @discardableResult
+    public func subscribe(_ entries: [OPMLImport.Entry]) -> Int {
+        var seen: Set<String> = Set(feeds.map(\.id))
+        var new: [Feed] = []
+        for entry in entries where seen.insert(entry.feedURL).inserted {
+            new.append(Feed(
+                id: entry.feedURL,
+                folder: entry.folder?.nilIfEmptyOrWhitespace,
+                title: entry.title?.nilIfEmptyOrWhitespace ?? Feed.placeholderTitle(for: entry.feedURL),
+                home: entry.homePageURL
+            ))
+        }
         guard !new.isEmpty else { return 0 }
         write { database in try new.forEach { try database.saveFeed($0.record) } }
         refresh(new)
@@ -90,6 +104,27 @@ public final class FeedStore {
 
     public func unsubscribe(_ id: String) {
         write { try $0.deleteFeed(id: id) }
+    }
+
+    /// Restores a previously unsubscribed feed and its articles with their states, for undo.
+    public func restoreFeed(_ feed: Feed, articles: [Article]) {
+        write { database in
+            try database.transaction {
+                try database.saveFeed(feed.record)
+                for article in articles {
+                    try database.saveArticle(article.record, initialState: article.state, dateArrived: article.arrived)
+                    try database.setStatus(article.state, for: article.id, dateArrived: article.arrived)
+                }
+            }
+        }
+    }
+
+    /// Renames a subscribed feed. Custom titles survive subsequent feed refreshes.
+    public func rename(_ title: String, of id: String) {
+        guard let trimmed = title.nilIfEmptyOrWhitespace,
+              var feed = feed(id), feed.title != trimmed else { return }
+        feed.title = trimmed
+        write { try $0.saveFeed(feed.record) }
     }
 
     /// Sets how the posts of the feed reach Today.
@@ -112,6 +147,11 @@ public final class FeedStore {
                 return try database.articlesWithStatus(state: .fav, keeping: keeping).map(Article.init)
             }
         }
+    }
+
+    /// Every stored article of a single feed with no row limit, used when snapshotting before unsubscribe.
+    public func allArticles(ofFeed id: String) -> [Article] {
+        read([]) { try $0.articlesWithStatus(feedID: id).map(Article.init) }
     }
 
     /// The article with the ID, with its current state.
@@ -194,6 +234,13 @@ public final class FeedStore {
     @discardableResult
     public func refreshAll() -> Task<Void, Never> {
         refresh(feeds, showsRound: true)
+    }
+
+    /// Fetches one subscribed feed now, whatever its next fetch time.
+    @discardableResult
+    public func refresh(id: String) -> Task<Void, Never> {
+        guard let feed = feed(id) else { return Task {} }
+        return refresh([feed])
     }
 
     /// A feed that a fetch holds now is skipped.

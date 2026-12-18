@@ -82,15 +82,13 @@ extension DatabaseSource: NodeSource {
         case "feeds": return "Feeds"
         case "feeds/unread": return "Unread"
         case "feeds/favorites": return "Favorites"
-        case "feeds/sources": return "Sources"
         case "agents": return "Agents"
         default:
             if path.hasPrefix("notes/") {
                 let subpath = String(path.dropFirst("notes/".count))
                 return (subpath as NSString).lastPathComponent
             }
-            if path.hasPrefix("feeds/") {
-                let feedID = String(path.dropFirst("feeds/".count))
+            if let feedID = folder.feedID {
                 return feeds.feed(feedID)?.title ?? feedID
             }
             return (path as NSString).lastPathComponent
@@ -236,7 +234,7 @@ private extension DatabaseSource {
                     kind: .file(.browser(id: id)),
                     section: "Incomplete"
                 ))
-            case .newSession, .sources:
+            case .newSession:
                 break
             }
         }
@@ -293,13 +291,13 @@ private extension DatabaseSource {
     func feedsRootChildren() -> [Node] {
         let unreadCounts = feeds.unreadCounts()
         let subscriptions = feeds.feeds
+        let stats = FeedStats.compute(feeds)
         let totalUnread = subscriptions.filter { $0.mode == .on }.reduce(0) { $0 + (unreadCounts[$1.id] ?? 0) }
         let favoritesCount = feeds.articles(.favorites).count
 
         let smartRows = [
             Node(id: .feedsUnread, title: "Unread", kind: .folder, badgeCount: totalUnread),
-            Node(id: .feedsFavorites, title: "Favorites", kind: .folder, badgeCount: favoritesCount),
-            Node(id: .feedsSources, title: "Sources", kind: .file(.sources), badgeCount: subscriptions.count)
+            Node(id: .feedsFavorites, title: "Favorites", kind: .folder, badgeCount: favoritesCount)
         ]
 
         let feedRows = subscriptions
@@ -308,7 +306,7 @@ private extension DatabaseSource {
                 Node(
                     id: .feed(feed.id),
                     title: feed.title,
-                    subtitle: feed.host,
+                    subtitle: Self.feedSubtitle(feed, stats: stats[feed.id]),
                     kind: .folder,
                     badgeCount: unreadCounts[feed.id] ?? 0,
                     section: "Subscriptions"
@@ -316,6 +314,16 @@ private extension DatabaseSource {
             }
 
         return smartRows + feedRows
+    }
+
+    static func feedSubtitle(_ feed: Feed, stats: FeedStats?) -> String {
+        if let error = feed.error, !error.isEmpty {
+            return "\(feed.host) · \(error)"
+        }
+        if feed.mode == .off {
+            return "\(feed.host) · Hidden in Today"
+        }
+        return "\(feed.host) · \(FeedStats.rate(stats))"
     }
 
     func unreadFeedChildren() -> [Node] {

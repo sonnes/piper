@@ -1,186 +1,93 @@
 ---
 title: "Read Feeds"
-summary: "Browse your feeds on the Feeds tab, read Hacker News and its comments on the Hacker News tab, subscribe to RSS, Atom, and JSON feeds on Sources, turn each feed on or off in Today, import NetNewsWire subscriptions, and keep articles"
+summary: "Browse your feeds in Feeds, subscribe to RSS, Atom, and JSON feeds with Add Feed or from the browser paper, show or hide each feed in Today, rename or unsubscribe with Undo, and import or export OPML subscriptions"
 read_when:
-  - Adding a feed or importing an OPML file
+  - Adding a feed or importing or exporting an OPML file
   - Browsing the articles of one feed
-  - Reading Hacker News or the comments of a story
   - Moving from NetNewsWire
-  - Choosing how often a feed shows in Today
-  - Reading or keeping an article
-  - Finding feeds on the sites of your history
+  - Showing or hiding a feed in Today
+  - Renaming or unsubscribing from a feed
+  - Reading or favoriting an article
+  - Finding feeds on the sites of your browser history
   - Blocking a site from Sites You Read Often
-  - Giving Piper access to Safari history
 ---
 
 # Read Feeds
 
-Piper reads RSS, Atom, RSS-in-JSON, and JSON Feed. The new articles of your feeds show in Today, with your notes and links. See [Capture notes](capture.md#today). Sources is the only place where you add, set, and remove feeds.
+Piper reads RSS, Atom, RSS-in-JSON, and JSON Feed. Recent unread articles of active feeds show in Today alongside open papers. Every subscribed feed appears as a folder in Feeds.
 
 ## Browse Your Feeds
 
-The Feeds tab comes after Today on the feed paper. Its index shows All Unread first, then each feed with its site icon, its title, and its number of unread articles, then Sources. The count on the tab is the number of unread articles of the feeds that are not Off. All Unread shows the same count.
+The Feeds tab opens the Feeds folder. It lists Unread and Favorites first, followed by Subscriptions. The count on the Feeds tab is the total number of unread articles across feeds that are shown in Today.
 
-A click on the Feeds tab shows All Unread. To show the Feeds index, press Left Arrow. Select All Unread to show the unread articles of every feed. Select a feed to show its articles, or select Sources to add and manage feeds.
-
-When the Feeds tab shows a list, the title of the paper is "Feeds · " with the scope, such as "Feeds · All Unread". Select the title to open the scope menu. The menu has the same entries as the Feeds index. To show the index again, press Left Arrow. A click on the active Feeds tab shows All Unread again.
-
-### All Unread
-
-The Feeds tab opens on All Unread. All Unread shows each unread article of each feed that is not Off, with no date limit. The groups are Today, Yesterday, This Week, and Earlier, with the newest article first.
-
-Earlier shows the first 3 articles of each feed. To show the other articles of a feed, select "Show N more from" and the feed title.
-
-All Unread shows every unread article, with no limit on the count. The article keys and actions of the list of one feed also work in All Unread. An article that you read stays in the list until the list shows again.
-
-To mark every article of All Unread as read, press Shift-Command-K, or select Mark All as Read (the open envelope) on the title row. An article of a feed that is Off keeps its mark. Command-Z undoes the whole change. In a feed or in Sources, press Escape to show All Unread again.
-
-## Read Hacker News
-
-The Hacker News tab shows the top 30 stories of the front page of Hacker News, in the order of the front page. Piper keeps the stories in memory until it quits. It saves no story, no comment, and no read mark.
-
-To show the tab, click Hacker News, press Command-3, or choose Window > Hacker News. Piper loads the stories the first time that the tab shows. To load them again, select the refresh button (a circular arrow).
-
-Each row shows the title, the points, the author, and the site of the link. The comment button at the end of the row shows the count of comments.
-
-| Key | Action |
-| --- | --- |
-| Up Arrow, Down Arrow | Move the selection |
-| Return | Open the selected story on a paper |
-| C | Show the comments of the story on a paper |
-| K | Keep the story |
-| B | Open the story in the browser |
-
-Right-click a story for Open as Paper, Show Comments, Keep, Open in Browser, Open on Hacker News, and Copy Link. An Ask HN post has no link, so Return shows its comments.
-
-### Read The Comments
-
-The comments paper shows the story title, the text of an Ask HN post, and the comments as a tree. A reply shows under its parent. A thread line runs down from each comment, past all of its replies. The comments of the author of the story have an OP mark. The top comments have the order of the story page. The replies have the order that hn.algolia.com gives.
-
-- To collapse a comment and its replies, click its thread line, or select the minus button at the top of the line. A collapsed comment shows its count of replies.
-- To expand the comment again, select the plus button.
-- To show the comments from a story paper, select the Comments button, or press C.
-- To open the page of the story on Hacker News, select the Safari button, or press B.
-
-To scroll the comments, press Up Arrow or Down Arrow. To scroll one screen, press Page Up or Page Down.
-
-Piper reads the comments again each time that the comments paper opens.
-
-### Keep A Story
-
-Keep saves the story as a kept link capture. The source of the capture is "Hacker News". Keep is the only way to save a story. Piper also saves the site icons of the rows, as it does for each feed.
-
-## Open Sources
-
-Do one of these steps:
-
-- On the Feeds index, select Sources.
-- On the feed paper, press Command-2.
-- Choose Window > Feeds, or choose Feeds in the command palette.
-- In the More menu of the feed paper, choose Add Feed. Sources opens with the cursor in its address field.
-- Press Shift-Command-N, or choose File > Add Feed. Sources opens with the cursor in its address field.
-- In the command palette, choose Add Feed.
-- Paste the address of a site or a feed in the capture field of Today, then press Return. Sources opens and looks for the feeds at that address.
-
-Sources lists each feed with these items:
+Each subscription row in Feeds shows:
 
 | Item | Content |
 | --- | --- |
-| Icon | The icon of the site, or the first letter of the title until Piper finds an icon |
-| Rate | The posts in a week, or in a month for a quiet feed, from the last 4 weeks |
-| Switch | On shows the posts of the feed in Today. Off does not. |
+| Icon | The icon of the site, or the first letter of the title until Piper finds an icon. A red ring marks a feed whose last refresh failed. |
+| Meta line | The site host with its posting rate from the last 4 weeks, Hidden in Today when muted, or the last fetch error. |
+| Count | The number of unread articles in that feed. |
 
-Select the title of a feed to show all of its articles. Right-click a feed for Show Posts, Open Site in Browser, Copy Feed Address, and Remove Source. Remove Source removes the feed and its articles.
+Select Unread to read all unread articles across active feeds, grouped by Today, Yesterday, This Week, and Earlier. Select Favorites to browse starred articles. Select any subscription to open its folder of articles.
 
-## Show A Feed In Today
-
-Each feed is On or Off. A new feed is On. Piper saves the setting with the feed.
-
-- On: Today shows each unread article of the feed from the last 7 days, each in its own row.
-- Off: Today shows no rows for the feed. Its articles show in the list of the feed and in a search of Today. Feeds › All Unread does not show them.
-
-To turn a feed on or off, select the switch on its row in Sources. To turn a feed off from Today, Control-click one of its articles and select Hide <feed> in Today. The Undo button shows for 5 seconds, and Command-Z also undoes the change. The switch in Sources shows the new setting.
+To mark every unread article in the current list as read, press Shift-Command-K or select Mark All as Read in the header. Command-Z undoes the change.
 
 ## Add A Feed
 
-1. Open Sources.
-2. Paste or type the address of a site or of a feed in the add field.
-3. Press Return, or select Find Feeds.
-4. Select Add on the feed that you want.
+Open the Add Feed prompt in any of these ways:
 
-## Import Subscriptions
+- Select the plus button in the header of Feeds.
+- Press Shift-Command-N, choose File > Add Feed, or run Add Feed in the command palette.
+- Paste a site or feed address into the capture field of Today or Notes and press Return.
+- In a browser paper, select Subscribe to Site in the header or choose File > Subscribe to Site.
 
-1. Open Sources.
-2. Open the Import menu.
-3. To import the subscriptions of NetNewsWire, choose Import from NetNewsWire.
-4. To import another OPML file, choose Import OPML File, and select the file.
+Type or paste a site domain, a blog page URL, or a direct feed URL in Add Feed and press Return. Piper discovers RSS, Atom, and JSON feeds automatically. When a site offers one feed, Piper subscribes immediately. When a site offers several feeds, the prompt lists each feed so you can select the one you want.
 
-Piper reads the On My Mac account of NetNewsWire. The import adds each feed one time and skips the feeds that Piper has. The import does not copy articles, read marks, or stars. Piper does not read NetNewsWire after the import.
+## Sites You Read Often
 
-If Piper cannot read the NetNewsWire file, give Piper Full Disk Access. You can also export the subscriptions from NetNewsWire as an OPML file, and import that file.
+When the Add Feed prompt is empty, it lists Sites You Read Often from the last 14 days of local browser history on this Mac. It uses no AI and sends no history off your Mac:
 
-## Read Articles
+1. Piper ranks visited hosts from local browser databases.
+2. Piper checks the home page of top unsubscribed hosts for a feed.
+3. Select a row to subscribe, or select Ignore to hide that host from future scans.
 
-Select an article row in Today to read it on a reader paper. The reader paper is the same reader as a link capture. The Reader tab shows the article as clean text, and the Web tab shows the original page.
+To choose which browsers Piper reads or to block hosts and subdomains, open Settings > Feeds. Safari history requires Full Disk Access in System Settings.
 
-![Feeds · Sources with fictional feeds, their site icons, and their In Today switches, beside a fictional article in the Reader tab](../images/feeds.png)
+## Import And Export Subscriptions
 
-When you open an article on a paper or in the browser, Piper marks it as read. You cannot undo this mark. An article stays in Today for 7 days. Piper removes a read article 30 days after it arrives, unless you kept it.
+You can import and export subscriptions in OPML 2.0 format from the empty Add Feed prompt, the File menu, the More menu of Feeds, or Settings > Feeds:
 
-The list of one feed has these keys:
+- Import from NetNewsWire reads the On My Mac subscription list of NetNewsWire directly (grant Full Disk Access if macOS blocks the container, or export an OPML file from NetNewsWire).
+- Import OPML File adds every feed not already in Piper and preserves OPML folder metadata.
+- Export OPML File writes all current subscriptions to an OPML 2.0 file.
+
+## Manage A Subscription
+
+Right-click any subscription row in Feeds, or open a feed folder and use the More menu in its header:
+
+| Action | Behavior |
+| --- | --- |
+| Hide in Today / Show in Today | Controls whether recent unread posts of the feed appear in Today and Feeds > Unread. You can also right-click an article in Today and choose Hide Feed in Today. |
+| Rename | Opens the Rename Feed prompt in the command palette. Custom titles persist across refreshes. |
+| Refresh Feed | Fetches that feed immediately. |
+| Open Site in Browser | Opens the home page of the feed in the default browser. |
+| Copy Feed Address | Copies the feed URL to the clipboard. |
+| Unsubscribe | Removes the feed and its articles (or press Delete on a selected feed row in Feeds). Any favorited articles of that feed are saved into Notes as links first. Select Undo in the toast within 5 seconds or press Command-Z to restore the feed and its articles. |
+
+## Read And Favorite Articles
+
+Select an article row to open it on a reader paper. Opening an article marks it as read, while keeping its row visible in unread lists until you close its paper. Piper prunes read articles after 30 days and keeps status records for 90 days so old posts do not return as unread. Favorited articles are never pruned.
 
 | Key | Action |
 | --- | --- |
 | Return | Open the selected article on a paper |
 | Space | Open the next unread article on a paper |
-| K | Keep the article |
-| B | Open the article in the browser |
-| Shift-Command-K | Mark all articles in the list of a feed, or in All Unread, as read. File > Mark All as Read does the same. |
+| K | Toggle Favorite on the article |
+| B | Open the article in the default browser |
+| Shift-Command-K | Mark all unread articles in the active list as read |
 
-K and B also act on an article paper with the focus. The toolbar of an article paper has Keep. Right-click an article in the list for Mark as Read, Keep, Open in Browser, and Copy Link. Copy Link shows "Copied" in the toast.
-
-Mark as Read, Mark as Unread, the dot of a row, and Mark All as Read add an undo step. To undo the mark, press Command-Z or choose Edit > Undo.
-
-## Keep An Article
-
-Keep saves the article as a kept link capture. The source of the capture is the title of the feed. To keep an article, use one of these:
-
-- Press K on the article row in Today, or on its paper.
-- Select the star button on the row.
-- Select Keep in the More menu or the context menu of the row.
-
-A kept article shows in the Kept lens and the Reading lens. Today shows one row for the article and its capture. A highlight or a note on a feed article also keeps the article, because a note needs a capture.
+Use the Show As menu in the header of an article paper or the Reader / Web tabs at the bottom to switch between clean Reader text and the live web page.
 
 ## Refresh
 
-Piper refreshes each feed every 30 minutes, while Piper is open. Piper refreshes up to 4 feeds at the same time. To refresh all feeds now, show All Unread or the list of a feed, then select the refresh button (a circular arrow) at the top right.
-
-When Piper opens, it refreshes each feed whose next refresh time is past. While these feeds refresh, Today shows a strip under the capture field, with one icon for each feed. An icon shows in color when the refresh of its feed ends. If a refresh fails, the icon is gray with a red ring. Move the pointer over the icon to read the error.
-
-After the last refresh, the strip shows the count of new posts for about 1 second. If a refresh failed, the strip also shows the name of the feed, or the count of failed feeds. Then the strip closes. The refresh button shows the same strip. A feed that is Off is not in the strip.
-
-If a feed fails, its list shows a warning icon. Move the pointer over the icon to read the error. Piper tries again after 30 minutes, and again after 30 more minutes. Then the waits are 2 hours, 8 hours, and 24 hours.
-
-## Sites You Read Often
-
-Sites You Read Often is at the end of Sources. It shows the sites of your browser history that have a feed and no subscription. It uses no AI.
-
-1. Piper reads the last 14 days of browser history on this Mac.
-2. Piper ranks the sites by visits. A recent visit counts more than an old visit.
-3. Piper loads the home page of each site and looks for a feed.
-
-Each site shows Add and Ignore. Ignore hides the site from later scans.
-
-Piper scans when you open Sources and the last scan is older than one day. To scan now, select Scan Again.
-
-The history does not leave your Mac. The scan sends one request to the home page of each site, and more requests to the feeds that the page names.
-
-## Choose The History Sources
-
-Open Settings > Feeds.
-
-- To stop Piper from reading a browser, turn off its switch.
-- If a source shows Open Privacy Settings, Piper needs Full Disk Access to read it. Safari needs this access.
-- To block a site, add its host to Blocked Sites. Type one host on each line. A block also covers each subdomain.
-
-Piper always blocks private addresses.
+While Piper is open, it refreshes due feeds every 30 minutes (up to 4 feeds in parallel). Select Refresh All Feeds in the header of Today or Feeds to refresh every feed immediately. When feeds fail to load, Piper backs off from 30 minutes to 2 hours, 8 hours, and 24 hours.

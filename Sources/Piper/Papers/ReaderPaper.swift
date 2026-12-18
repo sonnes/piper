@@ -103,10 +103,6 @@ struct ReaderPaper: View {
                 PaperToolbar { closeButton }
             case .browser(let id, let initialURL):
                 browserHeader(id: id, initialURL: initialURL, compact: compact)
-            case .sources:
-                if !bare { label("Feeds › Sources") }
-                else { Spacer(minLength: 0) }
-                PaperToolbar { closeButton }
             }
         }
     }
@@ -204,7 +200,6 @@ struct ReaderPaper: View {
                             }
                             .disabled(!page.hasURL)
                         }
-                        PaperToolbarDivider()
                     }
                     closeButton
                 }
@@ -223,7 +218,6 @@ struct ReaderPaper: View {
                 PaperToolbar {
                     if !bare {
                         showAsMenu
-                        PaperToolbarDivider()
                     }
                     closeButton
                 }
@@ -273,7 +267,6 @@ struct ReaderPaper: View {
                             }
                             .disabled(!page.hasURL)
                         }
-                        PaperToolbarDivider()
                     }
                     closeButton
                 }
@@ -302,7 +295,6 @@ struct ReaderPaper: View {
                                     help: favorite ? "Remove Favorite · K" : "Favorite · K") {
                             model.articleActions.toggleFavorite(article)
                         }
-                        PaperToolbarDivider()
                     }
                     closeButton
                 }
@@ -332,7 +324,6 @@ struct ReaderPaper: View {
                     .disabled(!workspace.history.indices.contains(workspace.position - 1))
                 PaperButton(title: "Forward", symbol: "chevron.right", help: "Forward · Command-]") { model.files.navigate(1) }
                     .disabled(!workspace.history.indices.contains(workspace.position + 1))
-                PaperToolbarDivider()
             }
             closeButton
         }
@@ -359,11 +350,23 @@ struct ReaderPaper: View {
 
     @ViewBuilder private func browserHeader(id: UUID, initialURL: URL?, compact: Bool) -> some View {
         if let page = desk?.browsers.page(for: .paper(id), initialURL: initialURL) {
+            let subscribed = page.currentURL.flatMap(Site.init).map { site in
+                model.feeds.feeds.contains { $0.host == site.key }
+            } ?? false
             if !compact {
                 browserNavButtons(page: page)
             }
             BrowserAddressField(page: page)
             PaperToolbar {
+                PaperButton(
+                    title: subscribed ? "Subscribed" : "Subscribe to Site",
+                    symbol: subscribed ? "checkmark.circle" : "dot.radiowaves.up.forward",
+                    active: subscribed,
+                    help: subscribed ? "Subscribed" : "Subscribe to Site"
+                ) {
+                    desk?.commands?.perform(.subscribeSite)
+                }
+                .disabled(!page.hasURL || subscribed)
                 PaperButton(title: "Save Page", symbol: "bookmark", help: "Save Page · Shift-Command-S") {
                     Task { @MainActor in await desk?.commands?.saveBrowserPage(page) }
                 }
@@ -374,7 +377,6 @@ struct ReaderPaper: View {
                     }
                     .disabled(!page.hasURL)
                 }
-                PaperToolbarDivider()
                 closeButton
             }
         } else {
@@ -422,41 +424,19 @@ struct ReaderPaper: View {
             } else {
                 EmptyPane(title: "Browser Unavailable")
             }
-        case .sources:
-            if let paper = desk?.paper {
-                SourcesView(paper: paper, model: model)
-            } else {
-                EmptyPane(title: "Sources Unavailable")
-            }
         }
     }
 }
 
-/// The floating toolbar of a reader paper: a capsule of symbols on a
-/// material, with a thin edge and two soft shadows.
+/// The trailing header actions of a reader paper, laid directly on the paper without an extra card.
 struct PaperToolbar<Content: View>: View {
     @ViewBuilder let content: () -> Content
 
     private typealias Metrics = ReaderPaper.Metrics
 
     var body: some View {
-        HStack(spacing: 0) { content() }
-            .padding(Metrics.toolbarInset)
-            .frame(height: Metrics.toolbarHeight + 2 * Metrics.toolbarInset)
-            .background(.regularMaterial, in: Capsule())
-            .overlay(Capsule().strokeBorder(PiperTheme.barEdge, lineWidth: Metrics.barEdgeLine))
-            .shadow(color: PiperTheme.barContactShadow, radius: Metrics.barContactShadow.radius, y: Metrics.barContactShadow.y)
-            .shadow(color: PiperTheme.barSoftShadow, radius: Metrics.barSoftShadow.radius, y: Metrics.barSoftShadow.y)
+        HStack(spacing: Metrics.navSpacing) { content() }
             .fixedSize()
-    }
-}
-
-/// The thin line between two groups of a toolbar.
-struct PaperToolbarDivider: View {
-    var body: some View {
-        let metrics = ReaderPaper.Metrics.self
-        PiperTheme.paperRule.frame(width: metrics.dividerSize.width, height: metrics.dividerSize.height)
-            .padding(.horizontal, metrics.dividerPadding).accessibilityHidden(true)
     }
 }
 
@@ -585,22 +565,11 @@ extension ReaderPaper {
         static let doneButtonPadding: CGFloat = 14
         static let headerSpacing: CGFloat = 8
         static let navSpacing: CGFloat = 2
-        /// The floating toolbar of a reader paper.
-        static let toolbarHeight: CGFloat = 34
         static let toolbarButton: CGFloat = 30
         static let toolbarGlyph: CGFloat = 14
-        static let toolbarInset: CGFloat = 2
         /// The side padding of a toolbar button that shows its title.
         static let titleButtonPadding: CGFloat = 12
         /// The symbol of a disabled toolbar button.
         static let disabledInk = PiperTheme.paperFaint.opacity(0.6)
-        /// The thin line between two groups of a toolbar.
-        static let dividerSize = CGSize(width: 1, height: 16)
-        static let dividerPadding: CGFloat = 3
-        /// A bar that floats over a paper, such as the toolbar and the tabs: a thin
-        /// edge, a tight contact shadow, and a soft shadow.
-        static let barEdgeLine: CGFloat = 0.5
-        static let barContactShadow = (radius: CGFloat(1), y: CGFloat(0.5))
-        static let barSoftShadow = (radius: CGFloat(8), y: CGFloat(3))
     }
 }

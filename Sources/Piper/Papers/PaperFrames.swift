@@ -70,7 +70,6 @@ struct PaperFrames: Codable, Equatable {
         case .session(let id): return "session:" + id.uuidString
         case .newSession(let folder): return "newSession:" + folder
         case .browser(let id, _): return "browser:" + id.uuidString
-        case .sources: return "sources"
         }
     }
 

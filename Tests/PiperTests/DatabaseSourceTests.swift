@@ -92,11 +92,15 @@ final class DatabaseSourceTests: XCTestCase {
 
     func testFeedsRootUnreadAndPerFeedFolders() {
         let rootChildren = source.children(of: .feeds)
-        XCTAssertEqual(rootChildren.prefix(3).map(\.id), [.feedsUnread, .feedsFavorites, .feedsSources])
+        XCTAssertEqual(rootChildren.prefix(2).map(\.id), [.feedsUnread, .feedsFavorites])
         XCTAssertEqual(rootChildren.first { $0.id == .feedsUnread }?.badgeCount, 2)
         XCTAssertEqual(rootChildren.first { $0.id == .feedsFavorites }?.badgeCount, 1)
-        XCTAssertEqual(rootChildren.first { $0.id == .feedsSources }?.fileKind, .sources)
-        XCTAssertEqual(rootChildren.filter { $0.section == "Subscriptions" }.map(\.title), ["Alpha Feed", "Beta Muted"])
+        let subscriptionRows = rootChildren.filter { $0.section == "Subscriptions" }
+        XCTAssertEqual(subscriptionRows.map(\.title), ["Alpha Feed", "Beta Muted"])
+        XCTAssertEqual(subscriptionRows.first { $0.title == "Beta Muted" }?.subtitle, "off.example · Hidden in Today")
+        XCTAssertEqual(NodeID.feed("https://on.example/feed").feedID, "https://on.example/feed")
+        XCTAssertNil(NodeID.feedsUnread.feedID)
+        XCTAssertNil(NodeID.feedsFavorites.feedID)
 
         let unread = source.children(of: .feedsUnread)
         XCTAssertEqual(Set(unread.map(\.id)), [.article("a-recent"), .article("a-old")])

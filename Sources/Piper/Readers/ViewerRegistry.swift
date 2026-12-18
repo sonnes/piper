@@ -10,7 +10,6 @@ enum ViewerID: String, CaseIterable, Hashable, Codable, Sendable {
     case editor
     case chat
     case browser
-    case sources
     case quickLook
 
     var title: String {
@@ -21,7 +20,6 @@ enum ViewerID: String, CaseIterable, Hashable, Codable, Sendable {
         case .editor: return "Editor"
         case .chat: return "Chat"
         case .browser: return "Browser"
-        case .sources: return "Sources"
         case .quickLook: return "Quick Look"
         }
     }
@@ -34,7 +32,6 @@ enum ViewerID: String, CaseIterable, Hashable, Codable, Sendable {
         case .editor: return "square.and.pencil"
         case .chat: return "bubble.left.and.bubble.right"
         case .browser: return "safari"
-        case .sources: return "dot.radiowaves.up.forward"
         case .quickLook: return "eye"
         }
     }
@@ -61,8 +58,6 @@ final class ViewerRegistry {
             return [.chat]
         case .browser:
             return [.browser]
-        case .sources:
-            return [.sources]
         case .disk(let url):
             let name = url.lastPathComponent
             if VaultFile.isMarkdown(name) {

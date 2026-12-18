@@ -148,6 +148,11 @@ struct FolderPaperView: View {
                     .monospacedDigit()
                     .fixedSize()
             }
+            if tier != .bare, currentFolder == .feeds {
+                RowAction(symbol: "plus", title: Command.addFeed.title, tint: PiperTheme.brand) {
+                    desk?.commands?.perform(.addFeed)
+                }
+            }
             if tier != .bare, paper.showsFeedList {
                 ArticleListActions(feeds: model.feeds, error: paper.currentFeedError,
                                    hasUnread: paper.listHasUnread,
@@ -249,6 +254,25 @@ struct FolderPaperView: View {
                 Button("Refresh All Feeds") { model.feeds.refreshAll() }
                 Button(Command.markAllAsRead.title) { paper.markAllRead() }
                     .disabled(!paper.listHasUnread)
+            }
+            if currentFolder == .feeds {
+                Divider()
+                item(.importNetNewsWire)
+                item(.importOPML)
+                item(.exportOPML)
+            }
+            if let feedID = currentFolder.feedID, let feed = model.feeds.feed(feedID) {
+                Divider()
+                Button(feed.mode == .on ? "Hide in Today" : "Show in Today") {
+                    paper.today.setFeedInToday(feed.mode != .on, feed: feedID)
+                }
+                Button("Rename Feed…") { paper.promptRenameFeed(feedID) }
+                Button("Refresh Feed") { model.feeds.refresh(id: feedID) }
+                if let home = feed.home.flatMap(URL.init(string:)) {
+                    Button("Open Site in Browser") { NSWorkspace.shared.open(home) }
+                }
+                Button("Copy Feed Address") { model.messages.copy(feed.id) }
+                Button("Unsubscribe", role: .destructive) { paper.unsubscribe(feed: feedID) }
             }
             if currentFolder.isDisk, let url = paper.router.disk.url(for: currentFolder) {
                 Divider()
@@ -400,8 +424,9 @@ struct FolderPaperView: View {
         let target = paper.captureNoteFolder
         switch CaptureDraft(model.composerDraft) {
         case .source(let url) where !saveLink:
-            paper.showSources(address: url.absoluteString)
+            let address = url.absoluteString
             clearComposer()
+            paper.promptAddFeed(address)
         case .link(let url), .source(let url):
             clearComposer()
             Task { @MainActor in
@@ -520,6 +545,9 @@ struct FolderPaperView: View {
                 PaperEmpty(symbol: "doc.text", title: "No Notes", detail: "Write a note above.")
             case .favorites, .feedsFavorites:
                 PaperEmpty(symbol: "star", title: "No Favorites", detail: "Favorite an article to keep it here.")
+            case .feeds:
+                PaperEmpty(symbol: "dot.radiowaves.up.forward", title: "No Feeds Yet",
+                           detail: "Click + above or press Shift-Command-N to subscribe or import OPML.")
             case .feedsUnread:
                 PaperEmpty(symbol: "checkmark.circle", title: "All Caught Up", detail: "No unread articles.")
             case .agents:
@@ -533,6 +561,9 @@ struct FolderPaperView: View {
     private func row(for node: Node) -> some View {
         let selected = paper.selectedNode == node.id
         let item = paperItem(for: node)
+        let feed = node.id.feedID.flatMap(model.feeds.feed)
+        let isMutedFeed = feed?.mode == .off
+        let hasFeedError = feed?.error?.isEmpty == false
         return PaperRow(item: item, selected: selected, time: trailingText(for: node), action: {
             composing = false
             window()?.makeFirstResponder(nil)
@@ -544,10 +575,10 @@ struct FolderPaperView: View {
                 HStack(spacing: Metrics.rowTitleSpacing) {
                     PaperRowTitle(
                         text: Text(node.title),
-                        bold: node.state == .unread || node.isFolder,
+                        bold: node.state == .unread || (node.isFolder && !isMutedFeed),
                         lines: node.isFolder ? 1 : 2
                     )
-                    if node.isFolder || node.fileKind == .sources {
+                    if node.isFolder {
                         Spacer(minLength: PaperRowMetrics.trailingGap)
                         if let count = node.badgeCount, count > 0 {
                             Text("\(count)")
@@ -560,9 +591,13 @@ struct FolderPaperView: View {
                             .foregroundStyle(PiperTheme.paperFaint)
                     }
                 }
-                if let subtitle = node.subtitle, !subtitle.isEmpty, !node.isFolder {
+                if let subtitle = node.subtitle, !subtitle.isEmpty, (!node.isFolder || feed != nil) {
                     PaperRowMeta {
-                        Text(subtitle)
+                        if hasFeedError {
+                            Text(subtitle).foregroundStyle(PiperTheme.danger)
+                        } else {
+                            Text(subtitle)
+                        }
                     }
                 }
             }
@@ -580,7 +615,6 @@ struct FolderPaperView: View {
         case .article(let id): return .article(id)
         case .note(let id, _): return .note(id)
         case .session(let id): return UUID(uuidString: id).map(PaperItem.session)
-        case .sources: return .sources
         case .browser(let id): return .browser(id: id, initialURL: nil)
         case .disk:
             guard case .disk(let root, let relative) = node.id,
@@ -591,7 +625,7 @@ struct FolderPaperView: View {
     }
 
     private func trailingText(for node: Node) -> String {
-        if node.isFolder || node.fileKind == .sources { return "" }
+        if node.isFolder { return "" }
         guard let date = node.date else { return "" }
         return RowTime.text(date)
     }
@@ -607,6 +641,16 @@ struct FolderPaperView: View {
                 Image(systemName: "star")
                     .font(.system(size: Metrics.symbolGlyph))
                     .foregroundStyle(PiperTheme.star)
+            } else if let feedID = node.id.feedID, let feed = model.feeds.feed(feedID) {
+                SiteIcon(favicons: model.favicons, host: feed.host, title: feed.title)
+                    .opacity(feed.mode == .off ? Metrics.mutedFeedOpacity : 1)
+                    .overlay {
+                        if feed.error?.isEmpty == false {
+                            RoundedRectangle(cornerRadius: Metrics.feedErrorRingRadius, style: .continuous)
+                                .strokeBorder(PiperTheme.danger, lineWidth: Metrics.feedErrorRingWidth)
+                                .padding(-Metrics.feedErrorRingOutset)
+                        }
+                    }
             } else {
                 FolderMark()
             }
@@ -643,10 +687,6 @@ struct FolderPaperView: View {
                 Image(systemName: "sparkles")
                     .font(.system(size: Metrics.symbolGlyph))
                     .foregroundStyle(node.state == .unread ? PiperTheme.brand : PiperTheme.paperFaint)
-            case .sources:
-                Image(systemName: "dot.radiowaves.up.forward")
-                    .font(.system(size: Metrics.symbolGlyph))
-                    .foregroundStyle(PiperTheme.paperMuted)
             case .browser:
                 Image(systemName: "globe")
                     .font(.system(size: Metrics.symbolGlyph))
@@ -688,7 +728,7 @@ struct FolderPaperView: View {
                 RowAction(symbol: "paperplane", title: "Send to Agent") {
                     model.agents.openDraft(text: url.path + "\n\n", folder: model.library.agentFolder)
                 }
-            case .session, .sources, .browser:
+            case .session, .browser:
                 EmptyView()
             }
         }
@@ -701,11 +741,24 @@ struct FolderPaperView: View {
             if node.id == .feedsUnread || node.id == .feeds {
                 Button(Command.markAllAsRead.title) { model.articleActions.markAllUnreadRead() }
                     .disabled(paper.allUnreadCount == 0)
-            } else if case .virtual(let path) = node.id,
-                      path.hasPrefix("feeds/"), path != "feeds/sources", path != "feeds/favorites" {
-                let feedID = String(path.dropFirst("feeds/".count))
+            } else if let feedID = node.id.feedID {
                 Button(Command.markAllAsRead.title) { model.articleActions.markAllRead(feed: feedID) }
                     .disabled((model.feeds.unreadCounts()[feedID] ?? 0) == 0)
+                if let feed = model.feeds.feed(feedID) {
+                    Divider()
+                    Button(feed.mode == .on ? "Hide in Today" : "Show in Today") {
+                        paper.today.setFeedInToday(feed.mode != .on, feed: feedID)
+                    }
+                    Button("Rename…") { paper.promptRenameFeed(feedID) }
+                    Button("Refresh Feed") { model.feeds.refresh(id: feedID) }
+                    Divider()
+                    if let home = feed.home.flatMap(URL.init(string:)) {
+                        Button("Open Site in Browser") { NSWorkspace.shared.open(home) }
+                    }
+                    Button("Copy Feed Address") { model.messages.copy(feed.id) }
+                    Divider()
+                    Button("Unsubscribe", role: .destructive) { paper.unsubscribe(feed: feedID) }
+                }
             }
             if node.id.isDisk, let url = paper.router.disk.url(for: node.id) {
                 Button("Show in Finder") { NSWorkspace.shared.activateFileViewerSelecting([url]) }
@@ -714,12 +767,18 @@ struct FolderPaperView: View {
             switch kind {
             case .article(let id):
                 if let article = model.feeds.article(id) {
-                    let todayItem = TodayItem.article(article, feed: model.feeds.feed(article.feedID))
+                    let feed = model.feeds.feed(article.feedID)
+                    let todayItem = TodayItem.article(article, feed: feed)
                     Button(article.read ? "Mark as Unread" : "Mark as Read") {
                         paper.today.toggleRead([todayItem])
                     }
                     Button(article.isFavorite ? "Remove Favorite" : "Favorite") {
                         paper.today.toggleFavorite([todayItem])
+                    }
+                    if let feed, feed.mode == .on {
+                        Button("Hide \(feed.title) in Today") {
+                            paper.today.hideInToday(feed: feed.id)
+                        }
                     }
                     Divider()
                     Button("Move…") {
@@ -767,8 +826,6 @@ struct FolderPaperView: View {
                         model.agents.runner.delete(session)
                     }
                 }
-            case .sources:
-                Button("Open Sources") { paper.showSources() }
             case .browser(let id):
                 Button("Open Browser") { desk?.open(.browser(id: id, initialURL: nil)) }
             }
@@ -811,6 +868,11 @@ struct FolderPaperView: View {
                 let start = nodes.firstIndex { $0.id == paper.selectedNode }.map { $0 + 1 } ?? 0
                 if start < nodes.count, let next = nodes[start...].first(where: { $0.state == .unread }) {
                     paper.open(next)
+                }
+            },
+            PaperKey(key: .delete, title: "unsubscribe", isOn: { selected?.id.feedID != nil }) {
+                if let feedID = selected?.id.feedID {
+                    paper.unsubscribe(feed: feedID)
                 }
             }
         ] + PaperKey.articleKeys(actions: model.articleActions) { selectedArticle }
@@ -896,6 +958,10 @@ extension FolderPaperView {
         static let chevronGlyph: CGFloat = 10
         static let symbolGlyph: CGFloat = 14
         static let starGlyph: CGFloat = 13
+        static let mutedFeedOpacity = 0.52
+        static let feedErrorRingRadius: CGFloat = 7
+        static let feedErrorRingWidth: CGFloat = 1.5
+        static let feedErrorRingOutset: CGFloat = 2.5
         static let composerHeight: CGFloat = 48
         static let composerPadding = EdgeInsets(top: 12, leading: 20, bottom: 4, trailing: 20)
         static let composerTextInset: CGFloat = 40

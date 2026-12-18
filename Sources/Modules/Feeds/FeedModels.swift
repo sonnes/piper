@@ -165,6 +165,20 @@ public struct Suggestion: Equatable, Hashable, Identifiable, Sendable {
     public var record: SuggestionRecord {
         SuggestionRecord(host: host, feedURL: feedURL, title: title, visits: visits, score: score, ignored: ignored)
     }
+
+    /// Default maximum number of history suggestions shown at once.
+    public static let defaultLimit = 8
+
+    /// Unsubscribed, non-ignored sites from browser history that offer a feed, highest score first.
+    public static func sites(_ suggestions: [Suggestion], feeds: [Feed], limit: Int = defaultLimit) -> [Suggestion] {
+        let subscribed = Set(feeds.map(\.id))
+        let hosts = Set(feeds.map(\.host))
+        return suggestions
+            .filter { !$0.ignored && $0.feedURL.map { !subscribed.contains($0) } == true && !hosts.contains(Site(host: $0.host).key) }
+            .sorted { $0.score > $1.score }
+            .prefix(limit)
+            .map { $0 }
+    }
 }
 
 /// An error with a message that Piper can show.

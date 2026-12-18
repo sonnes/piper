@@ -63,4 +63,33 @@ final class CommandPalettePromptTests: XCTestCase {
         XCTAssertEqual(empty.files.map(\.id), ["file:Harbor.md"])
         XCTAssertTrue(empty.folders.contains { $0.id == "action:new-browser" })
     }
+
+    func testAddFeedListsSuggestionsAndImportsWhenEmptyAndDiscoveredFeedsWhenQuerying() {
+        let suggestion = Suggestion(host: "jvns.ca", feedURL: "https://jvns.ca/atom.xml", title: "Julia Evans", visits: 9, score: 12)
+        let empty = PaletteResults.addFeed("", discovered: [], suggestions: [suggestion]) { _ in false }
+        XCTAssertEqual(empty.suggestions.map(\.id), ["suggestion:jvns.ca"])
+        XCTAssertEqual(empty.imports.map(\.id), ["import:netNewsWire", "import:opmlFile"])
+        XCTAssertTrue(empty.discovered.isEmpty)
+
+        let found = [
+            FeedDiscovery.Found(url: "https://jvns.ca/atom.xml", title: "Julia Evans", format: "Atom", articles: 20),
+            FeedDiscovery.Found(url: "https://jvns.ca/til/feed.xml", title: "TIL", format: "RSS", articles: 10)
+        ]
+        let queried = PaletteResults.addFeed("jvns.ca", discovered: found, suggestions: [suggestion]) {
+            $0 == "https://jvns.ca/atom.xml"
+        }
+        XCTAssertTrue(queried.suggestions.isEmpty)
+        XCTAssertTrue(queried.imports.isEmpty)
+        XCTAssertEqual(queried.discovered.map(\.id), ["discovered:https://jvns.ca/atom.xml", "discovered:https://jvns.ca/til/feed.xml"])
+        if case .discoveredFeed(_, let subscribed) = queried.discovered.first {
+            XCTAssertTrue(subscribed)
+        } else {
+            XCTFail("Expected discovered feed row")
+        }
+
+        XCTAssertTrue(PaletteResults.looksLikeFeedCandidate("jvns.ca"))
+        XCTAssertTrue(PaletteResults.looksLikeFeedCandidate("https://daringfireball.net/feeds/main"))
+        XCTAssertFalse(PaletteResults.looksLikeFeedCandidate("not a domain"))
+        XCTAssertFalse(PaletteResults.looksLikeFeedCandidate("plainword"))
+    }
 }

@@ -11,7 +11,6 @@ final class ViewerRegistryTests: XCTestCase {
         XCTAssertEqual(registry.availableViewers(for: .note(id: "n2", hasURL: true)), [.reader, .web, .editor])
         XCTAssertEqual(registry.availableViewers(for: .session(id: "s1")), [.chat])
         XCTAssertEqual(registry.availableViewers(for: .browser(id: UUID())), [.browser])
-        XCTAssertEqual(registry.availableViewers(for: .sources), [.sources])
         XCTAssertEqual(registry.availableViewers(for: .disk(url: URL(fileURLWithPath: "/tmp/doc.md"))), [.reader, .source])
         XCTAssertEqual(registry.availableViewers(for: .disk(url: URL(fileURLWithPath: "/tmp/page.html"))), [.quickLook, .source])
         XCTAssertEqual(registry.availableViewers(for: .disk(url: URL(fileURLWithPath: "/tmp/photo.png"))), [.quickLook])

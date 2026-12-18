@@ -148,7 +148,7 @@ extension PaperDeskState {
             let decodedTab = rawTab ?? .today
             tab = decodedTab
             if let rawFolder {
-                currentFolder = rawFolder == .feedsSources ? .feeds : rawFolder
+                currentFolder = rawFolder == .virtual("feeds/sources") ? .feeds : rawFolder
             } else {
                 currentFolder = decodedTab.rootNode
             }

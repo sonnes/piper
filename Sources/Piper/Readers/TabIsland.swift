@@ -18,8 +18,6 @@ struct TabIsland<Tab: Hashable>: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Namespace private var thumb
     private typealias Metrics = TabIslandMetrics
-    /// The edge and the shadows of a floating bar.
-    private typealias Bar = ReaderPaper.Metrics
 
     /// A segmented control in a capsule on a material, as on macOS. The
     /// selected segment is a raised capsule that slides to the new segment.
@@ -39,7 +37,7 @@ struct TabIsland<Tab: Hashable>: View {
                             if active {
                                 Capsule()
                                     .fill(PiperTheme.paper)
-                                    .shadow(color: PiperTheme.barContactShadow, radius: Bar.barContactShadow.radius, y: Bar.barContactShadow.y)
+                                    .shadow(color: PiperTheme.barContactShadow, radius: Metrics.barContactShadow.radius, y: Metrics.barContactShadow.y)
                                     .shadow(color: PiperTheme.barSoftShadow, radius: Metrics.thumbShadow.radius, y: Metrics.thumbShadow.y)
                                     .matchedGeometryEffect(id: "thumb", in: thumb)
                             }
@@ -53,9 +51,9 @@ struct TabIsland<Tab: Hashable>: View {
         }
         .padding(Metrics.inset)
         .background(.regularMaterial, in: Capsule())
-        .overlay(Capsule().strokeBorder(PiperTheme.barEdge, lineWidth: Bar.barEdgeLine))
-        .shadow(color: PiperTheme.barContactShadow, radius: Bar.barContactShadow.radius, y: Bar.barContactShadow.y)
-        .shadow(color: PiperTheme.barSoftShadow, radius: Bar.barSoftShadow.radius, y: Bar.barSoftShadow.y)
+        .overlay(Capsule().strokeBorder(PiperTheme.barEdge, lineWidth: Metrics.barEdgeLine))
+        .shadow(color: PiperTheme.barContactShadow, radius: Metrics.barContactShadow.radius, y: Metrics.barContactShadow.y)
+        .shadow(color: PiperTheme.barSoftShadow, radius: Metrics.barSoftShadow.radius, y: Metrics.barSoftShadow.y)
         .padding(.bottom, Metrics.bottomMargin)
         .padding(.trailing, cardPresented ? layout.tabsTrailingInset : 0)
         .accessibilityElement(children: .contain)
@@ -109,6 +107,9 @@ enum TabIslandMetrics {
     static let inset: CGFloat = 3
     /// The soft shadow of the selected segment.
     static let thumbShadow = (radius: CGFloat(3), y: CGFloat(1))
+    static let barEdgeLine: CGFloat = 0.5
+    static let barContactShadow = (radius: CGFloat(1), y: CGFloat(0.5))
+    static let barSoftShadow = (radius: CGFloat(8), y: CGFloat(3))
     static let bottomMargin: CGFloat = 14
     /// The space that content leaves free under its last line for the tabs.
     static let clearance: CGFloat = 64

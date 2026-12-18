@@ -1,5 +1,6 @@
 import Agents
 import AppKit
+import Feeds
 import Notes
 import PiperCore
 import SwiftUI
@@ -32,7 +33,14 @@ final class CommandRunner: NSObject {
         super.init()
         desk.commands = self
         desk.paper.promptMoveTo = { [weak self] in
-            self?.showPalette(initialPrompt: self?.prompt(for: .moveTo))
+            self?.presentPrompt(.moveTo)
+        }
+        desk.paper.promptAddFeed = { [weak self] address in
+            self?.presentPrompt(.addFeed, initialQuery: address ?? "")
+        }
+        desk.paper.promptRenameFeed = { [weak self] feedID in
+            let current = self?.model.feeds.feed(feedID)?.title ?? ""
+            self?.presentPrompt(.renameFeed(id: feedID), initialQuery: current)
         }
     }
 
@@ -63,9 +71,9 @@ final class CommandRunner: NSObject {
                 model.files.find()
             }
         case .newCapture, .today: desk.newCapture()
-        case .newNote: showPalette(initialPrompt: prompt(for: .newNote))
-        case .newFolder: showPalette(initialPrompt: prompt(for: .newFolder))
-        case .moveTo: showPalette(initialPrompt: prompt(for: .moveTo))
+        case .newNote: presentPrompt(.newNote)
+        case .newFolder: presentPrompt(.newFolder)
+        case .moveTo: presentPrompt(.moveTo)
         case .newBrowser: desk.openBrowser()
         case .openLocation:
             if let browser = desk.focusedBrowserPage {
@@ -73,7 +81,16 @@ final class CommandRunner: NSObject {
             } else {
                 desk.openBrowser()
             }
-        case .addFeed: showPalette(initialPrompt: prompt(for: .addFeed))
+        case .addFeed: presentPrompt(.addFeed)
+        case .subscribeSite:
+            let initial = desk.focusedBrowserPage?.currentURL?.absoluteString ?? ""
+            presentPrompt(.addFeed, initialQuery: initial)
+        case .importNetNewsWire:
+            model.importNetNewsWire()
+        case .importOPML:
+            model.chooseAndImportOPML()
+        case .exportOPML:
+            model.chooseAndExportOPML()
         // The editor also saves by itself 120 ms after an edit.
         case .save:
             if let browser = desk.focusedBrowserPage, browser.hasURL, !context.editorHasFocus {
@@ -113,7 +130,7 @@ final class CommandRunner: NSObject {
             } else {
                 model.files.navigate(1)
             }
-        case .goToFile: showPalette(initialPrompt: prompt(for: .goToFile))
+        case .goToFile: showPalette(initialPrompt: palettePrompt(for: .goToFile))
         case .commandPalette: showPalette()
         case .feeds:
             desk.show()
@@ -210,13 +227,33 @@ extension CommandRunner: NSWindowDelegate {
 
 private extension CommandRunner {
     /// Opens the command palette over the paper with the keyboard focus, or over the feed paper.
-    func showPalette(initialPrompt: PalettePrompt? = nil) {
+    func showPalette(initialPrompt: PalettePrompt? = nil, initialQuery: String = "", forcePresent: Bool = false) {
         if !(NSApp.keyWindow is PaperWindow) { desk.show() }
         guard let window = NSApp.keyWindow ?? desk.feedWindow else { return }
         if palette == nil {
-            palette = CommandPaletteController(database: model.database, library: model.library, files: model.files)
+            palette = CommandPaletteController(
+                database: model.database,
+                library: model.library,
+                files: model.files,
+                favicons: model.favicons
+            )
         }
-        let actions = PaletteActions(
+        let actions = makePaletteActions()
+        if forcePresent {
+            palette?.present(over: window, initialPrompt: initialPrompt, initialQuery: initialQuery,
+                             commands: paletteCommands, actions: actions)
+        } else {
+            palette?.toggle(over: window, initialPrompt: initialPrompt, initialQuery: initialQuery,
+                            commands: paletteCommands, actions: actions)
+        }
+    }
+
+    func presentPrompt(_ kind: PalettePromptKind, initialQuery: String = "") {
+        showPalette(initialPrompt: palettePrompt(for: kind), initialQuery: initialQuery, forcePresent: true)
+    }
+
+    func makePaletteActions() -> PaletteActions {
+        PaletteActions(
             openDiskFile: { [weak self] path in self?.model.files.openFile(path) },
             openSearchHit: { [weak self] hit in
                 switch hit.kind {
@@ -236,15 +273,54 @@ private extension CommandRunner {
             openNewBrowser: { [weak self] in self?.desk.openBrowser() },
             folderNodes: { [weak self] in self?.desk.paper.allFolderNodes() ?? [] },
             moveTargets: { [weak self] query in self?.desk.paper.today.fileTargets(query: query) ?? [] },
+            feedSuggestions: { [weak self] in
+                guard let self else { return [] }
+                return Suggestion.sites(model.feeds.suggestions, feeds: model.feeds.feeds)
+            },
+            isSubscribedFeed: { [weak self] url in
+                self?.model.feeds.feed(url) != nil
+            },
+            scanHistoryIfStale: { [weak self] in
+                self?.model.siteScan.scanIfStale()
+            },
+            ignoreSuggestion: { [weak self] site in
+                self?.model.feeds.ignore(site)
+            },
+            subscribeFeed: { [weak self] url, title, home in
+                guard let self else { return }
+                model.feeds.subscribe(url: url, title: title, home: home)
+                let label = title?.trimmingCharacters(in: .whitespacesAndNewlines)
+                let fallback = URL(string: url)?.host ?? url
+                model.messages.show("Subscribed to \((label?.isEmpty == false ? label : nil) ?? fallback)")
+            },
+            importFeeds: { [weak self] action in
+                switch action {
+                case .netNewsWire: self?.model.importNetNewsWire()
+                case .opmlFile: self?.model.chooseAndImportOPML()
+                }
+            },
+            discoverFeeds: { address in
+                try await FeedDiscovery.find(address)
+            },
             submitPrompt: { [weak self] kind, query, selected in
                 self?.submitPrompt(kind: kind, query: query, selected: selected)
             }
         )
-        palette?.toggle(over: window, initialPrompt: initialPrompt, commands: paletteCommands, actions: actions)
     }
 
     func prompt(for command: Command) -> PalettePrompt? {
         switch command {
+        case .goToFile: return palettePrompt(for: .goToFile)
+        case .newNote: return palettePrompt(for: .newNote)
+        case .newFolder: return palettePrompt(for: .newFolder)
+        case .addFeed: return palettePrompt(for: .addFeed)
+        case .moveTo: return palettePrompt(for: .moveTo)
+        default: return nil
+        }
+    }
+
+    func palettePrompt(for kind: PalettePromptKind) -> PalettePrompt {
+        switch kind {
         case .goToFile:
             return PalettePrompt(kind: .goToFile, title: "Go to File", placeholder: "Search notes, articles, files, or folders")
         case .newNote:
@@ -268,8 +344,16 @@ private extension CommandRunner {
             return PalettePrompt(
                 kind: .addFeed,
                 title: "Add Feed",
-                placeholder: "https://example.com/feed.xml",
-                note: "Subscribes to an RSS, Atom, or JSON feed URL."
+                placeholder: "Paste a site domain, blog URL, or feed URL",
+                note: "Finds RSS, Atom, and JSON feeds automatically."
+            )
+        case .renameFeed(let id):
+            let name = model.feeds.feed(id)?.title ?? "feed"
+            return PalettePrompt(
+                kind: .renameFeed(id: id),
+                title: "Rename Feed",
+                placeholder: "Feed title",
+                note: "Renaming \(name). Custom titles persist across refreshes."
             )
         case .moveTo:
             return PalettePrompt(
@@ -277,15 +361,13 @@ private extension CommandRunner {
                 title: "Move To",
                 placeholder: "Filter destination folders or files"
             )
-        default:
-            return nil
         }
     }
 
     func submitPrompt(kind: PalettePromptKind, query: String, selected: PaletteResults.Row?) -> String? {
         let trimmed = query.trimmingCharacters(in: .whitespacesAndNewlines)
         switch kind {
-        case .goToFile:
+        case .goToFile, .addFeed:
             return nil
         case .newNote:
             guard !trimmed.isEmpty else { return "Enter a note title or text." }
@@ -309,15 +391,10 @@ private extension CommandRunner {
             }
             desk.paper.createNoteFolder(named: trimmed)
             return nil
-        case .addFeed:
-            guard let url = URL(string: trimmed), url.isWeb, url.host != nil else {
-                return "Enter a valid http or https feed URL."
-            }
-            guard model.feeds.feed(trimmed) == nil else {
-                return "Already subscribed to this feed."
-            }
-            model.feeds.subscribe(url: trimmed, title: nil)
-            model.messages.show("Subscribed to \(url.host ?? trimmed)")
+        case .renameFeed(let feedID):
+            guard !trimmed.isEmpty else { return "Enter a feed title." }
+            guard model.feeds.feed(feedID) != nil else { return "This feed was removed." }
+            desk.paper.today.renameFeed(trimmed, feed: feedID)
             return nil
         case .moveTo:
             guard case .target(let target) = selected else {

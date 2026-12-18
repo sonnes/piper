@@ -203,18 +203,6 @@ final class PaperDesk {
         paper.newCapture()
     }
 
-    /// Shows the feed paper on the Feeds tab, with Sources.
-    func showSources() {
-        show()
-        paper.showSources()
-    }
-
-    /// Shows Sources with the cursor in its address field.
-    func addFeed() {
-        show()
-        paper.addFeed()
-    }
-
     /// Opens the session card of the focused reader paper, or collapses it.
     /// With no reader paper focused, the newest one comes to the front with
     /// its card open. With no reader paper open, or with a detached card,
@@ -313,7 +301,7 @@ final class PaperDesk {
         switch item {
         case .note(let id):
             return model.notes.note(id: id)?.isLink == true ? .reader : .note
-        case .article, .file, .sources: return .reader
+        case .article, .file: return .reader
         case .session, .newSession: return .session
         case .browser: return .browser
         }
@@ -364,7 +352,7 @@ final class PaperDesk {
         case .file:
             guard let document = model.files.currentDocument else { return .folder }
             return .page(model.library.vault.root.appendingPathComponent(document.relativePath).path)
-        case .session, .newSession, .browser, .sources:
+        case .session, .newSession, .browser:
             return .folder
         }
     }

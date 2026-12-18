@@ -16,8 +16,6 @@ enum PaperItem: Hashable {
     case newSession(String)
     /// A standalone web browser paper. `id` keeps each browser paper distinct.
     case browser(id: UUID, initialURL: URL?)
-    /// The Sources management view, opened from `Feeds › Sources`.
-    case sources
 }
 
 @MainActor
@@ -51,8 +49,6 @@ extension PaperItem {
             return .session(id: "new")
         case .browser(let id, _):
             return .browser(id: id)
-        case .sources:
-            return .sources
         }
     }
 }
@@ -113,16 +109,16 @@ final class FeedPaperModel {
     var selectedNode: NodeID?
     /// A new value puts the cursor in the quick-capture field.
     var composerRequest: UUID?
-    /// The address that Sources looks up when it opens, after pasting a feed or site address.
-    var sourcesAddress: String?
-    /// A new value puts the cursor in the address field of Sources.
-    var addressRequest: UUID?
     /// Incremented when a disk folder changes outside `Library`'s watcher (e.g. create/trash).
     var diskRevision = 0
     /// Puts the reader papers back in their cascade. `PaperDesk` sets it.
     @ObservationIgnored var tidy: () -> Void = {}
     /// Opens the Move To prompt for the focused item. `CommandRunner` sets it.
     @ObservationIgnored var promptMoveTo: () -> Void = {}
+    /// Opens the Add Feed prompt, optionally pre-filled with a site or feed address. `CommandRunner` sets it.
+    @ObservationIgnored var promptAddFeed: (String?) -> Void = { _ in }
+    /// Opens the Rename Feed prompt for `feedID`. `CommandRunner` sets it.
+    @ObservationIgnored var promptRenameFeed: (String) -> Void = { _ in }
     /// The height of the paper as it shows, for the rule that shortens the folder tabs.
     var paperHeight = FeedPaperController.Metrics.feedSize.height
     /// The keys of the active folder list.
@@ -208,10 +204,8 @@ final class FeedPaperModel {
         switch currentFolder {
         case .virtual("today"), .virtual("feeds"), .virtual("feeds/unread"):
             return true
-        case .virtual(let path) where path.hasPrefix("feeds/") && path != "feeds/sources" && path != "feeds/favorites":
-            return true
         default:
-            return false
+            return currentFolder.feedID != nil
         }
     }
 
@@ -222,10 +216,10 @@ final class FeedPaperModel {
             return !todayUnreadArticleIDs().isEmpty
         case .virtual("feeds"), .virtual("feeds/unread"):
             return allUnreadCount > 0
-        case .virtual(let path) where path.hasPrefix("feeds/") && path != "feeds/sources" && path != "feeds/favorites":
-            let id = String(path.dropFirst("feeds/".count))
-            return (model.feeds.unreadCounts()[id] ?? 0) > 0
         default:
+            if let id = currentFolder.feedID {
+                return (model.feeds.unreadCounts()[id] ?? 0) > 0
+            }
             return false
         }
     }
@@ -240,10 +234,7 @@ final class FeedPaperModel {
 
     /// The last fetch error of the currently viewed feed, if any.
     var currentFeedError: String? {
-        guard case .virtual(let path) = currentFolder,
-              path.hasPrefix("feeds/"),
-              path != "feeds/unread", path != "feeds/sources", path != "feeds/favorites" else { return nil }
-        let id = String(path.dropFirst("feeds/".count))
+        guard let id = currentFolder.feedID else { return nil }
         return model.feeds.feed(id)?.error
     }
 
@@ -257,11 +248,10 @@ final class FeedPaperModel {
             }
         case .virtual("feeds"), .virtual("feeds/unread"):
             model.articleActions.markAllUnreadRead()
-        case .virtual(let path) where path.hasPrefix("feeds/") && path != "feeds/sources" && path != "feeds/favorites":
-            let id = String(path.dropFirst("feeds/".count))
-            model.articleActions.markAllRead(feed: id)
         default:
-            break
+            if let id = currentFolder.feedID {
+                model.articleActions.markAllRead(feed: id)
+            }
         }
     }
 
@@ -368,8 +358,6 @@ final class FeedPaperModel {
             if let uuid = UUID(uuidString: id) {
                 model.papers.open(.session(uuid))
             }
-        case .sources:
-            showSources()
         case .browser(let id):
             model.papers.open(.browser(id: id, initialURL: nil))
         case .disk(let url):
@@ -390,16 +378,15 @@ final class FeedPaperModel {
         }
     }
 
-    /// Opens Sources as a paper, optionally pre-filling a site or feed address.
-    func showSources(address: String? = nil) {
-        sourcesAddress = address
-        model.papers.open(.sources)
-    }
-
-    /// Opens Sources with focus in its address field.
-    func addFeed() {
-        showSources()
-        addressRequest = UUID()
+    /// Unsubscribes from `feedID` with Undo, returning to `Feeds/` if that feed's folder was open.
+    func unsubscribe(feed feedID: String) {
+        if currentFolder == .feed(feedID) {
+            openFolder(.feeds)
+        }
+        if selectedNode == .feed(feedID) {
+            selectedNode = nil
+        }
+        today.unsubscribe(feed: feedID)
     }
 
     /// Navigates to Today (or keeps the current Notes folder) and focuses the quick-capture bar.

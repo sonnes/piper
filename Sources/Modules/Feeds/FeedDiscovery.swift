@@ -13,6 +13,13 @@ public enum FeedDiscovery {
         public let articles: Int?
 
         public var id: String { url }
+
+        public init(url: String, title: String?, format: String? = nil, articles: Int? = nil) {
+            self.url = url
+            self.title = title
+            self.format = format
+            self.articles = articles
+        }
     }
 
     /// The most feeds that `find` reads to confirm them.
