@@ -3,6 +3,7 @@ import Feeds
 import Foundation
 import History
 import Observation
+import OSLog
 
 /// The default web browser of macOS.
 struct DefaultBrowser: Equatable, Sendable {
@@ -45,11 +46,16 @@ final class SiteScan {
     /// The number of sites that the scan probes at the same time.
     nonisolated static let parallelScans = 4
 
+    private nonisolated static let logger = Logger(subsystem: Bundle.main.bundleIdentifier ?? "com.piper", category: "SiteScan")
+
     private(set) var state = State.idle
     /// The default browser at the last check.
     private(set) var browser: DefaultBrowser?
-    /// The history of `browser`. Nil if Piper does not support the browser, or found no history of it.
-    private(set) var source: HistorySource?
+    /// The profiles of `browser`. Empty if Piper does not support the browser, or found no history of it.
+    private(set) var profiles: [HistorySource] = []
+
+    /// True if macOS blocks the history of each profile.
+    var needsAccess: Bool { !profiles.isEmpty && profiles.allSatisfy(\.needsAccess) }
 
     var blockedSites: [String] {
         didSet { preferences.set(blockedSites, forKey: AppDefaults.Key.blockedSites) }
@@ -123,7 +129,7 @@ final class SiteScan {
     /// Finds the default browser and its history again.
     @discardableResult
     func refreshSource() -> Task<Void, Never> {
-        Task { await findSource() }
+        Task { await findProfiles() }
     }
 
     /// Scans now, and then each hour. Only the app calls it, so a test reads no history of the user.
@@ -141,14 +147,17 @@ final class SiteScan {
         guard usesHistory, state != .scanning else { return nil }
         state = .scanning
         let task = Task {
-            await findSource()
+            await findProfiles()
             guard !Task.isCancelled else { return }
-            guard let source, !source.needsAccess else {
-                state = .failed(missingSourceReason)
+            let history = await readHistory(now: now)
+            defer { Self.logger.notice("\(history.logLine, privacy: .public)") }
+            guard !Task.isCancelled else { return }
+            guard history.profilesRead > 0 else {
+                state = .failed(history.errors.first?.localizedDescription ?? missingHistoryReason)
                 return
             }
             do {
-                try await update(from: source, now: now)
+                try await update(from: history.visits, now: now)
                 state = .idle
             } catch is CancellationError {
                 // The switch went off, and it set the state.
@@ -162,31 +171,37 @@ final class SiteScan {
 
     // MARK: - Parts
 
-    private func findSource() async {
+    private func findProfiles() async {
         let (library, defaultBrowser) = (library, defaultBrowser)
-        (browser, source) = await Task.detached {
+        (browser, profiles) = await Task.detached {
             let browser = defaultBrowser()
-            guard let browser, browser.isSupported else { return (browser, nil) }
-            return (browser, BrowserCatalog.source(ofBrowser: browser.name, library: library))
+            guard let browser, browser.isSupported else { return (browser, []) }
+            return (browser, BrowserCatalog.profiles(ofBrowser: browser.name, library: library))
+        }.value
+    }
+
+    private func readHistory(now: Date) async -> HistoryRead {
+        let (profiles, blocked) = (profiles, blockedSites)
+        return await Task.detached {
+            let since = now.addingTimeInterval(-Double(HistoryDigest.days) * 86_400)
+            return HistoryReader.read(profiles, since: since, blockedSites: blocked)
         }.value
     }
 
     /// Why Piper cannot read the history of the default browser.
-    private var missingSourceReason: String {
+    private var missingHistoryReason: String {
         guard let browser else { return "Piper found no default browser on this Mac." }
         guard browser.isSupported else { return "Piper cannot read the history of \(browser.name), your default browser." }
-        guard let source else { return "Piper found no history of \(browser.name), your default browser." }
-        return "Piper needs Full Disk Access to read \(source.displayName). Open Settings > Feeds."
+        guard needsAccess else { return "Piper found no history of \(browser.name), your default browser." }
+        return "Piper needs Full Disk Access to read \(browser.name). Open Settings > Feeds."
     }
 
     /// Finds the sites, fetches the suggested feeds, then matches the visits to the articles.
-    private func update(from source: HistorySource, now: Date) async throws {
+    private func update(from visits: [Visit], now: Date) async throws {
         let blocked = blockedSites
         let excluded = feeds.subscribedHosts.union(feeds.ignoredHosts)
-        let (visits, digest) = try await Task.detached {
-            let since = now.addingTimeInterval(-Double(HistoryDigest.days) * 86_400)
-            let visits = try HistoryReader.read(source, since: since).filter { BlockedSites.allows($0.url, list: blocked) }
-            return (visits, HistoryDigest(visits: visits, blocked: blocked, excluded: excluded, now: now))
+        let digest = await Task.detached {
+            HistoryDigest(visits: visits, blocked: blocked, excluded: excluded, now: now)
         }.value
         try Task.checkCancellation()
 

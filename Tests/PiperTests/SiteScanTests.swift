@@ -55,6 +55,12 @@ final class SiteScanTests: XCTestCase {
     private static let rivers = "https://rivers.example/feed"
     private static let birds = "https://birds.example/feed"
     private static let day: TimeInterval = 86_400
+    private nonisolated static let mainHistory = "Safari/History.db"
+    private nonisolated static let workHistory = "Containers/com.apple.Safari/Data/Library/Safari/Profiles/11111111-AAAA/History.db"
+    private nonisolated static let historySchema = """
+    CREATE TABLE history_items (id INTEGER PRIMARY KEY, url TEXT UNIQUE);
+    CREATE TABLE history_visits (history_item INTEGER, title TEXT, visit_time REAL);
+    """
 
     private var library: URL!
     private var database: PiperDatabase!
@@ -66,10 +72,7 @@ final class SiteScanTests: XCTestCase {
     override func setUp() async throws {
         library = FileManager.default.temporaryDirectory.appendingPathComponent("SiteScanTests-" + UUID().uuidString)
         try FileManager.default.createDirectory(at: library.appendingPathComponent("Safari"), withIntermediateDirectories: true)
-        try history("""
-        CREATE TABLE history_items (id INTEGER PRIMARY KEY, url TEXT UNIQUE);
-        CREATE TABLE history_visits (history_item INTEGER, title TEXT, visit_time REAL);
-        """)
+        try history(Self.historySchema)
         database = try PiperDatabase(url: library.appendingPathComponent("piper.sqlite"))
         feeds = FeedStore(database: database, session: SiteStub.session()) { XCTFail("\($0)") }
         preferences = temporaryDefaults()
@@ -323,11 +326,72 @@ final class SiteScanTests: XCTestCase {
         XCTAssertEqual(feeds.readPages(now: now).count, 1)
     }
 
+    // MARK: - Profiles
+
+    func testAScanJoinsTheVisitsOfTheProfilesAndMarksWhatEachOneRead() async throws {
+        try history(Self.historySchema, in: Self.workHistory)
+        try visit("https://rivers.example/bed", "Bed", daysAgo: 1)
+        try visit("https://rivers.example/bed", "Bed", daysAgo: 0, in: Self.workHistory)
+        try visit("https://rivers.example/walking", "Walking", daysAgo: 2, in: Self.workHistory)
+
+        await runScan()
+
+        XCTAssertEqual(scan.state, .idle)
+        XCTAssertEqual(feeds.suggestions.map(\.visits), [3])
+        XCTAssertEqual(state("https://rivers.example/bed"), .read)
+        XCTAssertEqual(state("https://rivers.example/walking"), .read)
+        XCTAssertEqual(feeds.readPages(now: now).map(\.url), ["rivers.example/bed", "rivers.example/walking"])
+        XCTAssertEqual(feeds.readPages(now: now).first?.readAt, now)
+    }
+
+    func testABlockedProfileDoesNotStopTheScanOrAskForAccess() async throws {
+        try history(Self.historySchema, in: Self.workHistory)
+        try visit("https://rivers.example/bed", "Bed", daysAgo: 0, in: Self.workHistory)
+        try block(Self.mainHistory)
+
+        await runScan()
+
+        XCTAssertEqual(scan.state, .idle)
+        XCTAssertFalse(scan.needsAccess)
+        XCTAssertEqual(feeds.readPages(now: now).count, 1)
+    }
+
+    func testABrokenProfileDoesNotStopTheScan() async throws {
+        try history(Self.historySchema, in: Self.workHistory)
+        try history("DROP TABLE history_visits", in: Self.workHistory)
+        try visit("https://rivers.example/bed", "Bed", daysAgo: 0)
+
+        await runScan()
+
+        XCTAssertEqual(scan.state, .idle)
+        XCTAssertEqual(feeds.readPages(now: now).count, 1)
+    }
+
+    func testAScanFailsAndRemovesNothingWhenEachProfileIsBrokenOrBlocked() async throws {
+        try history(Self.historySchema, in: Self.workHistory)
+        try visit("https://rivers.example/bed", "Bed", daysAgo: 0)
+        await runScan()
+
+        try history("DROP TABLE history_visits")
+        try history("DROP TABLE history_visits", in: Self.workHistory)
+        await runScan()
+        guard case .failed(let reason) = scan.state else { return XCTFail("\(scan.state)") }
+        XCTAssertTrue(reason.hasPrefix("Cannot read History.db"), reason)
+        XCTAssertFalse(scan.needsAccess)
+
+        try block(Self.mainHistory)
+        try block(Self.workHistory)
+        await runScan()
+        XCTAssertEqual(scan.state, .failed("Piper needs Full Disk Access to read Safari. Open Settings > Feeds."))
+        XCTAssertTrue(scan.needsAccess)
+        XCTAssertEqual(feeds.suggestedFeeds.count, 1)
+        XCTAssertEqual(feeds.readPages(now: now).count, 1)
+    }
+
     // MARK: - Recently Read
 
     func testANoAccessNoticeOffersPrivacySettings() async throws {
-        let file = library.appendingPathComponent("Safari/History.db")
-        try FileManager.default.setAttributes([.posixPermissions: 0o000], ofItemAtPath: file.path)
+        try block(Self.mainHistory)
         await runScan()
         let notice = RecentNotice(scan: scan, feeds: feeds)
         XCTAssertEqual(notice.title, "Piper cannot read Safari history")
@@ -389,18 +453,24 @@ final class SiteScanTests: XCTestCase {
 
     private func state(_ url: String) -> ArticleState? { article(url)?.state }
 
-    private func visit(_ url: String, _ title: String?, daysAgo: Double) throws {
+    private func visit(_ url: String, _ title: String?, daysAgo: Double, in file: String = mainHistory) throws {
         let time = now.timeIntervalSince1970 - daysAgo * Self.day - 978_307_200
         try history("""
         INSERT OR IGNORE INTO history_items (url) VALUES ('\(url)');
         INSERT INTO history_visits SELECT id, \(title.map { "'\($0)'" } ?? "NULL"), \(time) FROM history_items WHERE url = '\(url)';
-        """)
+        """, in: file)
     }
 
-    private func history(_ sql: String) throws {
+    private func block(_ file: String) throws {
+        try FileManager.default.setAttributes([.posixPermissions: 0o000], ofItemAtPath: library.appendingPathComponent(file).path)
+    }
+
+    private func history(_ sql: String, in file: String = mainHistory) throws {
+        let url = library.appendingPathComponent(file)
+        try FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
         var handle: OpaquePointer?
         defer { sqlite3_close(handle) }
-        XCTAssertEqual(sqlite3_open(library.appendingPathComponent("Safari/History.db").path, &handle), SQLITE_OK)
+        XCTAssertEqual(sqlite3_open(url.path, &handle), SQLITE_OK)
         XCTAssertEqual(sqlite3_exec(handle, sql, nil, nil, nil), SQLITE_OK, String(cString: sqlite3_errmsg(handle)))
     }
 

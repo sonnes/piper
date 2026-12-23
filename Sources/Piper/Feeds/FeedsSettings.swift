@@ -43,15 +43,15 @@ struct FeedsSettings: View {
             }
             Section {
                 Toggle("Use Browser History", isOn: $scan.usesHistory)
-                if scan.usesHistory, let source = scan.source, source.needsAccess {
-                    LabeledContent("\(source.displayName) requires Full Disk Access") {
+                if scan.usesHistory, scan.needsAccess, let browser = scan.browser {
+                    LabeledContent("\(browser.name) requires Full Disk Access") {
                         Button("Open Privacy Settings") { Self.openPrivacySettings() }
                     }
                 }
                 if scan.usesHistory {
                     HStack(spacing: Metrics.buttonSpacing) {
                         Button("Check Again") { scan.refreshSource() }
-                        if scan.source != nil {
+                        if !scan.profiles.isEmpty {
                             Button("Scan Again") { scan.scan() }
                                 .disabled(scan.state == .scanning)
                         }

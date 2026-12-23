@@ -81,7 +81,7 @@ Piper stops the suggestion of a site that you did not visit in the last 7 days. 
 
 ## Browser History
 
-Piper reads the history of your default browser only. It supports Safari, Chrome, Arc, Dia, Brave, Edge, Chromium, Firefox, and Zen. If the browser has several profiles, Piper reads the profile that you used last. Piper uses no AI for this, and the history does not leave your Mac.
+Piper reads the history of your default browser only. It supports Safari, Chrome, Arc, Dia, Brave, Edge, Chromium, Firefox, and Zen. If the browser has several profiles, Piper reads the history of all of them. Piper uses no AI for this, and the history does not leave your Mac.
 
 To find feeds, Piper loads the home page of each site that you read most, at most once a week. It also loads the feed of each suggested site.
 

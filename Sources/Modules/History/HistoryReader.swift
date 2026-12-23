@@ -14,8 +14,43 @@ public struct Visit: Equatable, Sendable {
     }
 }
 
+/// The visits of all profiles of one browser, with the counts of the read.
+public struct HistoryRead: Sendable {
+    /// The visits to sites that the block list allows.
+    public let visits: [Visit]
+    /// The number of visits before the block list.
+    public let visitCount: Int
+    public let profilesFound: Int
+    public let profilesBlocked: Int
+    /// The errors of the profiles that Piper can open and not read.
+    public let errors: [any Error]
+
+    public var profilesRead: Int { profilesFound - profilesBlocked - errors.count }
+
+    /// The line for the log. It holds counts only, because the log must show nothing of the history.
+    public var logLine: String {
+        "History scan: profiles found \(profilesFound), read \(profilesRead), blocked \(profilesBlocked), "
+            + "with an error \(errors.count); visits \(visitCount), after the block list \(visits.count)"
+    }
+}
+
 /// Reads visits from the history database of a browser.
 public enum HistoryReader {
+
+    /// Reads each profile that macOS allows. A profile that fails does not stop the others.
+    public static func read(_ profiles: [HistorySource], since: Date, blockedSites: [String]) -> HistoryRead {
+        var visits: [Visit] = []
+        var errors: [any Error] = []
+        for profile in profiles where !profile.needsAccess {
+            do {
+                visits += try read(profile, since: since)
+            } catch {
+                errors.append(error)
+            }
+        }
+        return HistoryRead(visits: visits.filter { BlockedSites.allows($0.url, list: blockedSites) }, visitCount: visits.count,
+                           profilesFound: profiles.count, profilesBlocked: profiles.count(where: \.needsAccess), errors: errors)
+    }
 
     public static func read(_ source: HistorySource, since: Date) throws -> [Visit] {
         guard let database = source.database else { return [] }

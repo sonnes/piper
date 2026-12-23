@@ -358,8 +358,8 @@ A list of articles reads `FeedStore.listArticles`, which leaves out the bodies. 
 
 `SiteScan` in the application target reads the browser history and feeds two views: the suggested posts of Today, and Recently Read. `AppDelegate` calls `SiteScan.start()` at launch, which scans at once and then each `scanInterval`, one hour. `AppModel` makes the scan but does not start it, so a test reads no history of the user. While `SiteScan.usesHistory` is false, no scan runs. A scan has these steps:
 
-1. `DefaultBrowser.current()` asks macOS for the default browser, and `BrowserCatalog.source(ofBrowser:)` finds its newest readable profile. `SiteScan` reads no other browser. If the browser is not supported or its history needs access, the state becomes `failed`, and the stored suggestions and pages stay.
-2. `HistoryReader` reads the visits and the titles of the last 7 days (`HistoryDigest.days`) from a private copy of the database through `DatabaseCopy`, so another app cannot lock the file and the original does not change. `BlockedSites` drops the blocked sites and the private hosts.
+1. `DefaultBrowser.current()` asks macOS for the default browser, and `BrowserCatalog.profiles(ofBrowser:)` finds each of its profiles that has a history database. Safari keeps its main history in `Safari/History.db` and the history of each profile under `BrowserCatalog.safariProfiles`. `SiteScan` reads no other browser.
+2. `HistoryReader` reads the visits and the titles of the last 7 days (`HistoryDigest.days`) of all profiles, from a private copy of each database through `DatabaseCopy`, so another app cannot lock the file and the original does not change. `BlockedSites` drops the blocked sites and the private hosts. A blocked or broken profile does not stop the others. If Piper can read no profile, the state becomes `failed`, and the stored suggestions and pages stay.
 3. `HistoryDigest` ranks the sites with `Decay` and keeps 30 sites at most. It leaves out the sites that the user subscribes to or ignores. It also counts the visits of each site.
 4. `FeedDiscovery.find` loads the home page of each ranked site, 4 sites at a time, if the last look is older than `checkInterval`, 7 days. A look with no network does not count.
 5. `FeedStore.replaceSuggestions` saves one `Suggestion` for each site. It adds a feed with the mode `suggested` for each new site with a feed, and removes the feed of each site with no visit. The ignored rows stay, and so does a feed with a favorite article.
@@ -371,6 +371,12 @@ A list of articles reads `FeedStore.listArticles`, which leaves out the bodies. 
 A page marks its article as read when it first matches, and again after a later visit. So an article that the user marks as unread stays unread until the next visit. A favorite does not change.
 
 `FeedStore.feeds` holds only the subscriptions, and `FeedStore.suggestedFeeds` holds the suggested feeds, so no list, count, search, or OPML export takes a suggested feed by accident. `FeedStore.activeSuggestions` gives the sites that Piper suggests now. The scan sends no data to an agent.
+
+After each scan, `SiteScan` writes `HistoryRead.logLine` to the unified log, in the category `SiteScan`. The line has only counts: the profiles found, read, blocked, and with an error, and the visits before and after the block list. Do not add a URL, a host, a title, a profile name, or a path to it. To read the line, run this command:
+
+```sh
+/usr/bin/log show --last 1h --predicate 'subsystem == "com.piper" AND category == "SiteScan"'
+```
 
 ## QA Mode
 

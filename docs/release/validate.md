@@ -75,6 +75,7 @@ These checks need a real browser history and real input. Before you start, copy 
 11. Turn on VoiceOver. Make sure that the actions of a suggested post and of a row in Recently Read include Subscribe and Ignore.
 12. Turn off Use Browser History in Settings > Feeds. Make sure that Today shows no suggested post, and that Recently Read says that browser history is off. Select Use Browser History there. Make sure that a scan starts.
 13. Set a browser that Piper does not support as the default browser, then select Scan Again. Make sure that Recently Read names the browser. Select Add Feed, and make sure that the prompt opens.
+14. In a browser with two profiles, such as Safari or Chrome, read one post of a site in each profile. Set the browser as the default browser, then select Scan Again. Make sure that Recently Read shows both posts. Run the `log show` command of [History scan](../internals/architecture.md#history-scan). Make sure that the last line counts each profile as found and read.
 
 ## Claude Checks
 

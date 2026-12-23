@@ -17,50 +17,68 @@ final class HistoryTests: XCTestCase {
 
     // MARK: - Catalog
 
-    func testCatalogFindsEachChromiumProfileWithItsName() throws {
+    func testCatalogFindsEachChromiumProfile() throws {
         let arc = folder.appendingPathComponent("Application Support/Arc/User Data")
         try makeDatabase(at: arc.appendingPathComponent("Default/History"), "CREATE TABLE t (a)")
         try makeDatabase(at: arc.appendingPathComponent("Profile 2/History"), "CREATE TABLE t (a)")
-        try FileManager.default.createDirectory(at: arc.appendingPathComponent("Guest Profile"), withIntermediateDirectories: true)
-        try Data(#"{"profile":{"info_cache":{"Profile 2":{"name":"Work"}}}}"#.utf8).write(to: arc.appendingPathComponent("Local State"))
+        try makeDatabase(at: arc.appendingPathComponent("Guest Profile/History"), "CREATE TABLE t (a)")
+        try FileManager.default.createDirectory(at: arc.appendingPathComponent("Profile 3"), withIntermediateDirectories: true)
 
-        let sources = BrowserCatalog.profiles(ofBrowser: "Arc", library: folder)
-
-        XCTAssertEqual(sources.map(\.profile), ["Default", "Work"])
-        XCTAssertEqual(Set(sources.map(\.name)), ["Arc"])
-        XCTAssertFalse(sources.contains(where: \.needsAccess))
+        XCTAssertEqual(databases(ofBrowser: "Arc"), [
+            "Application Support/Arc/User Data/Default/History", "Application Support/Arc/User Data/Profile 2/History"
+        ])
     }
 
-    func testCatalogFindsFirefoxAndSafari() throws {
-        try makeDatabase(at: folder.appendingPathComponent("Application Support/zen/Profiles/abc.Default/places.sqlite"), "CREATE TABLE t (a)")
+    func testCatalogFindsEachFirefoxProfile() throws {
+        let profiles = folder.appendingPathComponent("Application Support/Firefox/Profiles")
+        try makeDatabase(at: profiles.appendingPathComponent("abc.default/places.sqlite"), "CREATE TABLE t (a)")
+        try makeDatabase(at: profiles.appendingPathComponent("def.work/places.sqlite"), "CREATE TABLE t (a)")
+        try Data().write(to: profiles.appendingPathComponent(".DS_Store"))
+
+        XCTAssertEqual(databases(ofBrowser: "Firefox"), [
+            "Application Support/Firefox/Profiles/abc.default/places.sqlite",
+            "Application Support/Firefox/Profiles/def.work/places.sqlite"
+        ])
+    }
+
+    func testCatalogFindsTheMainHistoryAndEachProfileOfSafari() throws {
         try makeDatabase(at: folder.appendingPathComponent("Safari/History.db"), "CREATE TABLE t (a)")
+        XCTAssertEqual(databases(ofBrowser: "Safari"), ["Safari/History.db"])
 
-        let zen = BrowserCatalog.source(ofBrowser: "Zen", library: folder)
-        let safari = BrowserCatalog.source(ofBrowser: "Safari", library: folder)
+        let profiles = "Containers/com.apple.Safari/Data/Library/Safari/Profiles/"
+        for name in ["11111111-AAAA", "22222222-BBBB"] {
+            try makeDatabase(at: folder.appendingPathComponent(profiles + name + "/History.db"), "CREATE TABLE t (a)")
+        }
 
-        XCTAssertEqual(zen?.displayName, "Zen · Default")
-        XCTAssertEqual(safari?.displayName, "Safari")
+        XCTAssertEqual(databases(ofBrowser: "Safari"), [
+            "Safari/History.db", profiles + "11111111-AAAA/History.db", profiles + "22222222-BBBB/History.db"
+        ])
+        XCTAssertEqual(Set(BrowserCatalog.profiles(ofBrowser: "Safari", library: folder).map(\.name)), ["Safari"])
     }
 
-    func testCatalogGivesTheMostRecentReadableProfile() throws {
-        let chrome = folder.appendingPathComponent("Application Support/Google/Chrome")
-        let personal = chrome.appendingPathComponent("Default/History")
-        let work = chrome.appendingPathComponent("Profile 1/History")
-        let newest = chrome.appendingPathComponent("Profile 2/History")
-        for (index, database) in [personal, work, newest].enumerated() {
-            try makeDatabase(at: database, "CREATE TABLE t (a)")
-            try setModified(Date(timeIntervalSince1970: 1_760_000_000 + Double(index)), of: database)
-        }
-        try block(newest)
+    func testASafariProfilesFolderThatMacOSBlocksNeedsAccess() throws {
+        try makeDatabase(at: folder.appendingPathComponent("Safari/History.db"), "CREATE TABLE t (a)")
+        let profiles = folder.appendingPathComponent("Containers/com.apple.Safari/Data/Library/Safari/Profiles")
+        try FileManager.default.createDirectory(at: profiles, withIntermediateDirectories: true)
+        try block(profiles)
 
-        XCTAssertEqual(BrowserCatalog.source(ofBrowser: "Chrome", library: folder)?.database?.path, work.path)
+        XCTAssertEqual(BrowserCatalog.profiles(ofBrowser: "Safari", library: folder).map(\.needsAccess), [false, true])
+    }
+
+    func testCatalogGivesABlockedProfileNextToAReadableOne() throws {
+        let chrome = folder.appendingPathComponent("Application Support/Google/Chrome")
+        try makeDatabase(at: chrome.appendingPathComponent("Default/History"), "CREATE TABLE t (a)")
+        try makeDatabase(at: chrome.appendingPathComponent("Profile 1/History"), "CREATE TABLE t (a)")
+        try block(chrome.appendingPathComponent("Default/History"))
+
+        XCTAssertEqual(BrowserCatalog.profiles(ofBrowser: "Chrome", library: folder).map(\.needsAccess), [true, false])
     }
 
     func testCatalogDoesNotFallBackToAnotherBrowser() throws {
         try makeDatabase(at: folder.appendingPathComponent("Application Support/Dia/User Data/Default/History"), "CREATE TABLE t (a)")
 
-        XCTAssertNil(BrowserCatalog.source(ofBrowser: "Safari", library: folder))
-        XCTAssertNil(BrowserCatalog.source(ofBrowser: "Ardia", library: folder))
+        XCTAssertEqual(BrowserCatalog.profiles(ofBrowser: "Safari", library: folder), [])
+        XCTAssertEqual(BrowserCatalog.profiles(ofBrowser: "Ardia", library: folder), [])
     }
 
     func testCatalogGivesABlockedBrowserThatNeedsAccess() throws {
@@ -69,10 +87,10 @@ final class HistoryTests: XCTestCase {
         try makeDatabase(at: folder.appendingPathComponent("Application Support/Dia/User Data/Default/History"), "CREATE TABLE t (a)")
         try block(safari)
 
-        let source = try XCTUnwrap(BrowserCatalog.source(ofBrowser: "Safari", library: folder))
+        let sources = BrowserCatalog.profiles(ofBrowser: "Safari", library: folder)
 
-        XCTAssertEqual(source.name, "Safari")
-        XCTAssertTrue(source.needsAccess)
+        XCTAssertEqual(sources.map(\.name), ["Safari"])
+        XCTAssertEqual(sources.map(\.needsAccess), [true])
     }
 
     func testBrowserNamesLeaveOutUnknownBrowsersAndEditionsWithTheirOwnFolder() {
@@ -112,7 +130,7 @@ final class HistoryTests: XCTestCase {
         let since = Date(timeIntervalSince1970: now - 86_400)
 
         for (url, format) in [(chromium, HistorySourceFormat.chromium), (firefox, .firefox), (safari, .safari)] {
-            let source = HistorySource(id: url.path, name: "x", profile: nil, database: url, format: format)
+            let source = HistorySource(id: url.path, name: "x", database: url, format: format)
             let visits = try HistoryReader.read(source, since: since).sorted { $0.url < $1.url }
             XCTAssertEqual(visits, [
                 Visit(url: "https://a.example/", title: "A", date: Date(timeIntervalSince1970: now)),
@@ -122,6 +140,28 @@ final class HistoryTests: XCTestCase {
         }
     }
 
+    func testAReadJoinsTheProfilesAndCountsTheBlockedAndTheBrokenOnes() throws {
+        let now = Date(timeIntervalSince1970: 1_790_000_000)
+        let chrome = folder.appendingPathComponent("Application Support/Google/Chrome")
+        for (name, url) in [("Default", "https://a.example/1"), ("Profile 1", "https://mybank.example/"), ("Profile 2", "https://b.example/")] {
+            try makeDatabase(at: chrome.appendingPathComponent(name + "/History"), """
+            CREATE TABLE urls (id INTEGER, url TEXT, title TEXT);
+            CREATE TABLE visits (url INTEGER, visit_time INTEGER);
+            INSERT INTO urls VALUES (1, '\(url)', 'Secret title');
+            INSERT INTO visits VALUES (1, \(Int64((now.timeIntervalSince1970 + 11_644_473_600) * 1_000_000)));
+            """)
+        }
+        try block(chrome.appendingPathComponent("Profile 2/History"))
+        try FileManager.default.createDirectory(at: chrome.appendingPathComponent("Profile 3"), withIntermediateDirectories: true)
+        try Data(repeating: 0x41, count: 4_096).write(to: chrome.appendingPathComponent("Profile 3/History"))
+
+        let history = HistoryReader.read(BrowserCatalog.profiles(ofBrowser: "Chrome", library: folder),
+                                         since: now.addingTimeInterval(-60), blockedSites: ["mybank.example"])
+
+        XCTAssertEqual(history.visits.map(\.url), ["https://a.example/1"])
+        XCTAssertEqual(history.logLine, "History scan: profiles found 4, read 2, blocked 1, with an error 1; visits 2, after the block list 1")
+    }
+
     func testReadingLeavesTheOriginalFileUnchanged() throws {
         let url = folder.appendingPathComponent("history")
         try makeDatabase(at: url, """
@@ -129,7 +169,7 @@ final class HistoryTests: XCTestCase {
         CREATE TABLE visits (url INTEGER, visit_time INTEGER);
         """)
         let before = try Data(contentsOf: url)
-        _ = try HistoryReader.read(HistorySource(id: "x", name: "x", profile: nil, database: url, format: .chromium), since: .distantPast)
+        _ = try HistoryReader.read(HistorySource(id: "x", name: "x", database: url, format: .chromium), since: .distantPast)
         XCTAssertEqual(try Data(contentsOf: url), before)
     }
 
@@ -224,8 +264,11 @@ final class HistoryTests: XCTestCase {
 
     // MARK: - Helpers
 
-    private func setModified(_ date: Date, of url: URL) throws {
-        try FileManager.default.setAttributes([.modificationDate: date], ofItemAtPath: url.path)
+    /// The databases of a browser that Piper can read, relative to the Library folder.
+    private func databases(ofBrowser name: String) -> [String] {
+        BrowserCatalog.profiles(ofBrowser: name, library: folder).compactMap { source in
+            source.database.map { String($0.path.dropFirst(folder.path.count + 1)) }
+        }
     }
 
     /// Makes a file that Piper can see and cannot open, as macOS does for a protected file.

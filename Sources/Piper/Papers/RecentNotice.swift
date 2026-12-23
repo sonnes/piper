@@ -33,9 +33,9 @@ struct RecentNotice: Equatable {
                       detail: "Piper looks for the feeds of the sites that you read.")
         case .failed(let reason):
             let title = "Piper cannot read \(browser.map { $0 + " history" } ?? "your history")"
-            if let source = scan.source, source.needsAccess {
+            if let browser, scan.needsAccess {
                 self.init(symbol: "lock", title: title,
-                          detail: "\(source.name) needs Full Disk Access. The history stays on this Mac.", action: .privacySettings)
+                          detail: "\(browser) needs Full Disk Access. The history stays on this Mac.", action: .privacySettings)
             } else if let browser, scan.browser?.isSupported == false {
                 self.init(symbol: "clock", title: title,
                           detail: "\(browser) is your default browser. Piper does not support its history.", action: .addFeed)

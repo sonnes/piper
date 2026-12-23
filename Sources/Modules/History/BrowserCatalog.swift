@@ -10,29 +10,20 @@ public enum HistorySourceFormat: String, Sendable {
 /// One browser profile on this Mac.
 public struct HistorySource: Identifiable, Hashable, Sendable {
     public let id: String
+    /// The name of the browser.
     public let name: String
-    public let profile: String?
     /// The database file. Nil when macOS refuses access to the source.
     public let database: URL?
     public let format: HistorySourceFormat
-    /// Modification timestamp of the history database file, when known.
-    public let modifiedAt: Date?
 
-    public init(id: String, name: String, profile: String?, database: URL?, format: HistorySourceFormat,
-                modifiedAt: Date? = nil) {
+    public init(id: String, name: String, database: URL?, format: HistorySourceFormat) {
         self.id = id
         self.name = name
-        self.profile = profile
         self.database = database
         self.format = format
-        self.modifiedAt = modifiedAt
     }
 
     public var needsAccess: Bool { database == nil }
-
-    public var displayName: String {
-        profile.map { "\(name) · \($0)" } ?? name
-    }
 }
 
 /// Finds the history of one browser under the Library folder of the user.
@@ -55,18 +46,16 @@ public enum BrowserCatalog {
         BrowserFolder(name: "Zen", path: "zen/Profiles", format: .firefox)
     ]
 
+    /// The folder of the Safari profiles under the Library folder. Each profile is a folder with a UUID name.
+    /// The main history of Safari is not in it.
+    private static let safariProfiles = "Containers/com.apple.Safari/Data/Library/Safari/Profiles"
+
     /// The Library folder of the user.
     public static let userLibrary = FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("Library")
 
-    /// The most recent readable profile of one browser. If macOS blocks each profile, the source has `needsAccess`.
-    /// Nil if the browser is not in the catalog, or if it has no history on this Mac.
-    public static func source(ofBrowser name: String, library: URL = userLibrary) -> HistorySource? {
-        let profiles = profiles(ofBrowser: name, library: library)
-        return mostRecent(in: profiles.filter { !$0.needsAccess }) ?? mostRecent(in: profiles)
-    }
-
-    /// Each profile of one browser that has a history database.
-    static func profiles(ofBrowser name: String, library: URL) -> [HistorySource] {
+    /// Each profile of one browser that has a history database. A profile that macOS blocks has `needsAccess`.
+    /// Empty if the browser is not in the catalog, or if it has no history on this Mac.
+    public static func profiles(ofBrowser name: String, library: URL = userLibrary) -> [HistorySource] {
         if name == "Safari" { return safari(in: library) }
         guard let folder = folders.first(where: { $0.name == name }) else { return [] }
         return browser(in: library.appendingPathComponent("Application Support").appendingPathComponent(folder.path), folder)
@@ -91,81 +80,41 @@ public enum BrowserCatalog {
 
     // MARK: - Private
 
-    private static func mostRecent(in sources: [HistorySource]) -> HistorySource? {
-        sources.max { lhs, rhs in
-            let leftDate = lhs.modifiedAt ?? .distantPast
-            let rightDate = rhs.modifiedAt ?? .distantPast
-            if leftDate != rightDate { return leftDate < rightDate }
-            if (lhs.profile == "Default") != (rhs.profile == "Default") {
-                return rhs.profile == "Default"
-            }
-            return lhs.id > rhs.id
-        }
-    }
-
     private static func browser(in folder: URL, _ browser: BrowserFolder) -> [HistorySource] {
-        guard FileManager.default.fileExists(atPath: folder.path) else { return [] }
-        guard let names = try? FileManager.default.contentsOfDirectory(atPath: folder.path) else {
-            return [HistorySource(id: browser.name, name: browser.name, profile: nil, database: nil, format: browser.format)]
+        profiles(in: folder, name: browser.name, format: browser.format) { name in
+            guard browser.format == .chromium else { return "places.sqlite" }
+            return name == "Default" || name.hasPrefix("Profile ") ? "History" : nil
         }
-        switch browser.format {
-        case .chromium:
-            let titles = chromiumProfileNames(in: folder)
-            return names.filter { $0 == "Default" || $0.hasPrefix("Profile ") }.sorted().compactMap { name in
-                source(browser, profile: titles[name] ?? name, database: folder.appendingPathComponent(name).appendingPathComponent("History"))
-            }
-        default:
-            return names.sorted().compactMap { name in
-                let profile = name.split(separator: ".", maxSplits: 1).last.map(String.init) ?? name
-                return source(browser, profile: profile, database: folder.appendingPathComponent(name).appendingPathComponent("places.sqlite"))
-            }
-        }
-    }
-
-    private static func source(_ browser: BrowserFolder, profile: String, database: URL) -> HistorySource? {
-        guard FileManager.default.fileExists(atPath: database.path) else { return nil }
-        let readable = isReadable(database)
-        return HistorySource(
-            id: database.path,
-            name: browser.name,
-            profile: profile,
-            database: readable ? database : nil,
-            format: browser.format,
-            modifiedAt: modificationDate(of: database)
-        )
-    }
-
-    /// The profile names that a Chromium browser shows, by folder name.
-    private static func chromiumProfileNames(in folder: URL) -> [String: String] {
-        guard let data = try? Data(contentsOf: folder.appendingPathComponent("Local State")),
-              let root = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
-              let profile = root["profile"] as? [String: Any],
-              let cache = profile["info_cache"] as? [String: [String: Any]] else { return [:] }
-        return cache.compactMapValues { $0["name"] as? String }
     }
 
     private static func safari(in library: URL) -> [HistorySource] {
-        let database = library.appendingPathComponent("Safari/History.db")
-        guard FileManager.default.fileExists(atPath: database.path) else { return [] }
-        let readable = isReadable(database)
-        return [HistorySource(
-            id: database.path,
-            name: "Safari",
-            profile: nil,
-            database: readable ? database : nil,
-            format: .safari,
-            modifiedAt: modificationDate(of: database)
-        )]
+        let main = source("Safari", .safari, database: library.appendingPathComponent("Safari/History.db"))
+        return [main].compactMap { $0 }
+            + profiles(in: library.appendingPathComponent(safariProfiles), name: "Safari", format: .safari) { _ in "History.db" }
     }
 
-    private static func modificationDate(of url: URL) -> Date? {
-        try? url.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate
+    /// The profiles in the subfolders of `folder`. `file` gives the database of a subfolder, or nil if it is no
+    /// profile. If macOS refuses to list `folder`, one source stands for its profiles and has `needsAccess`.
+    private static func profiles(in folder: URL, name: String, format: HistorySourceFormat,
+                                 file: (String) -> String?) -> [HistorySource] {
+        do {
+            return try FileManager.default.contentsOfDirectory(atPath: folder.path).sorted().compactMap { subfolder in
+                file(subfolder).flatMap { file in
+                    source(name, format, database: folder.appendingPathComponent(subfolder).appendingPathComponent(file))
+                }
+            }
+        } catch CocoaError.fileReadNoSuchFile {
+            return []
+        } catch {
+            return [HistorySource(id: folder.path, name: name, database: nil, format: format)]
+        }
     }
 
-    /// An open is the test, because macOS can show a file and refuse to read it.
-    private static func isReadable(_ url: URL) -> Bool {
-        guard let handle = try? FileHandle(forReadingFrom: url) else { return false }
-        try? handle.close()
-        return true
+    /// Nil if the file does not exist. An open is the test, because macOS can show a file and refuse to read it.
+    private static func source(_ name: String, _ format: HistorySourceFormat, database: URL) -> HistorySource? {
+        let descriptor = open(database.path, O_RDONLY)
+        if descriptor < 0, errno == ENOENT || errno == ENOTDIR { return nil }
+        if descriptor >= 0 { close(descriptor) }
+        return HistorySource(id: database.path, name: name, database: descriptor >= 0 ? database : nil, format: format)
     }
 }

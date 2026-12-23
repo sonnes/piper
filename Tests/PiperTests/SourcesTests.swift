@@ -273,7 +273,7 @@ final class SourcesTests: XCTestCase {
         await scan.scan()?.value
 
         XCTAssertEqual(scan.state, .failed("Piper cannot read the history of Ardia, your default browser."))
-        XCTAssertNil(scan.source)
+        XCTAssertEqual(scan.profiles, [])
     }
 
     func testAScanAsksForAccessToABlockedDefaultBrowser() async throws {
@@ -284,7 +284,7 @@ final class SourcesTests: XCTestCase {
         await scan.scan()?.value
 
         XCTAssertEqual(scan.state, .failed("Piper needs Full Disk Access to read Safari. Open Settings > Feeds."))
-        XCTAssertEqual(scan.source?.needsAccess, true)
+        XCTAssertTrue(scan.needsAccess)
     }
 
     func testAScanOfADefaultBrowserWithNoHistoryReadsNoOther() async throws {
