@@ -125,28 +125,94 @@ final class SourcesTests: XCTestCase {
         XCTAssertEqual(today.undo?.message, "Showing DF in Today")
     }
 
-    func testSiteScanResolvesSingleBrowserOrNone() {
-        let now = Date(timeIntervalSince1970: 1_760_000_000)
-        let file = URL(fileURLWithPath: "/tmp/history")
-        let safari = HistorySource(id: "safari", name: "Safari", profile: nil, database: file, format: .safari, modifiedAt: now)
-        let arc = HistorySource(id: "arc", name: "Arc", profile: "Default", database: file, format: .chromium, modifiedAt: now.addingTimeInterval(-3600))
-        let sources = [arc, safari]
+    // MARK: - Browser history
 
-        XCTAssertEqual(
-            SiteScan.resolveSource(from: sources, selection: SiteScan.automaticSourceID, defaultBrowserName: "Safari", now: now)?.id,
-            "safari"
-        )
-        XCTAssertEqual(
-            SiteScan.resolveSource(from: sources, selection: "arc", defaultBrowserName: "Safari", now: now)?.id,
-            "arc"
-        )
-        XCTAssertNil(
-            SiteScan.resolveSource(from: sources, selection: SiteScan.disabledSourceID, defaultBrowserName: "Safari", now: now)
-        )
-        // Missing explicit selection falls back to auto-detected single browser.
-        XCTAssertEqual(
-            SiteScan.resolveSource(from: sources, selection: "uninstalled-browser", defaultBrowserName: "Safari", now: now)?.id,
-            "safari"
-        )
+    func testHistoryIsOnByDefault() {
+        XCTAssertTrue(makeScan(temporaryDefaults(), browser: nil).usesHistory)
+    }
+
+    func testAStoredBrowserChoiceBecomesTheSwitch() {
+        for (choice, expected) in [("none", false), ("auto", true), ("/Library/Safari/History.db", true)] {
+            let preferences = temporaryDefaults()
+            preferences.set(choice, forKey: AppDefaults.Key.historySource)
+
+            XCTAssertEqual(makeScan(preferences, browser: nil).usesHistory, expected, choice)
+            XCTAssertNil(preferences.object(forKey: AppDefaults.Key.historySource), choice)
+            XCTAssertEqual(makeScan(preferences, browser: nil).usesHistory, expected, choice)
+        }
+    }
+
+    func testTheSwitchStaysOffAndStopsTheScan() {
+        let preferences = temporaryDefaults()
+        let scan = makeScan(preferences, browser: nil)
+        scan.usesHistory = false
+
+        XCTAssertNil(scan.scan())
+        XCTAssertEqual(scan.state, .idle)
+        XCTAssertFalse(makeScan(preferences, browser: nil).usesHistory)
+    }
+
+    func testAStoredBlockListGetsTheAdultSitesOnce() {
+        let preferences = temporaryDefaults()
+        preferences.set(["mybank.example"], forKey: AppDefaults.Key.blockedSites)
+
+        let scan = makeScan(preferences, browser: nil)
+        XCTAssertEqual(scan.blockedSites, BlockedSites.addingAdultSites(to: ["mybank.example"]))
+
+        scan.blockedSites = ["mybank.example"]
+        XCTAssertEqual(makeScan(preferences, browser: nil).blockedSites, ["mybank.example"])
+    }
+
+    func testADefaultBlockListThatTheUserCutStaysCut() {
+        let preferences = temporaryDefaults()
+        let scan = makeScan(preferences, browser: nil)
+        XCTAssertEqual(scan.blockedSites, BlockedSites.defaults)
+
+        scan.blockedSites = ["chase.com"]
+        XCTAssertEqual(makeScan(preferences, browser: nil).blockedSites, ["chase.com"])
+    }
+
+    func testAScanNamesAnUnsupportedDefaultBrowserAndReadsNoOther() async throws {
+        try makeSafariHistory()
+        let scan = makeScan(temporaryDefaults(), browser: DefaultBrowser(name: "Ardia", isSupported: false))
+
+        await scan.scan()?.value
+
+        XCTAssertEqual(scan.state, .failed("Piper cannot read the history of Ardia, your default browser."))
+        XCTAssertNil(scan.source)
+    }
+
+    func testAScanAsksForAccessToABlockedDefaultBrowser() async throws {
+        let history = try makeSafariHistory()
+        try FileManager.default.setAttributes([.posixPermissions: 0o000], ofItemAtPath: history.path)
+        let scan = makeScan(temporaryDefaults(), browser: DefaultBrowser(name: "Safari", isSupported: true))
+
+        await scan.scan()?.value
+
+        XCTAssertEqual(scan.state, .failed("Piper needs Full Disk Access to read Safari. Open Settings > Feeds."))
+        XCTAssertEqual(scan.source?.needsAccess, true)
+    }
+
+    func testAScanOfADefaultBrowserWithNoHistoryReadsNoOther() async throws {
+        try makeSafariHistory()
+        let scan = makeScan(temporaryDefaults(), browser: DefaultBrowser(name: "Firefox", isSupported: true))
+
+        await scan.scan()?.value
+
+        XCTAssertEqual(scan.state, .failed("Piper found no history of Firefox, your default browser."))
+    }
+
+    /// A scan of the Library folder of the test, never of the browsers of the user.
+    private func makeScan(_ preferences: UserDefaults, browser: DefaultBrowser?) -> SiteScan {
+        SiteScan(feeds: FeedStore(database: nil) { _ in }, messages: Messages(), preferences: preferences,
+                 library: root, defaultBrowser: { browser })
+    }
+
+    @discardableResult
+    private func makeSafariHistory() throws -> URL {
+        let file = root.appendingPathComponent("Safari/History.db")
+        try FileManager.default.createDirectory(at: file.deletingLastPathComponent(), withIntermediateDirectories: true)
+        try Data().write(to: file)
+        return file
     }
 }

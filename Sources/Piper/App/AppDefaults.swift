@@ -38,6 +38,10 @@ enum AppDefaults {
         static let sessionPresentation = "sessionPresentation"
         static let siteTabs = "articleSiteTabs"
         static let blockedSites = "blockedSites"
+        /// True once `blockedSites` has the adult sites of `BlockedSites`, so a removed one stays removed.
+        static let blockedAdultSitesAdded = "blockedAdultSitesAdded"
+        static let usesBrowserHistory = "usesBrowserHistory"
+        /// The browser choice that `usesBrowserHistory` replaces. `SiteScan` reads it once and removes it.
         static let historySource = "historySource"
         static let siteScanDate = "siteScanDate"
         /// What the feed paper restores when it opens again. See `PaperDeskState`.

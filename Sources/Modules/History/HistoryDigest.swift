@@ -22,7 +22,7 @@ public struct HistoryDigest: Equatable, Sendable {
     public let sites: [DigestSite]
 
     public static let siteLimit = 30
-    public static let days = 14
+    public static let days = 7
 
     /// Ranks each site that the list does not block. One visit is enough.
     public init(visits: [Visit], blocked: [String], now: Date = Date()) {

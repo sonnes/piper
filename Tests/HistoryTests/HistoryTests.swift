@@ -24,7 +24,7 @@ final class HistoryTests: XCTestCase {
         try FileManager.default.createDirectory(at: arc.appendingPathComponent("Guest Profile"), withIntermediateDirectories: true)
         try Data(#"{"profile":{"info_cache":{"Profile 2":{"name":"Work"}}}}"#.utf8).write(to: arc.appendingPathComponent("Local State"))
 
-        let sources = BrowserCatalog.sources(library: folder)
+        let sources = BrowserCatalog.profiles(ofBrowser: "Arc", library: folder)
 
         XCTAssertEqual(sources.map(\.profile), ["Default", "Work"])
         XCTAssertEqual(Set(sources.map(\.name)), ["Arc"])
@@ -35,88 +35,90 @@ final class HistoryTests: XCTestCase {
         try makeDatabase(at: folder.appendingPathComponent("Application Support/zen/Profiles/abc.Default/places.sqlite"), "CREATE TABLE t (a)")
         try makeDatabase(at: folder.appendingPathComponent("Safari/History.db"), "CREATE TABLE t (a)")
 
-        let sources = BrowserCatalog.sources(library: folder)
+        let zen = BrowserCatalog.source(ofBrowser: "Zen", library: folder)
+        let safari = BrowserCatalog.source(ofBrowser: "Safari", library: folder)
 
-        XCTAssertEqual(sources.map(\.name), ["Zen", "Safari"])
-        XCTAssertEqual(sources.map(\.profile), ["Default", nil])
+        XCTAssertEqual(zen?.displayName, "Zen · Default")
+        XCTAssertEqual(safari?.displayName, "Safari")
     }
 
-    func testCatalogIsEmptyWithNoBrowser() {
-        XCTAssertTrue(BrowserCatalog.sources(library: folder).isEmpty)
+    func testCatalogGivesTheMostRecentReadableProfile() throws {
+        let chrome = folder.appendingPathComponent("Application Support/Google/Chrome")
+        let personal = chrome.appendingPathComponent("Default/History")
+        let work = chrome.appendingPathComponent("Profile 1/History")
+        let newest = chrome.appendingPathComponent("Profile 2/History")
+        for (index, database) in [personal, work, newest].enumerated() {
+            try makeDatabase(at: database, "CREATE TABLE t (a)")
+            try setModified(Date(timeIntervalSince1970: 1_760_000_000 + Double(index)), of: database)
+        }
+        try block(newest)
+
+        XCTAssertEqual(BrowserCatalog.source(ofBrowser: "Chrome", library: folder)?.database?.path, work.path)
     }
 
-    func testAutoDetectedSourcePicksOneBrowserPreferringRecentDefaultThenNewestReadable() {
-        let now = Date(timeIntervalSince1970: 1_760_000_000)
-        let today = now.addingTimeInterval(-3_600)
-        let yesterday = now.addingTimeInterval(-86_400)
-        let stale = now.addingTimeInterval(-45 * 86_400)
-        let file = URL(fileURLWithPath: "/tmp/history")
+    func testCatalogDoesNotFallBackToAnotherBrowser() throws {
+        try makeDatabase(at: folder.appendingPathComponent("Application Support/Dia/User Data/Default/History"), "CREATE TABLE t (a)")
 
-        let safariRecent = HistorySource(id: "safari", name: "Safari", profile: nil, database: file, format: .safari, modifiedAt: yesterday)
-        let diaNewer = HistorySource(id: "dia", name: "Dia", profile: "Default", database: file, format: .chromium, modifiedAt: today)
-        let arcStale = HistorySource(id: "arc", name: "Arc", profile: "Default", database: file, format: .chromium, modifiedAt: stale)
+        XCTAssertNil(BrowserCatalog.source(ofBrowser: "Safari", library: folder))
+        XCTAssertNil(BrowserCatalog.source(ofBrowser: "Ardia", library: folder))
+    }
 
-        // Default browser (Safari) was used within 14 days, so it wins even if Dia touched disk an hour later.
-        let pickedDefault = BrowserCatalog.autoDetectedSource(
-            from: [arcStale, diaNewer, safariRecent],
-            defaultBrowserName: BrowserCatalog.browserName(forBundleIdentifier: "com.apple.Safari"),
-            now: now
-        )
-        XCTAssertEqual(pickedDefault?.id, "safari")
+    func testCatalogGivesABlockedBrowserThatNeedsAccess() throws {
+        let safari = folder.appendingPathComponent("Safari/History.db")
+        try makeDatabase(at: safari, "CREATE TABLE t (a)")
+        try makeDatabase(at: folder.appendingPathComponent("Application Support/Dia/User Data/Default/History"), "CREATE TABLE t (a)")
+        try block(safari)
 
-        // When the default browser is stale (>14 days) or unreadable, the single newest readable browser wins.
-        let safariStale = HistorySource(id: "safari-old", name: "Safari", profile: nil, database: file, format: .safari, modifiedAt: stale)
-        let safariBlocked = HistorySource(id: "safari-blocked", name: "Safari", profile: nil, database: nil, format: .safari, modifiedAt: today)
-        XCTAssertEqual(
-            BrowserCatalog.autoDetectedSource(from: [safariStale, arcStale, diaNewer], defaultBrowserName: "Safari", now: now)?.id,
-            "dia"
-        )
-        XCTAssertEqual(
-            BrowserCatalog.autoDetectedSource(from: [safariBlocked, arcStale, diaNewer], defaultBrowserName: "Safari", now: now)?.id,
-            "dia"
-        )
+        let source = try XCTUnwrap(BrowserCatalog.source(ofBrowser: "Safari", library: folder))
 
-        // Within a multi-profile browser, only the single most recently modified profile is chosen.
-        let chromeWork = HistorySource(id: "chrome-work", name: "Chrome", profile: "Work", database: file, format: .chromium, modifiedAt: today)
-        let chromeDefault = HistorySource(id: "chrome-def", name: "Chrome", profile: "Default", database: file, format: .chromium, modifiedAt: yesterday)
-        XCTAssertEqual(
-            BrowserCatalog.autoDetectedSource(from: [chromeDefault, chromeWork], defaultBrowserName: "Chrome", now: now)?.id,
-            "chrome-work"
-        )
+        XCTAssertEqual(source.name, "Safari")
+        XCTAssertTrue(source.needsAccess)
+    }
+
+    func testBrowserNamesLeaveOutUnknownBrowsersAndEditionsWithTheirOwnFolder() {
+        XCTAssertEqual(BrowserCatalog.browserName(forBundleIdentifier: "com.apple.Safari"), "Safari")
+        XCTAssertEqual(BrowserCatalog.browserName(forBundleIdentifier: "com.google.Chrome"), "Chrome")
+        XCTAssertNil(BrowserCatalog.browserName(forBundleIdentifier: "com.google.Chrome.canary"))
+        XCTAssertNil(BrowserCatalog.browserName(forBundleIdentifier: "com.apple.SafariTechnologyPreview"))
+        XCTAssertNil(BrowserCatalog.browserName(forBundleIdentifier: "example.browser"))
     }
 
     // MARK: - History
 
-    func testEachFormatGivesTheSameDate() throws {
+    func testEachFormatGivesTheSameDateAndTitle() throws {
         let now = 1_790_000_000.0
         let chromium = folder.appendingPathComponent("chromium")
         try makeDatabase(at: chromium, """
         CREATE TABLE urls (id INTEGER, url TEXT, title TEXT);
         CREATE TABLE visits (url INTEGER, visit_time INTEGER);
-        INSERT INTO urls VALUES (1, 'https://a.example/', 'A');
-        INSERT INTO visits VALUES (1, \(Int64((now + 11_644_473_600) * 1_000_000)));
+        INSERT INTO urls VALUES (1, 'https://a.example/', 'A'), (2, 'https://b.example/', ''), (3, 'https://c.example/', NULL);
+        INSERT INTO visits SELECT id, \(Int64((now + 11_644_473_600) * 1_000_000)) FROM urls;
         INSERT INTO visits VALUES (1, 1000);
         """)
         let firefox = folder.appendingPathComponent("firefox")
         try makeDatabase(at: firefox, """
         CREATE TABLE moz_places (id INTEGER, url TEXT, title TEXT);
         CREATE TABLE moz_historyvisits (place INTEGER, visit_date INTEGER);
-        INSERT INTO moz_places VALUES (1, 'https://a.example/', 'A');
-        INSERT INTO moz_historyvisits VALUES (1, \(Int64(now * 1_000_000)));
+        INSERT INTO moz_places VALUES (1, 'https://a.example/', 'A'), (2, 'https://b.example/', ''), (3, 'https://c.example/', NULL);
+        INSERT INTO moz_historyvisits SELECT id, \(Int64(now * 1_000_000)) FROM moz_places;
         """)
         let safari = folder.appendingPathComponent("safari")
         try makeDatabase(at: safari, """
         CREATE TABLE history_items (id INTEGER, url TEXT);
         CREATE TABLE history_visits (history_item INTEGER, title TEXT, visit_time REAL);
-        INSERT INTO history_items VALUES (1, 'https://a.example/');
-        INSERT INTO history_visits VALUES (1, 'A', \(now - 978_307_200));
+        INSERT INTO history_items VALUES (1, 'https://a.example/'), (2, 'https://b.example/'), (3, 'https://c.example/');
+        INSERT INTO history_visits VALUES (1, 'A', \(now - 978_307_200)), (2, '', \(now - 978_307_200)), (3, NULL, \(now - 978_307_200));
         """)
         let since = Date(timeIntervalSince1970: now - 86_400)
 
         for (url, format) in [(chromium, HistorySourceFormat.chromium), (firefox, .firefox), (safari, .safari)] {
             let source = HistorySource(id: url.path, name: "x", profile: nil, database: url, format: format)
-            let visits = try HistoryReader.read(source, since: since)
-            XCTAssertEqual(visits, [Visit(url: "https://a.example/", date: Date(timeIntervalSince1970: now))], format.rawValue)
+            let visits = try HistoryReader.read(source, since: since).sorted { $0.url < $1.url }
+            XCTAssertEqual(visits, [
+                Visit(url: "https://a.example/", title: "A", date: Date(timeIntervalSince1970: now)),
+                Visit(url: "https://b.example/", title: nil, date: Date(timeIntervalSince1970: now)),
+                Visit(url: "https://c.example/", title: nil, date: Date(timeIntervalSince1970: now))
+            ], format.rawValue)
         }
     }
 
@@ -139,6 +141,14 @@ final class HistoryTests: XCTestCase {
         XCTAssertTrue(BlockedSites.isBlocked("a.example.com", list: list))
         XCTAssertTrue(BlockedSites.isBlocked("my.bank.test", list: list))
         XCTAssertFalse(BlockedSites.isBlocked("notexample.com", list: list))
+    }
+
+    func testAddingAdultSitesKeepsTheListAndAddsNoSiteTwice() {
+        let list = BlockedSites.addingAdultSites(to: ["mybank.example", "pornhub.com"])
+        XCTAssertEqual(list.first, "mybank.example")
+        XCTAssertEqual(list.filter { $0 == "pornhub.com" }.count, 1)
+        XCTAssertEqual(Set(list), Set(["mybank.example"] + BlockedSites.adult))
+        XCTAssertTrue(Set(BlockedSites.defaults).isSuperset(of: BlockedSites.adult))
     }
 
     func testPrivateHostsAreAlwaysBlocked() {
@@ -197,6 +207,15 @@ final class HistoryTests: XCTestCase {
     }
 
     // MARK: - Helpers
+
+    private func setModified(_ date: Date, of url: URL) throws {
+        try FileManager.default.setAttributes([.modificationDate: date], ofItemAtPath: url.path)
+    }
+
+    /// Makes a file that Piper can see and cannot open, as macOS does for a protected file.
+    private func block(_ url: URL) throws {
+        try FileManager.default.setAttributes([.posixPermissions: 0o000], ofItemAtPath: url.path)
+    }
 
     private func makeDatabase(at url: URL, _ sql: String) throws {
         try FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)

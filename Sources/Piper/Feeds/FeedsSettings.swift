@@ -2,8 +2,8 @@ import AppKit
 import History
 import SwiftUI
 
-/// The Feeds pane of Settings: OPML import/export, the single browser source for
-/// Sites You Read Often, and blocked sites.
+/// The Feeds pane of Settings: OPML import/export, the switch of browser
+/// history, and blocked sites.
 struct FeedsSettings: View {
     let model: AppModel
     @Bindable var scan: SiteScan
@@ -12,15 +12,12 @@ struct FeedsSettings: View {
 
     private static let privacySettings = "x-apple.systempreferences:com.apple.preference.security?Privacy_AllFiles"
 
-    private var pickerSelection: Binding<String> {
-        Binding(
-            get: {
-                let id = scan.selectedSourceID
-                if id == SiteScan.automaticSourceID || id == SiteScan.disabledSourceID { return id }
-                return scan.sources.contains(where: { $0.id == id }) ? id : SiteScan.automaticSourceID
-            },
-            set: { scan.selectedSourceID = $0 }
-        )
+    private var historyFooter: String {
+        if let browser = scan.browser, !browser.isSupported {
+            return "Piper cannot read the history of \(browser.name), your default browser."
+        }
+        let browser = scan.browser.map { "\($0.name), your default browser" } ?? "your default browser"
+        return "Piper reads the last \(HistoryDigest.days) days of history from \(browser). The history does not leave your Mac."
     }
 
     var body: some View {
@@ -40,42 +37,27 @@ struct FeedsSettings: View {
                     .font(PiperTheme.paperUI(.body)).foregroundStyle(PiperTheme.paperMuted)
             }
             Section {
-                if scan.sources.isEmpty {
-                    Text("Piper found no browser history on this Mac.")
-                        .foregroundStyle(PiperTheme.paperMuted)
-                } else {
-                    let autoSource = BrowserCatalog.autoDetectedSource(
-                        from: scan.sources,
-                        defaultBrowserName: SiteScan.defaultBrowserName()
-                    )
-                    let autoTitle = autoSource.map { "Automatic (\($0.displayName))" } ?? "Automatic"
-                    Picker("Browser", selection: pickerSelection) {
-                        Text(autoTitle).tag(SiteScan.automaticSourceID)
-                        Text("None").tag(SiteScan.disabledSourceID)
-                        Divider()
-                        ForEach(scan.sources) { source in
-                            Text(source.displayName).tag(source.id)
-                        }
-                    }
-                    if let active = scan.activeSource(), active.needsAccess {
-                        LabeledContent("\(active.displayName) requires Full Disk Access") {
-                            Button("Open Privacy Settings") {
-                                if let url = URL(string: Self.privacySettings) { NSWorkspace.shared.open(url) }
-                            }
+                Toggle("Use Browser History", isOn: $scan.usesHistory)
+                if scan.usesHistory, let source = scan.source, source.needsAccess {
+                    LabeledContent("\(source.displayName) requires Full Disk Access") {
+                        Button("Open Privacy Settings") {
+                            if let url = URL(string: Self.privacySettings) { NSWorkspace.shared.open(url) }
                         }
                     }
                 }
-                HStack(spacing: Metrics.buttonSpacing) {
-                    Button("Check Again") { scan.refreshSources() }
-                    if !scan.sources.isEmpty, scan.selectedSourceID != SiteScan.disabledSourceID {
-                        Button("Scan Again") { scan.scan() }
-                            .disabled(scan.state == .scanning)
+                if scan.usesHistory {
+                    HStack(spacing: Metrics.buttonSpacing) {
+                        Button("Check Again") { scan.refreshSource() }
+                        if scan.source != nil {
+                            Button("Scan Again") { scan.scan() }
+                                .disabled(scan.state == .scanning)
+                        }
                     }
                 }
             } header: {
-                Text("History for Sites You Read Often")
+                Text("Browser History")
             } footer: {
-                Text("Piper auto-detects and reads the last \(HistoryDigest.days) days of history from one browser on this Mac. The history does not leave your Mac. Safari and protected browsers require Full Disk Access.")
+                Text(historyFooter)
                     .font(PiperTheme.paperUI(.body)).foregroundStyle(PiperTheme.paperMuted)
             }
             Section {
@@ -95,7 +77,7 @@ struct FeedsSettings: View {
         .formStyle(.grouped)
         .onAppear {
             blockedText = scan.blockedSites.joined(separator: "\n")
-            scan.refreshSources()
+            scan.refreshSource()
         }
     }
 }

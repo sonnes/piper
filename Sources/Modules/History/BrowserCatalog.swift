@@ -35,7 +35,7 @@ public struct HistorySource: Identifiable, Hashable, Sendable {
     }
 }
 
-/// Finds browser history sources under the Library folder of the user and selects one active source.
+/// Finds the history of one browser under the Library folder of the user.
 public enum BrowserCatalog {
 
     private struct BrowserFolder {
@@ -55,60 +55,38 @@ public enum BrowserCatalog {
         BrowserFolder(name: "Zen", path: "zen/Profiles", format: .firefox)
     ]
 
-    public static func sources(library: URL = FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("Library")) -> [HistorySource] {
-        let support = library.appendingPathComponent("Application Support")
-        return folders.flatMap { browser(in: support.appendingPathComponent($0.path), $0) }
-            + safari(in: library)
+    /// The Library folder of the user.
+    public static let userLibrary = FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("Library")
+
+    /// The most recent readable profile of one browser. If macOS blocks each profile, the source has `needsAccess`.
+    /// Nil if the browser is not in the catalog, or if it has no history on this Mac.
+    public static func source(ofBrowser name: String, library: URL = userLibrary) -> HistorySource? {
+        let profiles = profiles(ofBrowser: name, library: library)
+        return mostRecent(in: profiles.filter { !$0.needsAccess }) ?? mostRecent(in: profiles)
     }
 
-    /// Maps a macOS browser bundle identifier to its `BrowserCatalog` browser name.
+    /// Each profile of one browser that has a history database.
+    static func profiles(ofBrowser name: String, library: URL) -> [HistorySource] {
+        if name == "Safari" { return safari(in: library) }
+        guard let folder = folders.first(where: { $0.name == name }) else { return [] }
+        return browser(in: library.appendingPathComponent("Application Support").appendingPathComponent(folder.path), folder)
+    }
+
+    /// Maps a macOS browser bundle identifier to its `BrowserCatalog` browser name. An edition
+    /// that keeps its history in a folder of its own, such as Chrome Canary, gives nil.
     public static func browserName(forBundleIdentifier bundleID: String) -> String? {
         switch bundleID.lowercased() {
-        case "com.apple.safari", "com.apple.safaritechnologypreview": return "Safari"
-        case "com.google.chrome", "com.google.chrome.canary": return "Chrome"
+        case "com.apple.safari": return "Safari"
+        case "com.google.chrome": return "Chrome"
         case "company.thebrowser.browser": return "Arc"
         case "company.thebrowser.dia": return "Dia"
-        case "com.brave.browser", "com.brave.browser.nightly": return "Brave"
+        case "com.brave.browser": return "Brave"
         case "com.microsoft.edgemac": return "Edge"
         case "org.chromium.chromium": return "Chromium"
         case "org.mozilla.firefox", "org.mozilla.nightly": return "Firefox"
         case "app.zen-browser.zen", "org.mozilla.zen": return "Zen"
         default: return nil
         }
-    }
-
-    /// Picks a single browser history source automatically instead of reading every installed browser.
-    ///
-    /// Prefers the system default browser's most recently modified readable profile when active within
-    /// `HistoryDigest.days` (or when no other browser has recent activity), otherwise falls back to
-    /// the single most recently modified readable source on the Mac.
-    public static func autoDetectedSource(
-        from sources: [HistorySource],
-        defaultBrowserName: String?,
-        now: Date = Date()
-    ) -> HistorySource? {
-        let readable = sources.filter { !$0.needsAccess }
-        let recentCutoff = now.addingTimeInterval(-Double(HistoryDigest.days) * 86_400)
-
-        if let defaultBrowserName {
-            let matching = readable.filter { $0.name == defaultBrowserName }
-            if let bestDefault = mostRecent(in: matching) {
-                let defaultIsRecent = (bestDefault.modifiedAt ?? .distantPast) >= recentCutoff
-                let noneAreRecent = readable.allSatisfy { ($0.modifiedAt ?? .distantPast) < recentCutoff }
-                if defaultIsRecent || noneAreRecent {
-                    return bestDefault
-                }
-            }
-        }
-
-        if let newestReadable = mostRecent(in: readable) {
-            return newestReadable
-        }
-
-        if let defaultBrowserName, let blockedDefault = sources.first(where: { $0.name == defaultBrowserName }) {
-            return blockedDefault
-        }
-        return sources.first
     }
 
     // MARK: - Private

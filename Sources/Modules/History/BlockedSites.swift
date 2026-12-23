@@ -1,7 +1,7 @@
 import Foundation
 import PiperCore
 
-/// The sites that the history scan of Sites You Read Often never reads.
+/// The sites that the history scan never reads.
 public enum BlockedSites {
 
     public static let defaults = [
@@ -9,7 +9,18 @@ public enum BlockedSites {
         "outlook.live.com", "outlook.office.com",
         "accounts.google.com", "login.microsoftonline.com",
         "chase.com", "paypal.com"
+    ] + adult
+
+    /// The largest adult sites, because Piper shows the titles of posts.
+    static let adult = [
+        "pornhub.com", "xvideos.com", "xnxx.com", "xhamster.com", "redtube.com", "youporn.com",
+        "spankbang.com", "eporner.com", "chaturbate.com", "stripchat.com", "onlyfans.com"
     ]
+
+    /// Adds the adult sites that a stored list does not block yet.
+    public static func addingAdultSites(to list: [String]) -> [String] {
+        list + adult.filter { !isBlocked($0, list: list) }
+    }
 
     /// Takes a list that the user typed, with one host or URL on each line.
     public static func normalized(_ lines: [String]) -> [String] {
