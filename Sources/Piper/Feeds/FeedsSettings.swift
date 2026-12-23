@@ -12,6 +12,11 @@ struct FeedsSettings: View {
 
     private static let privacySettings = "x-apple.systempreferences:com.apple.preference.security?Privacy_AllFiles"
 
+    /// Opens the Full Disk Access list of System Settings.
+    static func openPrivacySettings() {
+        if let url = URL(string: privacySettings) { NSWorkspace.shared.open(url) }
+    }
+
     private var historyFooter: String {
         if let browser = scan.browser, !browser.isSupported {
             return "Piper cannot read the history of \(browser.name), your default browser."
@@ -40,9 +45,7 @@ struct FeedsSettings: View {
                 Toggle("Use Browser History", isOn: $scan.usesHistory)
                 if scan.usesHistory, let source = scan.source, source.needsAccess {
                     LabeledContent("\(source.displayName) requires Full Disk Access") {
-                        Button("Open Privacy Settings") {
-                            if let url = URL(string: Self.privacySettings) { NSWorkspace.shared.open(url) }
-                        }
+                        Button("Open Privacy Settings") { Self.openPrivacySettings() }
                     }
                 }
                 if scan.usesHistory {

@@ -293,6 +293,50 @@ public extension PiperDatabase {
         )
     }
 
+    /// Reads the list rows of the unread articles, and of the articles of `keeping`, of the
+    /// suggested feeds from `date` or later, newest first.
+    func suggestedArticleList(since date: Date, keeping: Set<String> = []) throws -> [ArticleWithStatus] {
+        let keptClause = keeping.isEmpty ? "" : " OR s.article_id IN (\(Self.placeholders(keeping.count)))"
+        let statement = try prepare("""
+        SELECT \(Self.articleListColumns), s.state, s.date_arrived
+        FROM feeds f
+        JOIN articles a ON a.feed_id = f.id
+        JOIN statuses s ON s.article_id = a.article_id
+        WHERE f.mode = 'suggested'
+          AND COALESCE(a.date_published, s.date_arrived) >= ?
+          AND (s.state = 'unread'\(keptClause))
+        ORDER BY COALESCE(a.date_published, s.date_arrived) DESC, a.rowid
+        """)
+        defer { sqlite3_finalize(statement) }
+        sqlite3_bind_double(statement, 1, date.timeIntervalSince1970)
+        for (index, id) in keeping.sorted().enumerated() { bind(id, at: Int32(index + 2), in: statement) }
+        var result: [ArticleWithStatus] = []
+        while true {
+            let code = sqlite3_step(statement)
+            if code == SQLITE_DONE { return result }
+            guard code == SQLITE_ROW else { throw failure("reading suggested articles") }
+            result.append(try articleWithStatusRow(statement))
+        }
+    }
+
+    /// The state of each read page whose article is still in its feed, by article ID.
+    func readPageArticleStates() throws -> [String: ArticleState] {
+        let statement = try prepare("""
+        SELECT a.article_id, s.state
+        FROM read_pages r
+        JOIN articles a ON a.article_id = r.article_id
+        JOIN statuses s ON s.article_id = a.article_id
+        """)
+        defer { sqlite3_finalize(statement) }
+        var result: [String: ArticleState] = [:]
+        while true {
+            let code = sqlite3_step(statement)
+            if code == SQLITE_DONE { return result }
+            guard code == SQLITE_ROW else { throw failure("reading the states of read pages") }
+            result[text(statement, 0)] = ArticleState(rawValue: text(statement, 1))
+        }
+    }
+
     /// The count of articles that Today lists: unread articles, and the articles of `keeping`,
     /// of feeds in mode `on`, from `date` or later, without the articles of `excluding`.
     func todayUnreadCount(since date: Date, keeping: Set<String> = [], excluding: Set<String> = []) throws -> Int {

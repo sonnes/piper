@@ -142,14 +142,10 @@ struct PaletteActions {
     let openNewBrowser: () -> Void
     let folderNodes: () -> [Node]
     let moveTargets: (String) -> [FileTarget]
-    let feedSuggestions: () -> [Suggestion]
     let isSubscribedFeed: (String) -> Bool
-    let ignoreSuggestion: (Suggestion) -> Void
     let subscribeFeed: (String, String?, String?) -> Void
     let importFeeds: (FeedImportAction) -> Void
     let discoverFeeds: (String) async throws -> [FeedDiscovery.Found]
-    /// What the scan of the browser history does now, such as a scan or an error. Nil while it rests.
-    let historyStatus: () -> String?
     /// Returns nil on success (dismissing the palette), or a refusal message to show inline.
     let submitPrompt: (PalettePromptKind, String, PaletteResults.Row?) -> String?
 }
@@ -304,7 +300,6 @@ struct PaletteResults {
         case command(PaletteCommand)
         case target(FileTarget)
         case discoveredFeed(FeedDiscovery.Found, subscribed: Bool)
-        case feedSuggestion(Suggestion)
         case feedImport(FeedImportAction)
         case newBrowser
 
@@ -317,7 +312,6 @@ struct PaletteResults {
             case .command(let command): return "command:" + command.title
             case .target(let target): return "target:\(target.title):\(target.detail)"
             case .discoveredFeed(let found, _): return "discovered:\(found.url)"
-            case .feedSuggestion(let site): return "suggestion:\(site.host)"
             case .feedImport(let action): return "import:\(action.rawValue)"
             case .newBrowser: return "action:new-browser"
             }
@@ -331,9 +325,8 @@ struct PaletteResults {
     var commands: [Row] = []
     var targets: [Row] = []
     var discovered: [Row] = []
-    var suggestions: [Row] = []
     var imports: [Row] = []
-    var all: [Row] { hits + files + folders + lines + commands + targets + discovered + suggestions + imports }
+    var all: [Row] { hits + files + folders + lines + commands + targets + discovered + imports }
 
     /// Ranks disk files and commands in the main palette. `recent` lists files to show first when empty.
     static func rank(_ query: String, files: [VaultFile], recent: [String], commands: [PaletteCommand],
@@ -411,14 +404,13 @@ struct PaletteResults {
         return results
     }
 
-    /// Builds the rows for the `Add Feed` prompt: history suggestions and OPML actions when empty,
+    /// Builds the rows for the `Add Feed` prompt: OPML actions when empty,
     /// or discovered site feeds when typing an address.
-    static func addFeed(_ query: String, discovered: [FeedDiscovery.Found], suggestions: [Suggestion],
+    static func addFeed(_ query: String, discovered: [FeedDiscovery.Found],
                         isSubscribed: (String) -> Bool) -> PaletteResults {
         var results = PaletteResults()
         let trimmed = query.trimmingCharacters(in: .whitespacesAndNewlines)
         if trimmed.isEmpty {
-            results.suggestions = suggestions.map(Row.feedSuggestion)
             results.imports = [.feedImport(.netNewsWire), .feedImport(.opmlFile)]
         } else {
             results.discovered = discovered.map { Row.discoveredFeed($0, subscribed: isSubscribed($0.url)) }
@@ -488,7 +480,6 @@ private struct ResultsKey: Equatable {
     let prompt: PalettePrompt?
     let lines: [String]
     let discovered: [String]
-    let suggestionRevision: Int
     let fileCount: Int
     let folderCount: Int
 }
@@ -514,7 +505,6 @@ private struct CommandPaletteView: View {
     @State private var discovering = false
     /// The address that the last search for feeds read, so an empty result says so.
     @State private var searchedAddress: String?
-    @State private var suggestionRevision = 0
     /// The last results. A move of the selection draws the palette again, and it must not search again.
     @State private var resultsCache = ResultsCache()
     @FocusState private var focused: Bool
@@ -524,7 +514,7 @@ private struct CommandPaletteView: View {
     private var results: PaletteResults {
         let key = ResultsKey(
             query: state.query, prompt: state.activePrompt, lines: lines.map(\.id),
-            discovered: discoveredFeeds.map(\.url), suggestionRevision: suggestionRevision,
+            discovered: discoveredFeeds.map(\.url),
             fileCount: library.files.count, folderCount: library.folders.count
         )
         if let cached = resultsCache.value, resultsCache.key == key { return cached }
@@ -553,7 +543,6 @@ private struct CommandPaletteView: View {
                 return PaletteResults.addFeed(
                     state.query,
                     discovered: discoveredFeeds,
-                    suggestions: actions.feedSuggestions(),
                     isSubscribed: actions.isSubscribedFeed
                 )
             case .newNote, .newFolder, .renameFeed:
@@ -611,8 +600,7 @@ private struct CommandPaletteView: View {
                     let commandOffset = lineOffset + currentResults.lines.count
                     let targetOffset = commandOffset + currentResults.commands.count
                     let discoveredOffset = targetOffset + currentResults.targets.count
-                    let suggestionOffset = discoveredOffset + currentResults.discovered.count
-                    let importOffset = suggestionOffset + currentResults.suggestions.count
+                    let importOffset = discoveredOffset + currentResults.discovered.count
                     LazyVStack(alignment: .leading, spacing: 0) {
                         section("Library", currentResults.hits, offset: hitOffset)
                         section("Files", currentResults.files, offset: fileOffset)
@@ -621,14 +609,6 @@ private struct CommandPaletteView: View {
                         section("Commands", currentResults.commands, offset: commandOffset)
                         section("Destinations", currentResults.targets, offset: targetOffset)
                         section("Feeds Found", currentResults.discovered, offset: discoveredOffset)
-                        if state.activePrompt?.kind == .addFeed, state.query.isEmpty, let status = actions.historyStatus() {
-                            Text(status)
-                                .font(PiperTheme.paperUI(.body))
-                                .foregroundStyle(PiperTheme.paperMuted)
-                                .lineLimit(2)
-                                .padding(Metrics.textInset)
-                        }
-                        section("Sites You Read Often", currentResults.suggestions, offset: suggestionOffset)
                         section("Import Subscriptions", currentResults.imports, offset: importOffset)
 
                         if rows.isEmpty, showsEmptyLabel {
@@ -763,11 +743,7 @@ private struct CommandPaletteView: View {
                 PaletteRow(
                     row: row,
                     selected: offset + index == state.selection,
-                    favicons: favicons,
-                    ignoreSuggestion: { site in
-                        actions.ignoreSuggestion(site)
-                        suggestionRevision += 1
-                    }
+                    favicons: favicons
                 )
                 .padding(.horizontal, Metrics.rowInset)
                 .id(row.id)
@@ -862,10 +838,6 @@ private struct CommandPaletteView: View {
                 actions.subscribeFeed(found.url, found.title, PaletteResults.siteHome(state.query))
                 close()
             }
-        case .feedSuggestion(let site):
-            guard let feedURL = site.feedURL else { return }
-            actions.subscribeFeed(feedURL, site.title, "https://" + site.host)
-            close()
         case .feedImport(let action):
             close()
             actions.importFeeds(action)
@@ -892,7 +864,6 @@ private struct PaletteRow: View {
     let row: PaletteResults.Row
     let selected: Bool
     let favicons: FaviconStore
-    var ignoreSuggestion: ((Suggestion) -> Void)?
 
     var body: some View {
         VStack(alignment: .leading, spacing: Metrics.lineSpacing) {
@@ -909,11 +880,6 @@ private struct PaletteRow: View {
                     }
                 }
                 Spacer(minLength: Metrics.spacing)
-                if case .feedSuggestion(let site) = row, let ignoreSuggestion {
-                    Button("Ignore") { ignoreSuggestion(site) }
-                        .buttonStyle(.borderless)
-                        .foregroundStyle(PickRow.secondary(selected, otherwise: PiperTheme.paperMuted))
-                }
                 Text(detail)
                     .lineLimit(1)
                     .foregroundStyle(PickRow.secondary(selected, otherwise: detailTint))
@@ -933,8 +899,6 @@ private struct PaletteRow: View {
     @ViewBuilder
     private var leadingMark: some View {
         switch row {
-        case .feedSuggestion(let site):
-            SiteIcon(favicons: favicons, host: site.host, title: site.title ?? site.host, side: Metrics.iconWidth)
         case .discoveredFeed(let found, _):
             let host = URL(string: found.url).flatMap(Site.init)?.key ?? found.url
             SiteIcon(favicons: favicons, host: host, title: found.title ?? host, side: Metrics.iconWidth)
@@ -958,7 +922,7 @@ private struct PaletteRow: View {
             case .folder: return "folder.badge.plus"
             case .file: return "doc.append"
             }
-        case .discoveredFeed, .feedSuggestion:
+        case .discoveredFeed:
             return "dot.radiowaves.up.forward"
         case .feedImport(let action):
             return action.icon
@@ -975,7 +939,6 @@ private struct PaletteRow: View {
         case .command(let command): return command.title
         case .target(let target): return target.title
         case .discoveredFeed(let found, _): return found.title ?? found.url
-        case .feedSuggestion(let site): return site.title ?? site.host
         case .feedImport(let action): return action.title
         case .newBrowser: return "New Browser"
         }
@@ -987,8 +950,6 @@ private struct PaletteRow: View {
             return [found.url, found.format, found.articles.map { "\($0) posts" }]
                 .compactMap { $0 }
                 .joined(separator: " · ")
-        case .feedSuggestion(let site):
-            return "\(site.host) · \(site.visits) \(site.visits == 1 ? "visit" : "visits")"
         case .feedImport(let action):
             return action.subtitle
         default:
@@ -1006,7 +967,6 @@ private struct PaletteRow: View {
         case .command(let command): return command.shortcut
         case .target(let target): return target.detail
         case .discoveredFeed(_, let subscribed): return subscribed ? "Added" : "Subscribe"
-        case .feedSuggestion: return "Subscribe"
         case .feedImport(let action): return action.actionLabel
         case .newBrowser: return "Action"
         }
@@ -1016,7 +976,7 @@ private struct PaletteRow: View {
         switch row {
         case .discoveredFeed(_, let subscribed):
             return subscribed ? PiperTheme.paperFaint : PiperTheme.brand
-        case .feedSuggestion, .feedImport:
+        case .feedImport:
             return PiperTheme.brand
         default:
             return PiperTheme.paperMuted

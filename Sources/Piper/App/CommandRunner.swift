@@ -309,18 +309,15 @@ private extension CommandRunner {
             openNewBrowser: { [weak self] in self?.desk.openBrowser() },
             folderNodes: { [weak self] in self?.desk.paper.allFolderNodes() ?? [] },
             moveTargets: { [weak self] query in self?.desk.paper.today.fileTargets(query: query) ?? [] },
-            feedSuggestions: { [weak self] in
-                guard let self else { return [] }
-                return Suggestion.sites(model.feeds.suggestions, feeds: model.feeds.feeds)
-            },
             isSubscribedFeed: { [weak self] url in
                 self?.model.feeds.subscription(url) != nil
             },
-            ignoreSuggestion: { [weak self] site in
-                if let feed = site.feedURL { self?.model.feeds.ignore(feed) }
-            },
             subscribeFeed: { [weak self] url, title, home in
                 guard let self else { return }
+                if model.feeds.activeSuggestions[url] != nil {
+                    desk.paper.today.subscribe(toSuggested: url)
+                    return
+                }
                 model.feeds.subscribe(url: url, title: title, home: home)
                 let label = title?.trimmingCharacters(in: .whitespacesAndNewlines)
                 let fallback = URL(string: url)?.host ?? url
@@ -334,13 +331,6 @@ private extension CommandRunner {
             },
             discoverFeeds: { address in
                 try await FeedDiscovery.find(address)
-            },
-            historyStatus: { [weak self] in
-                switch self?.model.siteScan.state {
-                case .scanning: return "Reading your browser history for sites with feeds…"
-                case .failed(let reason): return reason
-                case .idle, nil: return nil
-                }
             },
             submitPrompt: { [weak self] kind, query, selected in
                 self?.submitPrompt(kind: kind, query: query, selected: selected)

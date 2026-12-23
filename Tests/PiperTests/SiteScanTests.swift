@@ -323,6 +323,51 @@ final class SiteScanTests: XCTestCase {
         XCTAssertEqual(feeds.readPages(now: now).count, 1)
     }
 
+    // MARK: - Recently Read
+
+    func testANoAccessNoticeOffersPrivacySettings() async throws {
+        let file = library.appendingPathComponent("Safari/History.db")
+        try FileManager.default.setAttributes([.posixPermissions: 0o000], ofItemAtPath: file.path)
+        await runScan()
+        let notice = RecentNotice(scan: scan, feeds: feeds)
+        XCTAssertEqual(notice.title, "Piper cannot read Safari history")
+        XCTAssertEqual(notice.detail, "Safari needs Full Disk Access. The history stays on this Mac.")
+        XCTAssertEqual(notice.action, .privacySettings)
+        XCTAssertEqual(RecentNotice.summary(scan: scan, feeds: feeds), notice.title)
+    }
+
+    func testAnUnsupportedBrowserIsNamed() async throws {
+        scan = SiteScan(feeds: feeds, preferences: preferences, session: SiteStub.session(), library: library,
+                        defaultBrowser: { DefaultBrowser(name: "Ardia", isSupported: false) })
+        await runScan()
+        let notice = RecentNotice(scan: scan, feeds: feeds)
+        XCTAssertEqual(notice.title, "Piper cannot read Ardia history")
+        XCTAssertEqual(notice.detail, "Ardia is your default browser. Piper does not support its history.")
+    }
+
+    func testTheNoticeSaysThatHistoryIsOffOrThatAScanRuns() async throws {
+        let running = scan.scan(now: now)
+        XCTAssertEqual(RecentNotice(scan: scan, feeds: feeds).title, "Reading your history")
+        await running?.value
+        scan.usesHistory = false
+        XCTAssertEqual(RecentNotice(scan: scan, feeds: feeds).title, "Browser history is off")
+        XCTAssertEqual(RecentNotice(scan: scan, feeds: feeds).action, .useHistory)
+    }
+
+    func testAnEmptyLogCountsTheCheckedSites() async throws {
+        await runScan()
+        XCTAssertEqual(RecentNotice(scan: scan, feeds: feeds).title, "Nothing read this week")
+        XCTAssertEqual(RecentNotice.summary(scan: scan, feeds: feeds), "Last 7 days · Safari")
+
+        try visit("https://one.example/a", "A", daysAgo: 0)
+        try visit("https://two.example/a", "A", daysAgo: 0)
+        await runScan()
+        let notice = RecentNotice(scan: scan, feeds: feeds)
+        XCTAssertEqual(notice.title, "No sites with a feed this week")
+        XCTAssertEqual(notice.detail, "Piper checked 2 sites from the last 7 days. None of them offers a feed.")
+        XCTAssertEqual(notice.action, .addFeed)
+    }
+
     // MARK: - Helpers
 
     private func runScan(after seconds: TimeInterval = 0) async {

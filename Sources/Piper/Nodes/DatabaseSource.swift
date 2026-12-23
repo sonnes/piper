@@ -12,6 +12,8 @@ final class DatabaseSource {
     // MARK: - Properties
 
     static let todayArticleDays = 7
+    /// The most suggested posts in Unread of Today.
+    static let todaySuggestionLimit = 3
 
     private let notes: NotesStore
     private let feeds: FeedStore
@@ -55,11 +57,11 @@ final class DatabaseSource {
         }
     }
 
-    /// The count of rows of Today, without building the rows of the unread articles.
+    /// The count of rows of Today without the suggested posts, and without building the rows of the unread articles.
     func todayCount() -> Int {
         let open = openNodes()
         let unread = feeds.todayUnreadCount(days: Self.todayArticleDays, keeping: keptUnread(), excluding: open.articleIDs, now: now())
-        return open.reading.count + open.incomplete.count + unread
+        return open.reading.count { $0.site?.isSuggested != true } + open.incomplete.count + unread
     }
 
     /// Normalizes a note folder name into the `"Notes"` hierarchy.
@@ -86,6 +88,7 @@ extension DatabaseSource: NodeSource {
         case "feeds": return "Feeds"
         case "feeds/unread": return "Unread"
         case "feeds/favorites": return "Favorites"
+        case "feeds/recent": return "Recently Read"
         case "agents": return "Agents"
         default:
             if path.hasPrefix("notes/") {
@@ -146,6 +149,8 @@ extension DatabaseSource: NodeSource {
             return feedsRootChildren()
         case "feeds/unread":
             return unreadFeedChildren()
+        case "feeds/recent":
+            return recentChildren()
         case "agents":
             return agentChildren()
         default:
@@ -187,11 +192,15 @@ private extension DatabaseSource {
         let cutoff = now().addingTimeInterval(-Double(Self.todayArticleDays) * 86_400)
         let open = openNodes()
         let activeFeedIDs = Set(feeds.feeds.filter { $0.mode == .on }.map(\.id))
-        let unreadArticles = feeds.listArticles(.allUnread, keeping: keptUnread())
-            .filter { activeFeedIDs.contains($0.feedID) && $0.date >= cutoff && !open.articleIDs.contains($0.id) }
-            .sorted { $0.date > $1.date }
-            .map { articleNode($0, section: "Unread") }
-        return open.reading + open.incomplete + unreadArticles
+        let kept = keptUnread()
+        let subscribed = feeds.listArticles(.allUnread, keeping: kept)
+            .filter { activeFeedIDs.contains($0.feedID) && $0.date >= cutoff }
+        // An open suggested post keeps its place in the limit, so no other post takes it while it is read.
+        let suggested = feeds.suggestedPosts(days: Self.todayArticleDays, limit: Self.todaySuggestionLimit, keeping: kept, now: now())
+        let unread = (subscribed.map { articleNode($0, section: "Unread") } + suggested.map { suggestedNode($0, section: "Unread") })
+            .filter { node in !open.articleIDs.contains { node.id == .article($0) } }
+            .sorted { ($0.date ?? .distantPast) > ($1.date ?? .distantPast) }
+        return open.reading + open.incomplete + unread
     }
 
     /// The nodes of the open papers in Today: Current Reading, then Incomplete.
@@ -199,13 +208,16 @@ private extension DatabaseSource {
         var readingNodes: [Node] = []
         var incompleteNodes: [Node] = []
         var shownArticleIDs: Set<String> = []
+        let suggestions = feeds.activeSuggestions
 
         for item in openPapers() {
             switch item {
             case .article(let id):
                 if let article = feeds.article(id) {
                     shownArticleIDs.insert(id)
-                    readingNodes.append(articleNode(article, section: "Current Reading"))
+                    readingNodes.append(suggestions[article.feedID] == nil
+                        ? articleNode(article, section: "Current Reading")
+                        : suggestedNode(article, section: "Current Reading"))
                 }
             case .note(let id):
                 if let note = notes.note(id: id) {
@@ -303,7 +315,8 @@ private extension DatabaseSource {
 
         let smartRows = [
             Node(id: .feedsUnread, title: "Unread", kind: .folder, badgeCount: totalUnread),
-            Node(id: .feedsFavorites, title: "Favorites", kind: .folder, badgeCount: favoritesCount)
+            Node(id: .feedsFavorites, title: "Favorites", kind: .folder, badgeCount: favoritesCount),
+            Node(id: .feedsRecent, title: "Recently Read", kind: .folder)
         ]
 
         let feedRows = subscriptions
@@ -346,6 +359,35 @@ private extension DatabaseSource {
         }
     }
 
+    /// The pages of the last days by day, newest first. A page that is not in its feed opens in a browser paper.
+    func recentChildren() -> [Node] {
+        let currentDate = now()
+        let calendar = Calendar.current
+        let states = feeds.readPageArticleStates()
+        let suggestions = feeds.activeSuggestions
+        return feeds.readPages(now: currentDate).compactMap { page in
+            let kind: FileKind
+            let id: NodeID
+            let state = page.articleID.flatMap { states[$0] }
+            if let articleID = page.articleID, state != nil {
+                (id, kind) = (.article(articleID), .article(id: articleID))
+            } else {
+                guard let url = URL(string: "https://" + page.url) else { return nil }
+                (id, kind) = (.page(page.url), .page(url: url))
+            }
+            return Node(
+                id: id,
+                title: page.title,
+                subtitle: feeds.feed(page.feedID)?.title,
+                kind: .file(kind),
+                date: page.readAt,
+                state: state ?? .read,
+                section: DayGroup.day(of: page.readAt, now: currentDate, calendar: calendar),
+                site: NodeSite(feedID: page.feedID, isSuggested: suggestions[page.feedID] != nil)
+            )
+        }
+    }
+
     func agentChildren() -> [Node] {
         sessions.sessions
             .sorted { $0.updatedAt > $1.updatedAt }
@@ -380,6 +422,20 @@ private extension DatabaseSource {
 
     func articleNodes(_ articles: [Article], section: String?) -> [Node] {
         articles.sorted { $0.date > $1.date }.map { articleNode($0, section: section) }
+    }
+
+    /// The row of an article of a site that Piper suggests now.
+    func suggestedNode(_ article: Article, section: String) -> Node {
+        Node(
+            id: .article(article.id),
+            title: article.title,
+            subtitle: (feeds.feed(article.feedID)?.title).map { "\($0) · Not subscribed" },
+            kind: .file(.article(id: article.id)),
+            date: article.date,
+            state: article.state,
+            section: section,
+            site: NodeSite(feedID: article.feedID, isSuggested: true)
+        )
     }
 
     func articleNode(_ article: Article, section: String?) -> Node {

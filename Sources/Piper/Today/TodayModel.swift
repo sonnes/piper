@@ -247,6 +247,46 @@ final class TodayModel {
         offerUndo("Renamed to \(trimmed)")
     }
 
+    /// Subscribes to a suggested feed. Undo returns the suggestion.
+    func subscribe(toSuggested id: String) {
+        guard let feed = feeds.feed(id), !feed.isSubscribed else { return }
+        performSubscribe(id)
+        offerUndo("Subscribed to \(feed.title)")
+    }
+
+    /// Ignores the site of a suggested feed. Undo returns the feed, its articles, and its read pages.
+    func ignore(suggested id: String) {
+        guard let snapshot = feeds.snapshot(of: id), !snapshot.feed.isSubscribed else { return }
+        performIgnore(snapshot)
+        offerUndo("\(snapshot.feed.title) is ignored")
+    }
+
+    private func performSubscribe(_ id: String) {
+        feeds.subscribe(url: id, title: nil)
+        registerUndo { $0.performReturnToSuggestion(id) }
+    }
+
+    private func performReturnToSuggestion(_ id: String) {
+        feeds.returnToSuggestion(id)
+        registerUndo { $0.performSubscribe(id) }
+    }
+
+    private func performIgnore(_ snapshot: FeedSnapshot) {
+        feeds.ignore(snapshot.feed.id)
+        registerUndo { $0.performRestoreSuggestion(snapshot) }
+    }
+
+    private func performRestoreSuggestion(_ snapshot: FeedSnapshot) {
+        feeds.restore(snapshot)
+        registerUndo { $0.performIgnore(snapshot) }
+    }
+
+    private func registerUndo(_ action: @escaping @MainActor (TodayModel) -> Void) {
+        undoManager.beginUndoGrouping()
+        undoManager.registerUndo(withTarget: self) { today in action(today) }
+        undoManager.endUndoGrouping()
+    }
+
     /// Unsubscribes from `id`, saving any favorited articles as link notes in `Notes`
     /// and registering an undo group that restores the feed, its articles, its site, and `Notes`.
     func unsubscribe(feed id: String, now: Date = Date()) {

@@ -56,7 +56,7 @@ final class ViewerRegistry {
             return hasURL ? [.reader, .web, .editor] : [.editor]
         case .session:
             return [.chat]
-        case .browser:
+        case .browser, .page:
             return [.browser]
         case .disk(let url):
             let name = url.lastPathComponent

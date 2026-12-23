@@ -167,7 +167,8 @@ final class QAScripts: NSObject {
             }
             desk.open(.note(note.id))
         case "article":
-            guard let article = model.feeds.articles(.allUnread).first(where: { $0.title.hasPrefix(words) }) else {
+            let suggested = model.feeds.suggestedPosts(days: DatabaseSource.todayArticleDays, limit: DatabaseSource.todaySuggestionLimit)
+            guard let article = (model.feeds.articles(.allUnread) + suggested).first(where: { $0.title.hasPrefix(words) }) else {
                 return "error\nNo article starts with \(words)."
             }
             desk.open(.article(article.id))

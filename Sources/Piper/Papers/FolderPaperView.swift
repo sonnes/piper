@@ -52,7 +52,7 @@ struct FolderPaperView: View {
     var body: some View {
         // Each source reads the store it lists, so a change in one store leaves the other folders alone.
         let nodes = children()
-        let groups = Self.group(nodes)
+        let groups = Self.group(nodes, in: currentFolder)
         VStack(alignment: .leading, spacing: 0) {
             header
             if isDiskRoot {
@@ -60,6 +60,12 @@ struct FolderPaperView: View {
             }
             if supportsCapture {
                 composer
+            }
+            if currentFolder == .feedsRecent, !nodes.isEmpty {
+                Text(RecentNotice.summary(scan: model.siteScan, feeds: model.feeds))
+                    .font(PiperTheme.paperUI(.body))
+                    .foregroundStyle(PiperTheme.paperMuted)
+                    .padding(Metrics.summaryPadding)
             }
             if showsFetchStrip {
                 FetchStrip(feeds: model.feeds, favicons: model.favicons)
@@ -75,9 +81,11 @@ struct FolderPaperView: View {
             paper.selectedNode = nil
             composing = true
         }
-        .onChange(of: currentFolder) { _, _ in
+        .onChange(of: currentFolder) { _, folder in
             composing = false
             paper.listKeys = keys(for: nodes)
+            // The user may have given access since the scan failed.
+            if folder == .feedsRecent, case .failed = model.siteScan.state { model.siteScan.scan() }
         }
         .onChange(of: nodes.map(\.id)) { _, _ in
             paper.listKeys = keys(for: nodes)
@@ -143,7 +151,7 @@ struct FolderPaperView: View {
                     .monospacedDigit()
                     .fixedSize()
             }
-            if tier != .bare, currentFolder == .feeds {
+            if tier != .bare, currentFolder == .feeds || currentFolder == .feedsRecent {
                 RowAction(symbol: "plus", title: Command.addFeed.title, tint: PiperTheme.brand) {
                     desk?.commands?.perform(.addFeed)
                 }
@@ -249,6 +257,11 @@ struct FolderPaperView: View {
                 Button("Refresh All Feeds") { model.feeds.refreshAll() }
                 Button(Command.markAllAsRead.title) { paper.markAllRead() }
                     .disabled(!paper.listHasUnread)
+            }
+            if currentFolder == .feedsRecent {
+                Divider()
+                Button("Scan Again") { model.siteScan.scan() }
+                    .disabled(!model.siteScan.usesHistory || model.siteScan.state == .scanning)
             }
             if currentFolder == .feeds {
                 Divider()
@@ -479,19 +492,33 @@ struct FolderPaperView: View {
 
     // MARK: - List
 
+    /// The identity of a row. A lazy stack keeps the old content of a row that moves to another section or
+    /// folder under the same ID, so a row there is a new row.
+    private struct RowID: Hashable {
+        let folder: NodeID
+        let section: String?
+        let node: NodeID
+    }
+
+    private struct Row: Identifiable {
+        let id: RowID
+        let node: Node
+    }
+
     private struct NodeGroup: Identifiable {
         let id: String
         let title: String?
-        let nodes: [Node]
+        var rows: [Row]
     }
 
-    private static func group(_ nodes: [Node]) -> [NodeGroup] {
+    private static func group(_ nodes: [Node], in folder: NodeID) -> [NodeGroup] {
         var groups: [NodeGroup] = []
         for node in nodes {
+            let row = Row(id: RowID(folder: folder, section: node.section, node: node.id), node: node)
             if let last = groups.last, last.title == node.section {
-                groups[groups.count - 1] = NodeGroup(id: last.id, title: last.title, nodes: last.nodes + [node])
+                groups[groups.count - 1].rows.append(row)
             } else {
-                groups.append(NodeGroup(id: "group-\(groups.count)-\(node.section ?? "")", title: node.section, nodes: [node]))
+                groups.append(NodeGroup(id: "group-\(groups.count)-\(node.section ?? "")", title: node.section, rows: [row]))
             }
         }
         return groups
@@ -504,16 +531,12 @@ struct FolderPaperView: View {
                     ForEach(groups) { group in
                         if let title = group.title {
                             Section {
-                                ForEach(group.nodes) { node in
-                                    row(for: node).id(node.id)
-                                }
+                                ForEach(group.rows) { row(for: $0.node) }
                             } header: {
                                 PaperGroupHeader(title: title)
                             }
                         } else {
-                            ForEach(group.nodes) { node in
-                                row(for: node).id(node.id)
-                            }
+                            ForEach(group.rows) { row(for: $0.node) }
                         }
                     }
                 }
@@ -523,7 +546,7 @@ struct FolderPaperView: View {
                 if nodes.isEmpty { emptyState }
             }
             .onChange(of: paper.selectedNode) { _, id in
-                if let id { proxy.scrollTo(id) }
+                if let row = groups.lazy.flatMap(\.rows).first(where: { $0.node.id == id }) { proxy.scrollTo(row.id) }
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -543,6 +566,10 @@ struct FolderPaperView: View {
             case .feeds:
                 PaperEmpty(symbol: "dot.radiowaves.up.forward", title: "No Feeds Yet",
                            detail: "Click + above or press Shift-Command-N to subscribe or import OPML.")
+            case .feedsRecent:
+                let notice = RecentNotice(scan: model.siteScan, feeds: model.feeds)
+                PaperEmpty(symbol: notice.symbol, title: notice.title, detail: notice.detail,
+                           action: notice.action.map { action in RowOffer(title: action.rawValue) { perform(action) } })
             case .feedsUnread:
                 PaperEmpty(symbol: "checkmark.circle", title: "All Caught Up", detail: "No unread articles.")
             case .agents:
@@ -553,14 +580,34 @@ struct FolderPaperView: View {
         }
     }
 
+    private func perform(_ action: RecentNotice.Action) {
+        switch action {
+        case .privacySettings: FeedsSettings.openPrivacySettings()
+        case .useHistory: model.siteScan.usesHistory = true
+        case .addFeed: desk?.commands?.perform(.addFeed)
+        }
+    }
+
+    /// Subscribe and Ignore, for a row of a site that Piper suggests.
+    private func offers(for node: Node) -> [RowOffer] {
+        guard let site = node.site, site.isSuggested, let feed = model.feeds.feed(site.feedID) else { return [] }
+        return [
+            RowOffer(title: "Subscribe") { paper.subscribe(toSuggested: feed.id) },
+            RowOffer(title: "Ignore \(feed.title)") { paper.today.ignore(suggested: feed.id) }
+        ]
+    }
+
     private func row(for node: Node) -> some View {
         let selected = paper.selectedNode == node.id
         let item = paperItem(for: node)
         let feed = node.id.feedID.flatMap(model.feeds.feed)
         let isMutedFeed = feed?.mode == .off
         let hasFeedError = feed?.error?.isEmpty == false
+        let offers = offers(for: node)
+        // Unread of Today always shows Subscribe. A row that is on the desk says so in its place.
+        let pinned = currentFolder == .today && item.map { marks?.isOpen($0) == true } != true ? offers.first : nil
         return PaperRow(item: item, selected: selected, actionsOnSelection: marks?.feedFocused == true,
-                        hasActions: Self.hasHoverActions(node), time: trailingText(for: node), action: {
+                        hasActions: Self.hasHoverActions(node), pinned: pinned, offers: offers, time: trailingText(for: node), action: {
             composing = false
             window()?.makeFirstResponder(nil)
             paper.open(node)
@@ -598,11 +645,24 @@ struct FolderPaperView: View {
                 }
             }
         } actions: {
-            hoverActions(for: node)
+            if let subscribe = offers.first, let ignore = offers.last {
+                offerActions(subscribe: pinned == nil ? subscribe : nil, ignore: ignore)
+            } else {
+                hoverActions(for: node)
+            }
         }
         .contextMenu {
+            if !offers.isEmpty {
+                ForEach(offers, id: \.title) { offer in Button(offer.title, action: offer.run) }
+                Divider()
+            }
             contextMenu(for: node)
         }
+    }
+
+    @ViewBuilder private func offerActions(subscribe: RowOffer?, ignore: RowOffer) -> some View {
+        RowAction(symbol: "eye.slash", title: ignore.title, action: ignore.run)
+        if let subscribe { PillButton(title: subscribe.title, quiet: true, action: subscribe.run) }
     }
 
     private func paperItem(for node: Node) -> PaperItem? {
@@ -612,6 +672,7 @@ struct FolderPaperView: View {
         case .note(let id, _): return .note(id)
         case .session(let id): return UUID(uuidString: id).map(PaperItem.session)
         case .browser(let id): return .browser(id: id, initialURL: nil)
+        case .page(let url): return paper.openPaper(ofPage: url)
         case .disk:
             guard case .disk(let root, let relative) = node.id,
                   model.library.isActive(root),
@@ -621,7 +682,8 @@ struct FolderPaperView: View {
     }
 
     private func trailingText(for node: Node) -> String {
-        if node.isFolder { return "" }
+        // The group of Recently Read gives the day.
+        if node.isFolder || currentFolder == .feedsRecent { return "" }
         guard let date = node.date else { return "" }
         return RowTime.text(date)
     }
@@ -637,6 +699,10 @@ struct FolderPaperView: View {
                 Image(systemName: "star")
                     .font(.system(size: Metrics.symbolGlyph))
                     .foregroundStyle(PiperTheme.star)
+            } else if node.id == .feedsRecent {
+                Image(systemName: "clock")
+                    .font(.system(size: Metrics.symbolGlyph))
+                    .foregroundStyle(PiperTheme.brand)
             } else if let feedID = node.id.feedID, let feed = model.feeds.feed(feedID) {
                 SiteIcon(favicons: model.favicons, host: feed.host, title: feed.title)
                     .opacity(feed.mode == .off ? Metrics.mutedFeedOpacity : 1)
@@ -652,6 +718,10 @@ struct FolderPaperView: View {
             }
         case .file(let kind):
             switch kind {
+            case _ where node.site != nil:
+                if let feed = node.site.flatMap({ model.feeds.feed($0.feedID) }) {
+                    SiteIcon(favicons: model.favicons, host: feed.host, title: feed.title)
+                }
             case .article:
                 switch node.state ?? .unread {
                 case .unread:
@@ -683,7 +753,7 @@ struct FolderPaperView: View {
                 Image(systemName: "sparkles")
                     .font(.system(size: Metrics.symbolGlyph))
                     .foregroundStyle(node.state == .unread ? PiperTheme.brand : PiperTheme.paperFaint)
-            case .browser:
+            case .browser, .page:
                 Image(systemName: "globe")
                     .font(.system(size: Metrics.symbolGlyph))
                     .foregroundStyle(PiperTheme.paperMuted)
@@ -696,6 +766,7 @@ struct FolderPaperView: View {
         guard case .file(let kind) = node.kind else { return false }
         switch kind {
         case .article, .note, .disk: return true
+        case .page: return node.site?.isSuggested == true
         case .session, .browser: return false
         }
     }
@@ -736,7 +807,7 @@ struct FolderPaperView: View {
                 RowAction(symbol: "paperplane", title: "Send to Agent") {
                     model.agents.openDraft(text: url.path + "\n\n", folder: model.library.agentFolder)
                 }
-            case .session, .browser:
+            case .session, .browser, .page:
                 EmptyView()
             }
         }
@@ -838,6 +909,10 @@ struct FolderPaperView: View {
                 }
             case .browser(let id):
                 Button("Open Browser") { desk?.open(.browser(id: id, initialURL: nil)) }
+            case .page(let url):
+                Button("Open") { paper.open(node) }
+                Button("Open in Browser") { model.articleActions.openURL(url) }
+                Button("Copy Link") { model.messages.copy(url.absoluteString) }
             }
         }
     }
@@ -917,7 +992,7 @@ struct FolderPaperView: View {
         guard case .file(let kind) = node.kind else { return false }
         switch kind {
         case .note, .article, .disk: return true
-        case .session, .browser: return false
+        case .session, .browser, .page: return false
         }
     }
 }
@@ -987,6 +1062,7 @@ extension FolderPaperView {
     enum Metrics {
         static let titleMinimumScale: CGFloat = 0.7
         static let headerPadding = EdgeInsets(top: 24, leading: 28, bottom: 4, trailing: 20)
+        static let summaryPadding = EdgeInsets(top: 0, leading: 28, bottom: 6, trailing: 28)
         static let headerSpacing: CGFloat = 10
         static let headerGap: CGFloat = 8
         /// The narrowest header row of each tier. See `FolderHeaderTier`.

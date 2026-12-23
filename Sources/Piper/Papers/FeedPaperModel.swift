@@ -367,6 +367,8 @@ final class FeedPaperModel {
             }
         case .browser(let id):
             model.papers.open(.browser(id: id, initialURL: nil))
+        case .page(let url):
+            model.papers.open(openPaper(ofPage: url) ?? .browser(id: UUID(), initialURL: url))
         case .disk(let url):
             if case .disk(let root, let relative) = nodeID {
                 if !model.library.isActive(root) {
@@ -382,6 +384,24 @@ final class FeedPaperModel {
                     NSWorkspace.shared.open(url)
                 }
             }
+        }
+    }
+
+    /// The browser paper on the desk that opened with a page of Recently Read.
+    func openPaper(ofPage url: URL) -> PaperItem? {
+        marks.open.first { item in
+            if case .browser(_, let initialURL) = item { return initialURL == url }
+            return false
+        }
+    }
+
+    /// Subscribes to a suggested feed with Undo. If its site has several feeds, opens the Add Feed prompt, which lists them.
+    func subscribe(toSuggested feedID: String) {
+        guard let site = model.feeds.activeSuggestions[feedID] else { return }
+        if site.feedCount > 1 {
+            promptAddFeed(site.host)
+        } else {
+            today.subscribe(toSuggested: feedID)
         }
     }
 
@@ -538,7 +558,8 @@ final class FeedPaperModel {
             Node(id: .notes, title: "Notes", kind: .folder),
             Node(id: .favorites, title: "Favorites", kind: .folder),
             Node(id: .feeds, title: "Feeds", kind: .folder),
-            Node(id: .feedsUnread, title: "Unread", subtitle: "Feeds", kind: .folder)
+            Node(id: .feedsUnread, title: "Unread", subtitle: "Feeds", kind: .folder),
+            Node(id: .feedsRecent, title: "Recently Read", subtitle: "Feeds", kind: .folder)
         ]
         if !model.agents.runner.sessions.isEmpty {
             result.append(Node(id: .agents, title: "Agents", kind: .folder))

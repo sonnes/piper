@@ -29,6 +29,7 @@ struct ReaderPaper: View {
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
                 .opacity(layout.focused ? 1 : Metrics.restOpacity)
             if shortNote != nil { noteFoot }
+            subscribeBar
         }
         .background(PiperTheme.paper)
         // The title bar is hidden, so the header starts at the top edge.
@@ -87,6 +88,37 @@ struct ReaderPaper: View {
             PiperTheme.paperRule.frame(height: PaperRowMetrics.separatorHeight)
                 .padding(.horizontal, Metrics.noteFootPadding.leading)
         }
+    }
+
+    /// Offers the feed of an open article of a site that Piper suggests.
+    @ViewBuilder private var subscribeBar: some View {
+        if case .article(let id) = item, let feedID = model.feeds.article(id)?.feedID,
+           model.feeds.activeSuggestions[feedID] != nil, let feed = model.feeds.feed(feedID) {
+            HStack(spacing: Metrics.subscribeSpacing) {
+                VStack(alignment: .leading, spacing: 0) {
+                    Text(Self.readLine(count: model.feeds.readPages().count { $0.feedID == feedID }, title: feed.title))
+                        .font(PiperTheme.paperUI(.body, weight: .semibold))
+                        .foregroundStyle(PiperTheme.paperInk)
+                    Text(FeedStats.rate(FeedStats.compute(feeds: [feed], counts: model.feeds.articleCounts(days: FeedStats.days))[feedID]))
+                        .font(PiperTheme.paperUI(.body))
+                        .foregroundStyle(PiperTheme.paperMuted)
+                }
+                .lineLimit(1)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .accessibilityElement(children: .combine)
+                PillButton(title: "Subscribe") { desk?.paper.subscribe(toSuggested: feedID) }
+            }
+            .padding(Metrics.subscribePadding)
+            .background(PiperTheme.paperTint, in: RoundedRectangle(cornerRadius: PaperRowMetrics.rowRadius, style: .continuous))
+            .padding(Metrics.subscribeMargin)
+            .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { layout.footHeight = $0 }
+            .onDisappear { layout.footHeight = 0 }
+        }
+    }
+
+    /// The first line of the Subscribe bar. A site can have visits and no page with a path.
+    static func readLine(count: Int, title: String) -> String {
+        count == 0 ? "You visited \(title) this week" : "You read \(count) from \(title) this week"
     }
 
     // MARK: - Header
@@ -617,6 +649,10 @@ extension ReaderPaper {
         static let browserHeaderPadding = EdgeInsets(top: 10, leading: 16, bottom: 10, trailing: 16)
         static let noteFootPadding = EdgeInsets(top: 10, leading: 28, bottom: 14, trailing: 20)
         static let footSpacing: CGFloat = 8
+        /// The Subscribe bar under the text of an article.
+        static let subscribeSpacing: CGFloat = 12
+        static let subscribePadding = EdgeInsets(top: 12, leading: 14, bottom: 12, trailing: 14)
+        static let subscribeMargin = EdgeInsets(top: 8, leading: 20, bottom: 16, trailing: 20)
         static let headerSpacing: CGFloat = 8
         static let navSpacing: CGFloat = 2
         static let toolbarButton: CGFloat = 30

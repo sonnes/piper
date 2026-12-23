@@ -263,6 +263,19 @@ public final class FeedStore {
         }
     }
 
+    /// The posts that Today suggests, newest first and without their bodies: the newest unread post, or
+    /// post of `keeping`, from `days` before now, of each site that Piper suggests now.
+    public func suggestedPosts(days: Int, limit: Int, keeping: Set<String> = [], now: Date = Date()) -> [Article] {
+        _ = revision
+        let active = activeSuggestions
+        guard !active.isEmpty else { return [] }
+        let since = now.addingTimeInterval(-Double(days) * 86_400)
+        var sites: Set<String> = []
+        return Array(read([]) { try $0.suggestedArticleList(since: since, keeping: keeping).map(Article.init) }
+            .filter { active[$0.feedID] != nil && sites.insert($0.feedID).inserted }
+            .prefix(limit))
+    }
+
     /// The articles of the subscriptions, On and Off.
     private func withoutSuggestions(_ articles: [Article]) -> [Article] {
         let suggested = Set(suggestedFeeds.map(\.id))
@@ -402,6 +415,12 @@ public final class FeedStore {
         _ = revision
         let since = now.addingTimeInterval(-Double(ReadPage.keepDays) * 86_400)
         return read([]) { try $0.readPages(since: since).map(ReadPage.init) }
+    }
+
+    /// The state of the article of each read page, by article ID. An article that left its feed is not in it.
+    public func readPageArticleStates() -> [String: ArticleState] {
+        _ = revision
+        return read([:]) { try $0.readPageArticleStates() }
     }
 
     /// Puts `pages` in place of the stored pages, and marks the unread articles of `readArticleIDs` as read.

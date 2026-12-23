@@ -100,10 +100,8 @@ final class CommandPalettePromptTests: XCTestCase {
         XCTAssertTrue(empty.folders.contains { $0.id == "action:new-browser" })
     }
 
-    func testAddFeedListsSuggestionsAndImportsWhenEmptyAndDiscoveredFeedsWhenQuerying() {
-        let suggestion = Suggestion(host: "jvns.ca", feedURL: "https://jvns.ca/atom.xml", title: "Julia Evans", visits: 9, score: 12)
-        let empty = PaletteResults.addFeed("", discovered: [], suggestions: [suggestion]) { _ in false }
-        XCTAssertEqual(empty.suggestions.map(\.id), ["suggestion:jvns.ca"])
+    func testAddFeedListsImportsWhenEmptyAndDiscoveredFeedsWhenQuerying() {
+        let empty = PaletteResults.addFeed("", discovered: []) { _ in false }
         XCTAssertEqual(empty.imports.map(\.id), ["import:netNewsWire", "import:opmlFile"])
         XCTAssertTrue(empty.discovered.isEmpty)
 
@@ -111,10 +109,9 @@ final class CommandPalettePromptTests: XCTestCase {
             FeedDiscovery.Found(url: "https://jvns.ca/atom.xml", title: "Julia Evans", format: "Atom", articles: 20),
             FeedDiscovery.Found(url: "https://jvns.ca/til/feed.xml", title: "TIL", format: "RSS", articles: 10)
         ]
-        let queried = PaletteResults.addFeed("jvns.ca", discovered: found, suggestions: [suggestion]) {
+        let queried = PaletteResults.addFeed("jvns.ca", discovered: found) {
             $0 == "https://jvns.ca/atom.xml"
         }
-        XCTAssertTrue(queried.suggestions.isEmpty)
         XCTAssertTrue(queried.imports.isEmpty)
         XCTAssertEqual(queried.discovered.map(\.id), ["discovered:https://jvns.ca/atom.xml", "discovered:https://jvns.ca/til/feed.xml"])
         if case .discoveredFeed(_, let subscribed) = queried.discovered.first {

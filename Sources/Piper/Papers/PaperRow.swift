@@ -1,6 +1,12 @@
 import AppKit
 import SwiftUI
 
+/// An action that a row offers for its site, such as Subscribe.
+struct RowOffer {
+    let title: String
+    let run: () -> Void
+}
+
 /// One row of a list on the feed paper: a mark, the text, and a time.
 ///
 /// The rows follow Mail and Reminders. A hairline that starts at the text
@@ -22,6 +28,10 @@ struct PaperRow<Mark: View, Content: View, Actions: View>: View {
     var actionsOnSelection = false
     /// False when the actions draw no button for this row, so the time stays and no empty capsule shows.
     var hasActions = true
+    /// A button that always shows, in place of the time.
+    var pinned: RowOffer?
+    /// The offers of the row, which VoiceOver also reaches while the buttons do not show.
+    var offers: [RowOffer] = []
     let time: String
     let action: () -> Void
     @ViewBuilder let mark: () -> Mark
@@ -73,28 +83,46 @@ struct PaperRow<Mark: View, Content: View, Actions: View>: View {
             content()
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .environment(\.rowLifted, lifted)
-            timeLabel.opacity(actionsShown ? 0 : 1)
+            if let pinned {
+                // Keeps the room of the button, which lies over the row to be its own element for VoiceOver.
+                PillButton(title: pinned.title, quiet: true, action: {}).hidden()
+            } else {
+                timeLabel.opacity(actionsShown ? 0 : 1)
+            }
         }
         .accessibilityElement(children: .combine)
         .accessibilityAddTraits(selected ? [.isButton, .isSelected] : .isButton)
         .accessibilityValue(lifted ? "On the desk" : "")
         .accessibilityAction(.default, action)
+        .accessibilityActions {
+            ForEach(offers, id: \.title) { offer in
+                Button(offer.title, action: offer.run)
+            }
+        }
         .overlay(alignment: .topTrailing) {
-            if actionsShown {
-                HStack(spacing: Metrics.rowActionSpacing) { actions() }
-                    .frame(minHeight: Metrics.rowLineHeight)
-                    .padding(.horizontal, Metrics.actionsInset)
-                    // The paper under the fill keeps the text under the actions out of sight.
-                    .background {
-                        Capsule().fill(PiperTheme.paper)
-                            .overlay(Capsule().fill(PiperTheme.rowFill(selected: selected, focused: marks?.feedFocused == true,
-                                                                       hovered: hovered)))
-                    }
-                    .shadow(color: PiperTheme.barSoftShadow, radius: Metrics.actionsShadow)
-                    .transition(.opacity)
+            HStack(spacing: Metrics.rowActionSpacing) {
+                if actionsShown { floatingActions }
+                if let pinned {
+                    PillButton(title: pinned.title, quiet: true, action: pinned.run)
+                        .frame(minHeight: Metrics.rowLineHeight)
+                }
             }
         }
         .padding(Metrics.listRowPadding)
+    }
+
+    private var floatingActions: some View {
+        HStack(spacing: Metrics.rowActionSpacing) { actions() }
+            .frame(minHeight: Metrics.rowLineHeight)
+            .padding(.horizontal, Metrics.actionsInset)
+            // The paper under the fill keeps the text under the actions out of sight.
+            .background {
+                Capsule().fill(PiperTheme.paper)
+                    .overlay(Capsule().fill(PiperTheme.rowFill(selected: selected, focused: marks?.feedFocused == true,
+                                                               hovered: hovered)))
+            }
+            .shadow(color: PiperTheme.barSoftShadow, radius: Metrics.actionsShadow)
+            .transition(.opacity)
     }
 
     private var decorated: some View {
@@ -187,6 +215,28 @@ struct RowAction: View {
         .onHover { hovered = $0 }
         .help(title)
         .accessibilityLabel(title)
+    }
+}
+
+/// A capsule button with a title, such as Subscribe.
+struct PillButton: View {
+    let title: String
+    /// True for a tinted fill, on a row. False for the indigo fill of a main action.
+    var quiet = false
+    let action: () -> Void
+
+    var body: some View {
+        Button(action: action) {
+            Text(title)
+                .font(PiperTheme.paperUI(.body, weight: .semibold))
+                .foregroundStyle(quiet ? PiperTheme.brand : PiperTheme.onAccent)
+                .lineLimit(1)
+                .fixedSize()
+                .padding(PaperRowMetrics.pillPadding)
+                .background(quiet ? PiperTheme.rowSelection : PiperTheme.indigo, in: Capsule())
+                .contentShape(Capsule())
+        }
+        .buttonStyle(PressStyle())
     }
 }
 
@@ -320,11 +370,12 @@ extension EnvironmentValues {
     @Entry var rowLifted = false
 }
 
-/// The empty state of a list, as in the Apple apps: a symbol, a title, and one line.
+/// The empty state of a list, as in the Apple apps: a symbol, a title, one line, and a button if it has an action.
 struct PaperEmpty: View {
     var symbol = "tray"
     let title: String
     var detail: String?
+    var action: RowOffer?
 
     var body: some View {
         VStack(spacing: PaperRowMetrics.emptySpacing) {
@@ -337,11 +388,15 @@ struct PaperEmpty: View {
             if let detail {
                 Text(detail).font(PiperTheme.paperUI(.body)).foregroundStyle(PiperTheme.paperFaint)
             }
+            if let action {
+                PillButton(title: action.title, action: action.run)
+                    .padding(.top, PaperRowMetrics.emptyActionGap)
+            }
         }
         .multilineTextAlignment(.center)
         .padding(PaperRowMetrics.emptyPadding)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .allowsHitTesting(false)
+        .allowsHitTesting(action != nil)
     }
 }
 
@@ -400,11 +455,14 @@ enum PaperRowMetrics {
     static let rowActionSize: CGFloat = 28
     static let rowActionGlyph: CGFloat = 14
     static let rowActionSpacing: CGFloat = 2
+    static let pillPadding = EdgeInsets(top: 3, leading: 12, bottom: 3, trailing: 12)
     /// An empty list: a symbol over one line.
     static let emptySymbol: CGFloat = 34
     static let emptySpacing: CGFloat = 6
     /// The extra space under the symbol.
     static let emptySymbolGap: CGFloat = 6
+    /// The extra space over the button.
+    static let emptyActionGap: CGFloat = 8
     static let emptyPadding: CGFloat = 24
     /// The notes under a row: the last two, then a count of the others.
     static let rowNoteLimit = 2

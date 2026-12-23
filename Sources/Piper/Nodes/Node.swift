@@ -14,6 +14,7 @@ enum NodeID: Hashable, Codable, Sendable {
     static let feeds = NodeID.virtual("feeds")
     static let feedsUnread = NodeID.virtual("feeds/unread")
     static let feedsFavorites = NodeID.virtual("feeds/favorites")
+    static let feedsRecent = NodeID.virtual("feeds/recent")
     static let agents = NodeID.virtual("agents")
 
     static func noteFolder(_ folder: String) -> NodeID {
@@ -35,6 +36,11 @@ enum NodeID: Hashable, Codable, Sendable {
 
     static func article(_ id: String) -> NodeID {
         .virtual("article/" + id)
+    }
+
+    /// A page of the browser history that is not in its feed, by its host and path.
+    static func page(_ url: String) -> NodeID {
+        .virtual("page/" + url)
     }
 
     static func session(_ id: String) -> NodeID {
@@ -66,7 +72,8 @@ enum NodeID: Hashable, Codable, Sendable {
         guard case .virtual(let path) = self,
               path.hasPrefix("feeds/"),
               path != "feeds/unread",
-              path != "feeds/favorites" else { return nil }
+              path != "feeds/favorites",
+              path != "feeds/recent" else { return nil }
         return String(path.dropFirst("feeds/".count))
     }
 
@@ -84,6 +91,15 @@ enum FileKind: Hashable, Sendable {
     case session(id: String)
     case disk(url: URL)
     case browser(id: UUID)
+    /// A web page that opens on a new browser paper.
+    case page(url: URL)
+}
+
+/// The site of a row that shows the site icon as its mark.
+struct NodeSite: Hashable, Sendable {
+    let feedID: String
+    /// True for a site that Piper suggests now. Its row offers Subscribe and Ignore.
+    let isSuggested: Bool
 }
 
 /// Whether a node is a navigable folder or an openable file.
@@ -102,6 +118,8 @@ struct Node: Identifiable, Hashable, Sendable {
     let state: ArticleState?
     let badgeCount: Int?
     let section: String?
+    /// Set when the row shows the icon of a site in place of its other mark.
+    let site: NodeSite?
 
     init(
         id: NodeID,
@@ -111,7 +129,8 @@ struct Node: Identifiable, Hashable, Sendable {
         date: Date? = nil,
         state: ArticleState? = nil,
         badgeCount: Int? = nil,
-        section: String? = nil
+        section: String? = nil,
+        site: NodeSite? = nil
     ) {
         self.id = id
         self.title = title
@@ -121,6 +140,7 @@ struct Node: Identifiable, Hashable, Sendable {
         self.state = state
         self.badgeCount = badgeCount
         self.section = section
+        self.site = site
     }
 
     var isFolder: Bool {

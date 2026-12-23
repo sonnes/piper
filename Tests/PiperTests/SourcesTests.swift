@@ -27,19 +27,6 @@ final class SourcesTests: XCTestCase {
         XCTAssertEqual(FeedStats.rate(nil), "No posts in 4 weeks")
     }
 
-    func testSitesYouReadOftenLeaveOutAddedIgnoredAndFeedlessSites() {
-        let feeds = [Feed(id: "https://lattice.example/feed", title: "Lattice Notes", home: "https://www.lattice.example")]
-        let suggestions = [
-            Suggestion(host: "portlog.example", feedURL: "https://portlog.example/rss", title: "Portlog", visits: 12, score: 9),
-            Suggestion(host: "tidewater.example", feedURL: "https://tidewater.example/feed", title: nil, visits: 7, score: 12),
-            Suggestion(host: "lattice.example", feedURL: "https://lattice.example/atom", title: nil, visits: 30, score: 40),
-            Suggestion(host: "nofeed.example", feedURL: nil, title: nil, visits: 50, score: 50),
-            Suggestion(host: "quiet.example", feedURL: "https://quiet.example/feed", title: nil, visits: 3, score: 2, ignored: true),
-        ]
-        XCTAssertEqual(Suggestion.sites(suggestions, feeds: feeds).map(\.host), ["tidewater.example", "portlog.example"])
-        XCTAssertEqual(Suggestion.sites(suggestions, feeds: feeds, limit: 1).map(\.host), ["tidewater.example"])
-    }
-
     func testOPMLExportAndImportRoundTripsFeedsAndFolders() throws {
         let original = [
             Feed(id: "https://alpha.example/feed.xml", folder: "Tech & Code", title: "Alpha & Beta", home: "https://alpha.example"),
@@ -148,6 +135,88 @@ final class SourcesTests: XCTestCase {
         today.unsubscribe(feed: "s")
         today.setFeedInToday(true, feed: "s")
         XCTAssertEqual(model.feeds.feed("s")?.mode, .suggested)
+    }
+
+    func testSubscribeToASuggestionAndIgnoreHaveUndo() throws {
+        let model = try modelWithSuggestion(feedCount: 1)
+        let paper = FeedPaperModel(model: model, defaults: temporaryDefaults())
+        let page = ReadPage(url: "s.example/a", feedID: "https://s.example/feed", articleID: "a", title: "A", readAt: Date())
+        model.feeds.replaceReadPages([page], readArticleIDs: ["a"])
+        let pages = model.feeds.readPages()
+
+        paper.subscribe(toSuggested: page.feedID)
+        XCTAssertEqual(model.feeds.feed(page.feedID)?.mode, .on)
+        XCTAssertEqual(paper.today.undo?.message, "Subscribed to Slow Rivers")
+        paper.today.runUndo()
+        XCTAssertEqual(model.feeds.feed(page.feedID)?.mode, .suggested)
+        XCTAssertNotNil(model.feeds.activeSuggestions[page.feedID])
+
+        paper.today.ignore(suggested: page.feedID)
+        XCTAssertNil(model.feeds.feed(page.feedID))
+        XCTAssertTrue(model.feeds.readPages().isEmpty)
+        XCTAssertEqual(paper.today.undo?.message, "Slow Rivers is ignored")
+        paper.today.runUndo()
+        XCTAssertNotNil(model.feeds.activeSuggestions[page.feedID])
+        XCTAssertEqual(model.feeds.readPages(), pages)
+        XCTAssertEqual(model.feeds.article("a")?.state, .read)
+    }
+
+    func testASiteWithSeveralFeedsOpensAddFeed() throws {
+        let model = try modelWithSuggestion(feedCount: 3)
+        let paper = FeedPaperModel(model: model, defaults: temporaryDefaults())
+        var address: String?
+        paper.promptAddFeed = { address = $0 }
+
+        paper.subscribe(toSuggested: "https://s.example/feed")
+        XCTAssertEqual(address, "s.example")
+        XCTAssertEqual(model.feeds.feed("https://s.example/feed")?.mode, .suggested)
+        XCTAssertNil(paper.today.undo)
+    }
+
+    func testMarkAllAsReadLeavesSuggestedPostsAndGoToFileListsRecentlyRead() throws {
+        let model = try modelWithSuggestion(feedCount: 1)
+        let paper = FeedPaperModel(model: model, defaults: temporaryDefaults())
+        XCTAssertEqual(paper.router.children(of: .today).map(\.id), [.article("a")])
+        XCTAssertEqual(paper.count(of: .today), 0)
+        XCTAssertEqual(paper.count(of: .feeds), 0)
+
+        for folder in [NodeID.today, .feeds, .feedsUnread] { paper.markAllRead(in: folder) }
+        XCTAssertEqual(model.feeds.article("a")?.state, .unread)
+
+        XCTAssertTrue(paper.allFolderNodes().contains { $0.id == .feedsRecent && $0.title == "Recently Read" })
+        XCTAssertEqual(paper.router.tab(for: .feedsRecent), .feeds)
+        XCTAssertEqual(paper.router.parent(of: .feedsRecent), .feeds)
+        paper.openFolder(.feedsRecent)
+        XCTAssertFalse(paper.showsFeedList)
+    }
+
+    func testAPageOpensOneBrowserPaper() throws {
+        let model = try modelWithSuggestion(feedCount: 1)
+        let paper = FeedPaperModel(model: model, defaults: temporaryDefaults())
+        let url = try XCTUnwrap(URL(string: "https://s.example/old"))
+        var opened: [PaperItem] = []
+        model.papers.handler = { item in
+            opened.append(item)
+            paper.marks.open.insert(item)
+        }
+
+        paper.openFile(.page(url: url))
+        paper.openFile(.page(url: url))
+        XCTAssertEqual(opened.count, 2)
+        XCTAssertEqual(Set(opened).count, 1)
+        guard case .browser(_, url) = opened[0] else { return XCTFail("\(opened)") }
+    }
+
+    /// A model with one suggested site, which has one unread post.
+    private func modelWithSuggestion(feedCount: Int) throws -> AppModel {
+        let model = AppModel(database: try PiperDatabase(url: root.appendingPathComponent("piper.sqlite")),
+                             wikiPath: root.path, preferences: temporaryDefaults())
+        let id = "https://s.example/feed"
+        let feed = Feed(id: id, title: "Slow Rivers", home: "https://s.example", nextFetch: .distantFuture, mode: .suggested)
+        let article = Article(id: "a", feedID: id, url: "https://s.example/a", title: "A", summary: "", published: Date(), arrived: Date())
+        let site = Suggestion(host: "s.example", feedURL: id, title: nil, visits: 2, score: 1, checkedAt: Date(), feedCount: feedCount)
+        model.feeds.restore(FeedSnapshot(feed: feed, articles: [article], sites: [site]))
+        return model
     }
 
     // MARK: - Browser history

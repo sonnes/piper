@@ -72,13 +72,17 @@ struct SessionTarget {
 /// The pill or the card in the bottom right corner of a reader paper.
 struct SessionOverlay: View {
     @Bindable var model: AppModel
+    @Environment(PaperLayout.self) private var layout
 
     var body: some View {
-        switch model.sessionPresentation {
-        case .pill: SessionPill(model: model)
-        case .card: SessionCard(model: model, detached: false)
-        case .detached: EmptyView()
+        Group {
+            switch model.sessionPresentation {
+            case .pill: SessionPill(model: model)
+            case .card: SessionCard(model: model, detached: false)
+            case .detached: EmptyView()
+            }
         }
+        .padding(.bottom, layout.footHeight)
     }
 }
 

@@ -392,6 +392,9 @@ final class PaperLayout {
     var cardBottomInset: CGFloat { stacksControls ? TabIslandMetrics.clearance : 0 }
     var tabsTrailingInset: CGFloat { stacksControls ? 0 : SessionCard.Metrics.width + SessionCard.Metrics.margin }
 
+    /// The height of the Subscribe bar under the content. The session pill and the card stay over it.
+    var footHeight: CGFloat = 0
+
     /// True while the session pill shows in the bottom right corner of the paper.
     var pillPresented = false
 
