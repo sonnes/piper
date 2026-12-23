@@ -43,7 +43,6 @@ enum AppDefaults {
         static let usesBrowserHistory = "usesBrowserHistory"
         /// The browser choice that `usesBrowserHistory` replaces. `SiteScan` reads it once and removes it.
         static let historySource = "historySource"
-        static let siteScanDate = "siteScanDate"
         /// What the feed paper restores when it opens again. See `PaperDeskState`.
         static let paperDeskState = "paperDeskState"
         /// The frame of each reader paper, by its item.

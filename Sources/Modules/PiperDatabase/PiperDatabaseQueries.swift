@@ -70,14 +70,13 @@ public extension PiperDatabase {
 
     /// Saves a feed whose mode changes to or from `suggested`, and adds its articles
     /// to search or removes them. Only the articles of a subscription are in search.
+    /// The caller opens the transaction.
     func saveFeedUpdatingSearch(_ feed: FeedRecord) throws {
-        try transaction {
-            try saveFeed(feed)
-            if feed.mode == .suggested {
-                try removeArticlesFromSearch(feedID: feed.id)
-            } else {
-                try indexArticles(feedID: feed.id)
-            }
+        try saveFeed(feed)
+        if feed.mode == .suggested {
+            try removeArticlesFromSearch(feedID: feed.id)
+        } else {
+            try indexArticles(feedID: feed.id)
         }
     }
 
@@ -323,6 +322,19 @@ public extension PiperDatabase {
         return Int(sqlite3_column_int(statement, 0))
     }
 
+    /// The address of each article that has one.
+    func articleLinks() throws -> [ArticleLink] {
+        let statement = try prepare("SELECT article_id, feed_id, url FROM articles WHERE url IS NOT NULL ORDER BY rowid")
+        defer { sqlite3_finalize(statement) }
+        var links: [ArticleLink] = []
+        while true {
+            let code = sqlite3_step(statement)
+            if code == SQLITE_DONE { return links }
+            guard code == SQLITE_ROW else { throw failure("reading article links") }
+            links.append(ArticleLink(articleID: text(statement, 0), feedID: text(statement, 1), url: text(statement, 2)))
+        }
+    }
+
     func articleCounts(since date: Date) throws -> [String: Int] {
         let statement = try prepare("""
         SELECT a.feed_id, COUNT(*)
@@ -471,37 +483,34 @@ public extension PiperDatabase {
         try step(statement, context: "saving suggestion")
     }
 
-    /// Replaces non-ignored suggestions while keeping ignored hosts ignored.
+    /// Replaces non-ignored suggestions while keeping ignored hosts ignored. The caller opens the transaction.
     func replaceSuggestions(_ suggestions: [SuggestionRecord]) throws {
-        try transaction {
-            try execute("DELETE FROM suggestions WHERE ignored = 0")
-            let statement = try prepare("""
-            INSERT OR IGNORE INTO suggestions (host, feed_url, title, visits, score, ignored, checked_at, feed_count)
-            VALUES (?, ?, ?, ?, ?, 0, ?, ?)
-            """)
-            defer { sqlite3_finalize(statement) }
-            for suggestion in suggestions {
-                sqlite3_reset(statement)
-                bind(suggestion.host, at: 1, in: statement)
-                bind(suggestion.feedURL, at: 2, in: statement)
-                bind(suggestion.title, at: 3, in: statement)
-                sqlite3_bind_int(statement, 4, Int32(suggestion.visits))
-                sqlite3_bind_double(statement, 5, suggestion.score)
-                bind(suggestion.checkedAt, at: 6, in: statement)
-                sqlite3_bind_int(statement, 7, Int32(suggestion.feedCount))
-                try step(statement, context: "replacing suggestion")
-            }
+        try execute("DELETE FROM suggestions WHERE ignored = 0")
+        let statement = try prepare("""
+        INSERT OR IGNORE INTO suggestions (host, feed_url, title, visits, score, ignored, checked_at, feed_count)
+        VALUES (?, ?, ?, ?, ?, 0, ?, ?)
+        """)
+        defer { sqlite3_finalize(statement) }
+        for suggestion in suggestions {
+            sqlite3_reset(statement)
+            bind(suggestion.host, at: 1, in: statement)
+            bind(suggestion.feedURL, at: 2, in: statement)
+            bind(suggestion.title, at: 3, in: statement)
+            sqlite3_bind_int(statement, 4, Int32(suggestion.visits))
+            sqlite3_bind_double(statement, 5, suggestion.score)
+            bind(suggestion.checkedAt, at: 6, in: statement)
+            sqlite3_bind_int(statement, 7, Int32(suggestion.feedCount))
+            try step(statement, context: "replacing suggestion")
         }
     }
 
-    /// Keeps the host ignored, and deletes its suggested feed unless one of the articles is a favorite.
-    func ignoreSuggestion(_ suggestion: SuggestionRecord) throws {
-        var ignored = suggestion
-        ignored.ignored = true
-        try transaction {
-            try saveSuggestion(ignored)
-            if let feedURL = suggestion.feedURL { try deleteSuggestedFeed(id: feedURL) }
-        }
+    /// Lets the site of a feed be suggested again.
+    func clearIgnored(host: String, feedURL: String) throws {
+        let statement = try prepare("UPDATE suggestions SET ignored = 0 WHERE host = ? OR feed_url = ?")
+        defer { sqlite3_finalize(statement) }
+        bind(host, at: 1, in: statement)
+        bind(feedURL, at: 2, in: statement)
+        try step(statement, context: "clearing an ignored site")
     }
 
     func deleteSuggestion(host: String) throws {
@@ -538,30 +547,43 @@ public extension PiperDatabase {
         }
     }
 
-    /// Adds the pages. A page that is in the table gets the new values.
+    /// Adds the pages. A page that is in the table gets the new values. The caller opens the transaction.
     func saveReadPages(_ pages: [ReadPageRecord]) throws {
         guard !pages.isEmpty else { return }
-        try transaction {
-            let statement = try prepare("""
-            INSERT INTO read_pages (url, feed_id, article_id, title, read_at)
-            VALUES (?, ?, ?, ?, ?)
-            ON CONFLICT(url) DO UPDATE SET
-                feed_id = excluded.feed_id,
-                article_id = excluded.article_id,
-                title = excluded.title,
-                read_at = excluded.read_at
-            """)
-            defer { sqlite3_finalize(statement) }
-            for page in pages {
-                sqlite3_reset(statement)
-                bind(page.url, at: 1, in: statement)
-                bind(page.feedID, at: 2, in: statement)
-                bind(page.articleID, at: 3, in: statement)
-                bind(page.title, at: 4, in: statement)
-                sqlite3_bind_double(statement, 5, page.readAt.timeIntervalSince1970)
-                try step(statement, context: "saving read page")
-            }
+        let statement = try prepare("""
+        INSERT INTO read_pages (url, feed_id, article_id, title, read_at)
+        VALUES (?, ?, ?, ?, ?)
+        ON CONFLICT(url) DO UPDATE SET
+            feed_id = excluded.feed_id,
+            article_id = excluded.article_id,
+            title = excluded.title,
+            read_at = excluded.read_at
+        """)
+        defer { sqlite3_finalize(statement) }
+        for page in pages {
+            sqlite3_reset(statement)
+            bind(page.url, at: 1, in: statement)
+            bind(page.feedID, at: 2, in: statement)
+            bind(page.articleID, at: 3, in: statement)
+            bind(page.title, at: 4, in: statement)
+            sqlite3_bind_double(statement, 5, page.readAt.timeIntervalSince1970)
+            try step(statement, context: "saving read page")
         }
+    }
+
+    /// Puts `pages` in place of the whole table, and changes the unread articles of `readArticleIDs` to read.
+    /// The caller opens the transaction.
+    func replaceReadPages(_ pages: [ReadPageRecord], readArticleIDs: [String]) throws {
+        try execute("DELETE FROM read_pages")
+        try saveReadPages(pages)
+        for id in readArticleIDs {
+            try run("UPDATE statuses SET state = 'read' WHERE article_id = ? AND state = 'unread'", id,
+                    context: "marking a visited article as read")
+        }
+    }
+
+    func deleteReadPages(feedID: String) throws {
+        try run("DELETE FROM read_pages WHERE feed_id = ?", feedID, context: "deleting read pages of a feed")
     }
 
     /// Deletes the pages that the user read before `date`. Returns the count of deleted rows.

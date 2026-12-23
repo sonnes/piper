@@ -131,7 +131,7 @@ final class SourcesTests: XCTestCase {
         let today = TodayModel(model: model)
         let article = Article(id: "a", feedID: "s", url: "https://s.example/a", title: "A", summary: "",
                               published: Date(), arrived: Date())
-        model.feeds.restoreFeed(Feed(id: "s", title: "Suggested", nextFetch: .distantFuture, mode: .suggested), articles: [article])
+        model.feeds.restore(FeedSnapshot(feed: Feed(id: "s", title: "Suggested", nextFetch: .distantFuture, mode: .suggested), articles: [article]))
         let source = DatabaseSource(notes: model.notes, feeds: model.feeds, sessions: model.agents.runner, keptUnread: { ["a"] })
 
         XCTAssertTrue(source.children(of: .today).isEmpty)
@@ -229,7 +229,7 @@ final class SourcesTests: XCTestCase {
 
     /// A scan of the Library folder of the test, never of the browsers of the user.
     private func makeScan(_ preferences: UserDefaults, browser: DefaultBrowser?) -> SiteScan {
-        SiteScan(feeds: FeedStore(database: nil) { _ in }, messages: Messages(), preferences: preferences,
+        SiteScan(feeds: FeedStore(database: nil) { _ in }, preferences: preferences,
                  library: root, defaultBrowser: { browser })
     }
 

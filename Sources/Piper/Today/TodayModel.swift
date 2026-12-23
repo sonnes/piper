@@ -248,11 +248,11 @@ final class TodayModel {
     }
 
     /// Unsubscribes from `id`, saving any favorited articles as link notes in `Notes`
-    /// and registering an undo group that restores the feed, its articles, and `Notes`.
+    /// and registering an undo group that restores the feed, its articles, its site, and `Notes`.
     func unsubscribe(feed id: String, now: Date = Date()) {
-        guard let feed = feeds.subscription(id) else { return }
-        let snapshot = feeds.allArticles(ofFeed: id)
-        let favorites = snapshot.filter(\.isFavorite)
+        guard feeds.subscription(id) != nil, let snapshot = feeds.snapshot(of: id) else { return }
+        let feed = snapshot.feed
+        let favorites = snapshot.articles.filter(\.isFavorite)
 
         undoManager.beginUndoGrouping()
         var savedFavorites = 0
@@ -270,7 +270,7 @@ final class TodayModel {
                 messages.report(error)
             }
         }
-        performUnsubscribe(feed: feed, articles: snapshot)
+        performUnsubscribe(snapshot)
         undoManager.endUndoGrouping()
 
         let suffix = savedFavorites > 0
@@ -279,17 +279,17 @@ final class TodayModel {
         offerUndo("Unsubscribed from \(feed.title)\(suffix)")
     }
 
-    private func performUnsubscribe(feed: Feed, articles: [Article]) {
-        feeds.unsubscribe(feed.id)
+    private func performUnsubscribe(_ snapshot: FeedSnapshot) {
+        feeds.unsubscribe(snapshot.feed.id)
         undoManager.registerUndo(withTarget: self) { today in
-            today.performRestoreFeed(feed, articles: articles)
+            today.performRestoreFeed(snapshot)
         }
     }
 
-    private func performRestoreFeed(_ feed: Feed, articles: [Article]) {
-        feeds.restoreFeed(feed, articles: articles)
+    private func performRestoreFeed(_ snapshot: FeedSnapshot) {
+        feeds.restore(snapshot)
         undoManager.registerUndo(withTarget: self) { today in
-            today.performUnsubscribe(feed: feed, articles: articles)
+            today.performUnsubscribe(snapshot)
         }
     }
 

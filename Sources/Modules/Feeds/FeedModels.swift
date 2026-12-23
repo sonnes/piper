@@ -145,6 +145,7 @@ public struct Suggestion: Equatable, Hashable, Identifiable, Sendable {
     /// Nil if Piper found no feed on the site.
     public let feedURL: String?
     public let title: String?
+    /// The count of visits in the days of the last scan. 0 for a site that the row only keeps the last check of.
     public let visits: Int
     public let score: Double
     public var ignored: Bool
@@ -181,6 +182,12 @@ public struct Suggestion: Equatable, Hashable, Identifiable, Sendable {
     /// Default maximum number of history suggestions shown at once.
     public static let defaultLimit = 8
 
+    /// The row of the same site with the visits of a new scan.
+    public func with(visits: Int, score: Double) -> Suggestion {
+        Suggestion(host: host, feedURL: feedURL, title: title, visits: visits, score: score, ignored: ignored,
+                   checkedAt: checkedAt, feedCount: feedCount)
+    }
+
     /// Unsubscribed, non-ignored sites from browser history that offer a feed, highest score first.
     public static func sites(_ suggestions: [Suggestion], feeds: [Feed], limit: Int = defaultLimit) -> [Suggestion] {
         let subscribed = Set(feeds.map(\.id))
@@ -190,6 +197,22 @@ public struct Suggestion: Equatable, Hashable, Identifiable, Sendable {
             .sorted { $0.score > $1.score }
             .prefix(limit)
             .map { $0 }
+    }
+}
+
+/// All that Piper loses when a feed goes, for undo.
+public struct FeedSnapshot: Equatable, Sendable {
+    public let feed: Feed
+    public let articles: [Article]
+    public let readPages: [ReadPage]
+    /// The rows of the site before the change, which also hold its ignored state.
+    public let sites: [Suggestion]
+
+    public init(feed: Feed, articles: [Article], readPages: [ReadPage] = [], sites: [Suggestion] = []) {
+        self.feed = feed
+        self.articles = articles
+        self.readPages = readPages
+        self.sites = sites
     }
 }
 

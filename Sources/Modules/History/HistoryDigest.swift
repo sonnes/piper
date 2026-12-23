@@ -20,17 +20,21 @@ public struct DigestSite: Equatable, Identifiable, Sendable {
 public struct HistoryDigest: Equatable, Sendable {
     /// The best `siteLimit` sites.
     public let sites: [DigestSite]
+    /// The count of visits of each site that the list does not block, by host.
+    public let visitCounts: [String: Int]
 
     public static let siteLimit = 30
     public static let days = 7
 
-    /// Ranks each site that the list does not block. One visit is enough.
-    public init(visits: [Visit], blocked: [String], now: Date = Date()) {
+    /// Ranks each site that the list does not block. One visit is enough. The hosts of `excluded` do not rank.
+    public init(visits: [Visit], blocked: [String], excluded: Set<String> = [], now: Date = Date()) {
         var groups: [String: [Visit]] = [:]
         for visit in visits where BlockedSites.allows(visit.url, list: blocked) {
             guard let host = BlockedSites.host(of: visit.url) else { continue }
             groups[host, default: []].append(visit)
         }
+        visitCounts = groups.mapValues(\.count)
+        groups = groups.filter { !excluded.contains($0.key) }
         let scores = groups.mapValues { Self.score($0, now: now) }
         let hosts = groups.keys.sorted { first, second in
             let (a, b) = (scores[first] ?? 0, scores[second] ?? 0)

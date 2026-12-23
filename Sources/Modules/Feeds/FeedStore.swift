@@ -93,7 +93,7 @@ public final class FeedStore {
     public func subscribe(url: String, title: String?, home: String? = nil) -> Task<Void, Never>? {
         guard subscription(url) == nil else { return nil }
         let feed = newSubscription(OPMLImport.Entry(feedURL: url, title: title, homePageURL: home))
-        write { try $0.saveFeedUpdatingSearch(feed.record) }
+        saveSubscriptions([feed])
         return refresh([feed])
     }
 
@@ -112,9 +112,21 @@ public final class FeedStore {
             new.append(newSubscription(entry))
         }
         guard !new.isEmpty else { return 0 }
-        write { database in try new.forEach { try database.saveFeedUpdatingSearch($0.record) } }
+        saveSubscriptions(new)
         refresh(new)
         return new.count
+    }
+
+    /// Saves new subscriptions. Their sites are not ignored any more.
+    private func saveSubscriptions(_ feeds: [Feed]) {
+        write { database in
+            try database.transaction {
+                for feed in feeds {
+                    try database.saveFeedUpdatingSearch(feed.record)
+                    try database.clearIgnored(host: feed.host, feedURL: feed.id)
+                }
+            }
+        }
     }
 
     /// The subscription that an entry makes. A suggested feed keeps what its fetches found.
@@ -133,17 +145,64 @@ public final class FeedStore {
         guard var feed = subscription(id) else { return }
         feed.mode = .suggested
         feed.folder = nil
-        write { try $0.saveFeedUpdatingSearch(feed.record) }
+        write { database in try database.transaction { try database.saveFeedUpdatingSearch(feed.record) } }
     }
 
+    /// Deletes a subscription and ignores its site, so that a scan does not suggest it.
     public func unsubscribe(_ id: String) {
-        write { try $0.deleteFeed(id: id) }
+        guard let feed = subscription(id) else { return }
+        ignoreSite(of: feed) { try $0.deleteFeed(id: id) }
     }
 
-    /// Restores a previously deleted feed and its articles with their states, for undo.
-    public func restoreFeed(_ feed: Feed, articles: [Article]) {
+    /// Ignores the site of a suggested feed, and deletes the feed. A feed with a favorite article stays,
+    /// so the favorite stays.
+    public func ignore(_ id: String) {
+        guard let feed = feed(id), !feed.isSubscribed else { return }
+        ignoreSite(of: feed) { database in
+            try database.deleteReadPages(feedID: id)
+            try database.deleteSuggestedFeed(id: id)
+        }
+    }
+
+    private func ignoreSite(of feed: Feed, delete: (PiperDatabase) throws -> Void) {
+        var sites = sites(of: feed)
+        if !sites.contains(where: { $0.host == feed.host }) {
+            sites.append(Suggestion(host: feed.host, feedURL: feed.id, title: feed.title, visits: 0, score: 0))
+        }
         write { database in
             try database.transaction {
+                for site in sites {
+                    var record = site.record
+                    record.ignored = true
+                    try database.saveSuggestion(record)
+                }
+                try delete(database)
+            }
+        }
+    }
+
+    /// The rows of the hosts that lead to a feed.
+    private func sites(of feed: Feed) -> [Suggestion] {
+        suggestions.filter { $0.host == feed.host || $0.feedURL == feed.id }
+    }
+
+    /// The feed with all that `unsubscribe` and `ignore` remove. Take it before the change.
+    public func snapshot(of id: String) -> FeedSnapshot? {
+        guard let feed = feed(id) else { return nil }
+        let pages = read([]) { try $0.readPages(since: .distantPast) }.filter { $0.feedID == id }
+        return FeedSnapshot(feed: feed, articles: allArticles(ofFeed: id), readPages: pages.map(ReadPage.init),
+                            sites: sites(of: feed))
+    }
+
+    /// Restores a feed, its articles with their states, its read pages, and the ignored state of its site, for undo.
+    public func restore(_ snapshot: FeedSnapshot) {
+        let feed = snapshot.feed
+        let articles = snapshot.articles
+        let sites = sites(of: feed)
+        write { database in
+            try database.transaction {
+                for site in sites { try database.deleteSuggestion(host: site.host) }
+                for site in snapshot.sites { try database.saveSuggestion(site.record) }
                 try database.saveFeed(feed.record)
                 for article in articles {
                     try database.saveArticle(article.record, initialState: article.state, dateArrived: article.arrived,
@@ -151,6 +210,7 @@ public final class FeedStore {
                     try database.setStatus(article.state, for: article.id, dateArrived: article.arrived)
                 }
                 if feed.isSubscribed { try database.indexArticles(feedID: feed.id) }
+                try database.saveReadPages(snapshot.readPages.map(\.record))
             }
         }
     }
@@ -280,13 +340,59 @@ public final class FeedStore {
 
     // MARK: - Suggestions
 
-    public func replaceSuggestions(_ suggestions: [Suggestion]) {
-        write { try $0.replaceSuggestions(suggestions.map(\.record)) }
+    /// The hosts that the user reads and subscribes to.
+    public var subscribedHosts: Set<String> {
+        Set(feeds.map(\.host)).union(suggestions.filter { $0.feedURL.flatMap(subscription) != nil }.map(\.host))
     }
 
-    /// Ignores the host, and deletes its suggested feed. A feed with a favorite article stays, so the favorite stays.
-    public func ignore(_ suggestion: Suggestion) {
-        write { try $0.ignoreSuggestion(suggestion.record) }
+    /// The ignored hosts without a subscription.
+    public var ignoredHosts: Set<String> {
+        Set(suggestions.filter(\.ignored).map(\.host)).subtracting(subscribedHosts)
+    }
+
+    /// The sites that Piper suggests now, by the ID of their suggested feed. A suggested feed that stays
+    /// only for a favorite article is not in it.
+    public var activeSuggestions: [String: Suggestion] {
+        let subscribed = subscribedHosts
+        let active = suggestions.compactMap { site -> (String, Suggestion)? in
+            guard site.visits > 0, !site.ignored, !subscribed.contains(site.host),
+                  let id = site.feedURL, feed(id) != nil else { return nil }
+            return (id, site)
+        }
+        return Dictionary(active, uniquingKeysWith: { first, _ in first })
+    }
+
+    /// Saves the sites of a scan. Adds a suggested feed for each new site with a feed, and
+    /// removes the suggested feed of each site that has no visit now.
+    public func replaceSuggestions(_ sites: [Suggestion]) {
+        let (subscribed, ignored) = (subscribedHosts, ignoredHosts)
+        let shown = sites.filter { $0.visits > 0 && !subscribed.contains($0.host) && !ignored.contains($0.host) }
+        let wanted = Set(shown.compactMap(\.feedURL))
+        write { database in
+            try database.transaction {
+                try database.replaceSuggestions(sites.map(\.record))
+                for feed in suggestedFeeds where !wanted.contains(feed.id) {
+                    try database.deleteReadPages(feedID: feed.id)
+                    try database.deleteSuggestedFeed(id: feed.id)
+                }
+                for site in shown {
+                    guard let url = site.feedURL, feed(url) == nil else { continue }
+                    let title = site.title?.nilIfEmptyOrWhitespace ?? Feed.placeholderTitle(for: url)
+                    try database.saveFeed(Feed(id: url, title: title, home: "https://" + site.host, mode: .suggested).record)
+                }
+            }
+        }
+    }
+
+    /// Removes each suggested feed, subject to the favorite rule, and all read pages. The ignored hosts stay.
+    public func clearHistory() {
+        write { database in
+            try database.transaction {
+                try database.replaceSuggestions([])
+                try database.replaceReadPages([], readArticleIDs: [])
+                for feed in suggestedFeeds { try database.deleteSuggestedFeed(id: feed.id) }
+            }
+        }
     }
 
     // MARK: - Read Pages
@@ -298,10 +404,22 @@ public final class FeedStore {
         return read([]) { try $0.readPages(since: since).map(ReadPage.init) }
     }
 
-    /// Adds the pages. A page that Piper has gets the new values.
-    public func saveReadPages(_ pages: [ReadPage]) {
-        guard !pages.isEmpty else { return }
-        write { try $0.saveReadPages(pages.map(\.record)) }
+    /// Puts `pages` in place of the stored pages, and marks the unread articles of `readArticleIDs` as read.
+    /// A page of a feed that the user left during the scan is skipped.
+    public func replaceReadPages(_ pages: [ReadPage], readArticleIDs: [String] = []) {
+        let active = activeSuggestions
+        let kept = pages.filter { subscription($0.feedID) != nil || active[$0.feedID] != nil }
+        write { database in
+            try database.transaction {
+                try database.replaceReadPages(kept.map(\.record), readArticleIDs: readArticleIDs)
+            }
+        }
+    }
+
+    /// The address of each article of the subscriptions and of the sites that Piper suggests now.
+    public func articleLinks() -> [ArticleLink] {
+        let active = activeSuggestions
+        return read([]) { try $0.articleLinks() }.filter { subscription($0.feedID) != nil || active[$0.feedID] != nil }
     }
 
     // MARK: - Refresh
@@ -311,6 +429,16 @@ public final class FeedStore {
     public func refreshDue(now: Date = Date()) -> Task<Void, Never> {
         refresh(feeds.filter { $0.nextFetch <= now })
     }
+
+    /// Fetches the feed of each site that Piper suggests now, when its next fetch time has come.
+    @discardableResult
+    public func refreshSuggested(now: Date = Date()) -> Task<Void, Never> {
+        let active = activeSuggestions
+        return refresh(suggestedFeeds.filter { active[$0.id] != nil && $0.nextFetch <= now })
+    }
+
+    /// True while a fetch holds a subscription.
+    public var isRefreshing: Bool { fetching.contains { subscription($0) != nil } }
 
     /// Fetches each subscribed feed now, whatever its next fetch time.
     @discardableResult

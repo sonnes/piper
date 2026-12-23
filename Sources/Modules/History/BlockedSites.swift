@@ -11,7 +11,8 @@ public enum BlockedSites {
         "chase.com", "paypal.com"
     ] + adult
 
-    /// The largest adult sites, because Piper shows the titles of posts.
+    /// The largest adult sites, because Piper shows the titles of posts. One of them in a list
+    /// blocks the site under each top-level domain. See `isBlocked`.
     static let adult = [
         "pornhub.com", "xvideos.com", "xnxx.com", "xhamster.com", "redtube.com", "youporn.com",
         "spankbang.com", "eporner.com", "chaturbate.com", "stripchat.com", "onlyfans.com"
@@ -44,7 +45,12 @@ public enum BlockedSites {
     public static func isBlocked(_ value: String, list: [String]) -> Bool {
         guard let host = host(of: value) else { return true }
         if isPrivate(host) { return true }
-        return list.contains { host == $0 || host.hasSuffix("." + $0) }
+        return list.contains { host == $0 || host.hasSuffix("." + $0) || isAlternate(host, of: $0) }
+    }
+
+    /// True for an adult site of the list under another top-level domain, such as `.org` for `.com`.
+    private static func isAlternate(_ host: String, of blocked: String) -> Bool {
+        adult.contains(blocked) && host.split(separator: ".").dropLast().last == blocked.split(separator: ".").first
     }
 
     /// Loopback and private addresses, and names that only a local network resolves.
@@ -65,7 +71,7 @@ public enum BlockedSites {
     }
 
     /// The lowercase host of a URL or a bare host, without `www.` or a last dot.
-    static func host(of value: String) -> String? {
+    public static func host(of value: String) -> String? {
         let text = value.contains("://") ? value : "https://" + value
         guard var host = URL(string: text).flatMap(Site.init)?.key else { return nil }
         if host.hasSuffix(".") { host.removeLast() }

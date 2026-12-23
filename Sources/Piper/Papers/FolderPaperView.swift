@@ -940,7 +940,7 @@ struct ArticleListActions: View {
                     .foregroundStyle(PiperTheme.warning)
                     .help(error)
             }
-            if !feeds.fetching.isEmpty {
+            if feeds.isRefreshing {
                 ProgressView().controlSize(.small).frame(width: PaperRowMetrics.rowActionSize)
             } else if !compact {
                 RowAction(symbol: "arrow.clockwise", title: "Refresh All Feeds") { feeds.refreshAll() }

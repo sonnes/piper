@@ -316,11 +316,8 @@ private extension CommandRunner {
             isSubscribedFeed: { [weak self] url in
                 self?.model.feeds.subscription(url) != nil
             },
-            scanHistoryIfStale: { [weak self] in
-                self?.model.siteScan.scanIfStale()
-            },
             ignoreSuggestion: { [weak self] site in
-                self?.model.feeds.ignore(site)
+                if let feed = site.feedURL { self?.model.feeds.ignore(feed) }
             },
             subscribeFeed: { [weak self] url, title, home in
                 guard let self else { return }

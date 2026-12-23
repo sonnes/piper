@@ -22,11 +22,11 @@ struct DefaultBrowser: Equatable, Sendable {
     }
 }
 
-/// Finds the sites of recent history of the default browser and discovers a feed
-/// for each site, powering Sites You Read Often in Add Feed.
+/// Keeps the suggested feeds and the read pages current with the history of the default browser.
 ///
-/// History stays on the Mac. The scan sends one request to the home page of
-/// each site, and a few more to confirm the feeds that the page names.
+/// History stays on the Mac. Once a week, the scan sends one request to the home page of
+/// each site, and a few more to confirm the feeds that the page names. It fetches the feed
+/// of each site that the user does not subscribe to.
 @MainActor
 @Observable
 final class SiteScan {
@@ -39,8 +39,9 @@ final class SiteScan {
 
     // MARK: - Properties
 
-    /// Add Feed scans history again when it opens if the last scan is older than this.
-    static let scanInterval: TimeInterval = 86_400
+    static let scanInterval: TimeInterval = 3_600
+    /// The scan looks for the feeds of a site again after this time.
+    nonisolated static let checkInterval: TimeInterval = 7 * 86_400
     /// The number of sites that the scan probes at the same time.
     nonisolated static let parallelScans = 4
 
@@ -49,7 +50,6 @@ final class SiteScan {
     private(set) var browser: DefaultBrowser?
     /// The history of `browser`. Nil if Piper does not support the browser, or found no history of it.
     private(set) var source: HistorySource?
-    private(set) var lastScan: Date?
 
     var blockedSites: [String] {
         didSet { preferences.set(blockedSites, forKey: AppDefaults.Key.blockedSites) }
@@ -64,34 +64,36 @@ final class SiteScan {
             } else {
                 running?.cancel()
                 running = nil
-                feeds.replaceSuggestions([])
+                feeds.clearHistory()
                 state = .idle
             }
         }
     }
 
     @ObservationIgnored private var running: Task<Void, Never>?
+    @ObservationIgnored private var timer: Timer?
     @ObservationIgnored private let feeds: FeedStore
-    @ObservationIgnored private let messages: Messages
     @ObservationIgnored private let preferences: UserDefaults
+    @ObservationIgnored private let session: URLSession
     @ObservationIgnored private let library: URL
     @ObservationIgnored private let defaultBrowser: @Sendable () -> DefaultBrowser?
 
     // MARK: - Initialization
 
     /// - Parameters:
+    ///   - session: Gets the pages and the feeds of the sites.
     ///   - library: The Library folder that holds the history of the browsers.
     ///   - defaultBrowser: Gives the default browser. A test gives its own.
-    init(feeds: FeedStore, messages: Messages, preferences: UserDefaults, library: URL = BrowserCatalog.userLibrary,
+    init(feeds: FeedStore, preferences: UserDefaults, session: URLSession = .shared,
+         library: URL = BrowserCatalog.userLibrary,
          defaultBrowser: @escaping @Sendable () -> DefaultBrowser? = { DefaultBrowser.current() }) {
         self.feeds = feeds
-        self.messages = messages
         self.preferences = preferences
+        self.session = session
         self.library = library
         self.defaultBrowser = defaultBrowser
         blockedSites = Self.storedBlockedSites(in: preferences)
         usesHistory = Self.storedUsesHistory(in: preferences)
-        lastScan = preferences.object(forKey: AppDefaults.Key.siteScanDate) as? Date
     }
 
     // MARK: - Preferences
@@ -124,18 +126,20 @@ final class SiteScan {
         Task { await findSource() }
     }
 
-    /// Scans if the last scan is older than one day. Add Feed calls it when it opens.
-    func scanIfStale(now: Date = Date()) {
-        guard let lastScan else { scan(); return }
-        if now.timeIntervalSince(lastScan) > Self.scanInterval { scan() }
+    /// Scans now, and then each hour. Only the app calls it, so a test reads no history of the user.
+    func start() {
+        guard timer == nil else { return }
+        timer = Timer.scheduledTimer(withTimeInterval: Self.scanInterval, repeats: true) { [weak self] _ in
+            Task { @MainActor in self?.scan() }
+        }
+        scan()
     }
 
     /// Reads the history of the default browser. Returns the scan, or nil if history is off or a scan runs now.
     @discardableResult
-    func scan() -> Task<Void, Never>? {
+    func scan(now: Date = Date()) -> Task<Void, Never>? {
         guard usesHistory, state != .scanning else { return nil }
         state = .scanning
-        let blocked = blockedSites
         let task = Task {
             await findSource()
             guard !Task.isCancelled else { return }
@@ -143,20 +147,14 @@ final class SiteScan {
                 state = .failed(missingSourceReason)
                 return
             }
-            let (digest, error) = await Self.digest(source, blocked: blocked)
-            guard !Task.isCancelled else { return }
-            if let error { messages.report(error) }
-            guard !digest.sites.isEmpty else {
-                state = .failed("Piper found no sites in the last \(HistoryDigest.days) days of \(source.displayName) history.")
-                return
+            do {
+                try await update(from: source, now: now)
+                state = .idle
+            } catch is CancellationError {
+                // The switch went off, and it set the state.
+            } catch {
+                state = .failed(error.localizedDescription)
             }
-            let suggestions = await Self.suggestions(for: digest.sites)
-            guard !Task.isCancelled else { return }
-            feeds.replaceSuggestions(suggestions)
-            let now = Date()
-            lastScan = now
-            preferences.set(now, forKey: AppDefaults.Key.siteScanDate)
-            state = .idle
         }
         running = task
         return task
@@ -181,39 +179,79 @@ final class SiteScan {
         return "Piper needs Full Disk Access to read \(source.displayName). Open Settings > Feeds."
     }
 
-    /// Reads the last `HistoryDigest.days` of visits from the source.
-    private nonisolated static func digest(_ source: HistorySource, blocked: [String]) async -> (HistoryDigest, Error?) {
-        await Task.detached {
-            let now = Date()
+    /// Finds the sites, fetches the suggested feeds, then matches the visits to the articles.
+    private func update(from source: HistorySource, now: Date) async throws {
+        let blocked = blockedSites
+        let excluded = feeds.subscribedHosts.union(feeds.ignoredHosts)
+        let (visits, digest) = try await Task.detached {
             let since = now.addingTimeInterval(-Double(HistoryDigest.days) * 86_400)
-            do {
-                let visits = try HistoryReader.read(source, since: since)
-                return (HistoryDigest(visits: visits, blocked: blocked, now: now), nil)
-            } catch {
-                return (HistoryDigest(visits: [], blocked: blocked, now: now), error)
-            }
+            let visits = try HistoryReader.read(source, since: since).filter { BlockedSites.allows($0.url, list: blocked) }
+            return (visits, HistoryDigest(visits: visits, blocked: blocked, excluded: excluded, now: now))
         }.value
+        try Task.checkCancellation()
+
+        let sites = await Self.sites(of: digest, known: feeds.suggestions, session: session, now: now)
+        try Task.checkCancellation()
+        feeds.replaceSuggestions(sites)
+
+        await feeds.refreshSuggested(now: now).value
+        try Task.checkCancellation()
+
+        let ignored = feeds.ignoredHosts
+        let (links, readSites, stored) = (feeds.articleLinks(), ReadLog.sites(of: feeds), feeds.readPages(now: now))
+        let log = await Task.detached {
+            let shown = visits.filter { visit in BlockedSites.host(of: visit.url).map { !ignored.contains($0) } ?? false }
+            return ReadLog(visits: shown, links: links, sites: readSites, stored: stored)
+        }.value
+        try Task.checkCancellation()
+        feeds.replaceReadPages(log.pages, readArticleIDs: log.readArticleIDs)
     }
 
-    /// Looks for a feed on the home page of each site, a few sites at a time.
-    private nonisolated static func suggestions(for sites: [DigestSite]) async -> [Suggestion] {
+    /// The sites of the digest with their feeds, a few sites at a time, then the earlier sites that did
+    /// not rank. An earlier site stays while it has visits, or while its last check still counts.
+    private nonisolated static func sites(of digest: HistoryDigest, known: [Suggestion], session: URLSession,
+                                          now: Date) async -> [Suggestion] {
+        let known = Dictionary(known.map { ($0.host, $0) }, uniquingKeysWith: { first, _ in first })
+        var results: [Suggestion] = []
         await withTaskGroup(of: Suggestion.self) { group in
-            var queue = sites[...]
-            var results: [Suggestion] = []
+            var queue = digest.sites[...]
             func next() {
                 guard let site = queue.popFirst() else { return }
-                group.addTask {
-                    let feed = (try? await FeedDiscovery.find("https://" + site.host))?.first
-                    return Suggestion(host: site.host, feedURL: feed?.url, title: feed?.title,
-                                      visits: site.visits, score: site.score)
-                }
+                let earlier = known[site.host]
+                group.addTask { await check(site, earlier: earlier, session: session, now: now) }
             }
             for _ in 0..<Self.parallelScans { next() }
             for await suggestion in group {
                 results.append(suggestion)
                 next()
             }
-            return results
+        }
+        let ranked = Set(results.map(\.host))
+        for (host, site) in known where !ranked.contains(host) {
+            let visits = digest.visitCounts[host] ?? 0
+            if visits > 0 || isChecked(site, now: now) { results.append(site.with(visits: visits, score: 0)) }
+        }
+        return results
+    }
+
+    private nonisolated static func isChecked(_ site: Suggestion, now: Date) -> Bool {
+        site.checkedAt.map { now.timeIntervalSince($0) < checkInterval } ?? false
+    }
+
+    /// Looks for the feeds on the home page of a site, if the last look is older than `checkInterval`.
+    private nonisolated static func check(_ site: DigestSite, earlier: Suggestion?, session: URLSession,
+                                          now: Date) async -> Suggestion {
+        if let earlier, isChecked(earlier, now: now) { return earlier.with(visits: site.visits, score: site.score) }
+        do {
+            let found = try await FeedDiscovery.find("https://" + site.host, session: session)
+            return Suggestion(host: site.host, feedURL: found.first?.url, title: found.first?.title,
+                              visits: site.visits, score: site.score, checkedAt: now, feedCount: found.count)
+        } catch {
+            // A Mac with no network did not look at the site, so the next scan looks again.
+            let offline = [.notConnectedToInternet, .networkConnectionLost, .dataNotAllowed].contains((error as? URLError)?.code)
+            return Suggestion(host: site.host, feedURL: earlier?.feedURL, title: earlier?.title,
+                              visits: site.visits, score: site.score,
+                              checkedAt: offline ? earlier?.checkedAt : now, feedCount: earlier?.feedCount ?? 0)
         }
     }
 }

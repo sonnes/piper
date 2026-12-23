@@ -142,10 +142,12 @@ private func temporaryDatabase() -> URL {
         #expect(store.unreadCounts() == ["f": 2])
     }
 
-    @Test func deleteFeedRemovesItsArticles() throws {
-        let (store, database) = try makeStore()
-        try database.saveFeed(Feed(id: "f", title: "F").record)
-        try database.insertOrUpdateArticles([Article(id: "1", feedID: "f", url: "u", title: "t", summary: "", published: nil, arrived: Date()).record])
+    @Test func unsubscribeRemovesTheArticlesOfTheFeed() throws {
+        let (store, _) = try makeStore()
+        store.restore(FeedSnapshot(feed: Feed(id: "f", title: "F"), articles: [
+            Article(id: "1", feedID: "f", url: "u", title: "t", summary: "", published: nil, arrived: Date())
+        ]))
+        #expect(store.articles(.feed("f")).count == 1)
         store.unsubscribe("f")
         #expect(store.articles(.feed("f")).isEmpty)
     }
@@ -189,7 +191,7 @@ private func temporaryDatabase() -> URL {
 
     @Test func feedLookupObservesTheFeedListAndFindsTheFeedByID() throws {
         let (store, _) = try makeStore()
-        store.restoreFeed(Feed(id: "f", title: "F"), articles: [])
+        store.restore(FeedSnapshot(feed: Feed(id: "f", title: "F"), articles: []))
         let changed = ObservedChange()
         withObservationTracking { _ = store.feed("f") } onChange: { changed.fired = true }
         store.rename("Renamed", of: "f")
@@ -255,9 +257,9 @@ private func temporaryDatabase() -> URL {
     /// which has the unread article `new` and the read article `seen`.
     private func makeStoreWithSuggestion() throws -> (FeedStore, PiperDatabase) {
         let (store, database) = try makeStore()
-        store.restoreFeed(Feed(id: "on", title: "On", nextFetch: .distantFuture), articles: [article("mine", feed: "on")])
-        store.restoreFeed(Feed(id: Self.garden, title: "Garden", nextFetch: .distantFuture, mode: .suggested),
-                          articles: [article("new", feed: Self.garden), article("seen", feed: Self.garden, state: .read)])
+        store.restore(FeedSnapshot(feed: Feed(id: "on", title: "On", nextFetch: .distantFuture), articles: [article("mine", feed: "on")]))
+        store.restore(FeedSnapshot(feed: Feed(id: Self.garden, title: "Garden", nextFetch: .distantFuture, mode: .suggested),
+                          articles: [article("new", feed: Self.garden), article("seen", feed: Self.garden, state: .read)]))
         return (store, database)
     }
 
@@ -337,7 +339,7 @@ private func temporaryDatabase() -> URL {
     @Test func aFetchAndAnUndoneDeleteKeepASuggestionOutOfSearch() async throws {
         StubProtocol.serve(["https://letters.example/feed": .init(status: 200, body: rss)])
         let (store, database) = try makeStoreWithSuggestion()
-        store.restoreFeed(Feed(id: "https://letters.example/feed", title: "Letters", mode: .suggested), articles: [])
+        store.restore(FeedSnapshot(feed: Feed(id: "https://letters.example/feed", title: "Letters", mode: .suggested), articles: []))
 
         await store.refresh(id: "https://letters.example/feed").value
         #expect(store.articles(.feed("https://letters.example/feed")).count == 2)
@@ -355,7 +357,7 @@ private func temporaryDatabase() -> URL {
         let (store, _) = try makeStoreWithSuggestion()
         store.replaceSuggestions([Self.gardenSite])
 
-        store.ignore(Self.gardenSite)
+        store.ignore(Self.garden)
         #expect(store.feed(Self.garden) == nil)
         #expect(store.article("new") == nil)
 
@@ -367,12 +369,12 @@ private func temporaryDatabase() -> URL {
         let (store, _) = try makeStoreWithSuggestion()
         store.setArticleState(.fav, ids: ["seen"])
 
-        store.ignore(Self.gardenSite)
+        store.ignore(Self.garden)
         #expect(store.suggestedFeeds.map(\.id) == [Self.garden])
         #expect(store.articles(.favorites).map(\.id) == ["seen"])
         #expect(store.suggestions.map(\.ignored) == [true])
 
-        store.ignore(Suggestion(host: "on.example", feedURL: "on", title: "On", visits: 1, score: 1))
+        store.ignore("on")
         #expect(store.subscription("on") != nil)
     }
 
@@ -383,14 +385,15 @@ private func temporaryDatabase() -> URL {
             ReadPage(url: "garden.example/\(days)", feedID: Self.garden, articleID: nil, title: "Page",
                      readAt: Date(timeIntervalSince1970: (now.timeIntervalSince1970 - days * 86_400).rounded()))
         }
-        store.saveReadPages(pages)
+        store.replaceSuggestions([Self.gardenSite])
+        store.replaceReadPages(pages)
         #expect(store.readPages(now: now) == Array(pages.prefix(2)))
     }
 
     @Test func replaceSuggestionsKeepsIgnoredHosts() throws {
         let (store, _) = try makeStore()
-        store.replaceSuggestions([Suggestion(host: "a.example", feedURL: nil, title: nil, visits: 3, score: 1)])
-        store.ignore(Suggestion(host: "a.example", feedURL: nil, title: nil, visits: 3, score: 1))
+        store.replaceSuggestions([Suggestion(host: "a.example", feedURL: "a", title: nil, visits: 3, score: 1)])
+        store.ignore("a")
         store.replaceSuggestions([Suggestion(host: "a.example", feedURL: "x", title: nil, visits: 9, score: 9),
                                   Suggestion(host: "b.example", feedURL: nil, title: nil, visits: 1, score: 2)])
         let suggestions = store.suggestions

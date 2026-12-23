@@ -1,0 +1,371 @@
+import CSQLite
+import Feeds
+import History
+import PiperDatabase
+import XCTest
+@testable import Piper
+
+/// Serves the fictional sites of a scan. An address with no answer gives 404, and `offline` fails each request.
+final class SiteStub: URLProtocol {
+
+    private static let lock = NSLock()
+    nonisolated(unsafe) private static var answers: [String: String] = [:]
+    nonisolated(unsafe) private static var requests: [String] = []
+    nonisolated(unsafe) private static var isOffline = false
+
+    static func reset(_ new: [String: String]) {
+        lock.withLock { (answers, requests, isOffline) = (new, [], false) }
+    }
+
+    static func setOffline(_ offline: Bool) { lock.withLock { isOffline = offline } }
+    static func count(_ url: String) -> Int { lock.withLock { requests.filter { $0 == url }.count } }
+    static var total: Int { lock.withLock { requests.count } }
+
+    static func session() -> URLSession {
+        let configuration = URLSessionConfiguration.ephemeral
+        configuration.protocolClasses = [SiteStub.self]
+        return URLSession(configuration: configuration)
+    }
+
+    override class func canInit(with request: URLRequest) -> Bool { true }
+    override class func canonicalRequest(for request: URLRequest) -> URLRequest { request }
+
+    override func startLoading() {
+        let url = request.url!
+        let (answer, offline) = Self.lock.withLock {
+            Self.requests.append(url.absoluteString)
+            return (Self.answers[url.absoluteString], Self.isOffline)
+        }
+        if offline {
+            client?.urlProtocol(self, didFailWithError: URLError(.notConnectedToInternet))
+            return
+        }
+        let response = HTTPURLResponse(url: url, statusCode: answer == nil ? 404 : 200, httpVersion: nil, headerFields: nil)!
+        client?.urlProtocol(self, didReceive: response, cacheStoragePolicy: .notAllowed)
+        client?.urlProtocol(self, didLoad: Data((answer ?? "").utf8))
+        client?.urlProtocolDidFinishLoading(self)
+    }
+
+    override func stopLoading() {}
+}
+
+@MainActor
+final class SiteScanTests: XCTestCase {
+
+    private static let rivers = "https://rivers.example/feed"
+    private static let birds = "https://birds.example/feed"
+    private static let day: TimeInterval = 86_400
+
+    private var library: URL!
+    private var database: PiperDatabase!
+    private var feeds: FeedStore!
+    private var preferences: UserDefaults!
+    private var scan: SiteScan!
+    private let now = Date(timeIntervalSince1970: Date().timeIntervalSince1970.rounded())
+
+    override func setUp() async throws {
+        library = FileManager.default.temporaryDirectory.appendingPathComponent("SiteScanTests-" + UUID().uuidString)
+        try FileManager.default.createDirectory(at: library.appendingPathComponent("Safari"), withIntermediateDirectories: true)
+        try history("""
+        CREATE TABLE history_items (id INTEGER PRIMARY KEY, url TEXT UNIQUE);
+        CREATE TABLE history_visits (history_item INTEGER, title TEXT, visit_time REAL);
+        """)
+        database = try PiperDatabase(url: library.appendingPathComponent("piper.sqlite"))
+        feeds = FeedStore(database: database, session: SiteStub.session()) { XCTFail("\($0)") }
+        preferences = temporaryDefaults()
+        scan = SiteScan(feeds: feeds, preferences: preferences, session: SiteStub.session(), library: library,
+                        defaultBrowser: { DefaultBrowser(name: "Safari", isSupported: true) })
+        SiteStub.reset([
+            "https://rivers.example": Self.page(feeds: ["/feed", "/links"]),
+            Self.rivers: Self.rss("Slow Rivers", posts: ["https://rivers.example/bed", "https://rivers.example/walking"]),
+            "https://rivers.example/links": Self.rss("Links", posts: ["https://rivers.example/link"]),
+            Self.birds: Self.rss("City Birds", posts: ["https://birds.example/swifts", "https://birds.example/gulls"]),
+        ])
+    }
+
+    override func tearDown() async throws {
+        database.close()
+        try? FileManager.default.removeItem(at: library)
+    }
+
+    // MARK: - Suggestions
+
+    func testAScanSuggestsAReadSiteAndMarksItsReadPost() async throws {
+        try visit("https://www.rivers.example/bed/?utm_source=x", "The old bed", daysAgo: 1)
+
+        await runScan()
+
+        XCTAssertEqual(scan.state, .idle)
+        XCTAssertEqual(feeds.suggestedFeeds.map(\.title), ["Slow Rivers"])
+        XCTAssertTrue(feeds.feeds.isEmpty)
+        XCTAssertNil(feeds.round)
+        XCTAssertEqual(feeds.suggestions.first?.feedCount, 2)
+        XCTAssertEqual(feeds.suggestions.first?.checkedAt, now)
+        XCTAssertEqual(state("https://rivers.example/bed"), .read)
+        XCTAssertEqual(state("https://rivers.example/walking"), .unread)
+        let page = try XCTUnwrap(feeds.readPages(now: now).first)
+        XCTAssertEqual(page.url, "rivers.example/bed")
+        XCTAssertEqual(page.title, "The old bed")
+        XCTAssertEqual(page.feedID, Self.rivers)
+        XCTAssertNotNil(page.articleID)
+    }
+
+    func testASiteIsCheckedForFeedsOnceAWeek() async throws {
+        try visit("https://rivers.example/bed", "Bed", daysAgo: 0)
+        try visit("https://nofeed.example/a", "A", daysAgo: 0)
+        for hours in [0.0, 1, 24 * 6.9] { await runScan(after: hours * 3_600) }
+        XCTAssertEqual(SiteStub.count("https://rivers.example"), 1)
+        XCTAssertEqual(SiteStub.count("https://nofeed.example"), 1)
+
+        try visit("https://rivers.example/walking", "Walking", daysAgo: -7)
+        await runScan(after: 7.1 * Self.day)
+        XCTAssertEqual(SiteStub.count("https://rivers.example"), 2)
+    }
+
+    func testAnOfflineCheckDoesNotCount() async throws {
+        try visit("https://rivers.example/bed", "Bed", daysAgo: 0)
+        SiteStub.setOffline(true)
+        await runScan()
+        XCTAssertNil(feeds.suggestions.first?.checkedAt)
+        SiteStub.setOffline(false)
+
+        await runScan(after: 3_600)
+        XCTAssertEqual(feeds.suggestedFeeds.count, 1)
+    }
+
+    func testAFailedSuggestedFetchWaits() async throws {
+        feeds.restore(FeedSnapshot(feed: Feed(id: "https://down.example/feed", title: "Down", home: "https://down.example", mode: .suggested),
+                                   articles: [], sites: [
+            Suggestion(host: "down.example", feedURL: "https://down.example/feed", title: "Down", visits: 1, score: 1, checkedAt: now, feedCount: 1)
+        ]))
+        try visit("https://down.example/a", "A", daysAgo: 0)
+        await runScan()
+        await runScan()
+        XCTAssertEqual(feeds.feed("https://down.example/feed")?.failures, 1)
+        XCTAssertEqual(SiteStub.count("https://down.example/feed"), 1)
+    }
+
+    func testAnIgnoredSiteIsNotCheckedFetchedOrLogged() async throws {
+        try visit("https://rivers.example/bed", "Bed", daysAgo: 0)
+        await runScan()
+        let article = try XCTUnwrap(feeds.articles(.feed(Self.rivers)).first)
+        feeds.setArticleState(.fav, ids: [article.id])
+        feeds.ignore(Self.rivers)
+        XCTAssertTrue(feeds.readPages(now: now).isEmpty)
+        let requests = SiteStub.total
+
+        await runScan(after: 8 * Self.day)
+        await runScan()
+
+        XCTAssertEqual(feeds.suggestedFeeds.count, 1, "The favorite keeps the feed.")
+        XCTAssertTrue(feeds.activeSuggestions.isEmpty)
+        XCTAssertTrue(feeds.readPages(now: now).isEmpty)
+        XCTAssertEqual(SiteStub.total, requests)
+    }
+
+    func testASiteWithNoVisitInTheWeekLosesItsSuggestedFeed() async throws {
+        try visit("https://rivers.example/bed", "Bed", daysAgo: 6)
+        await runScan()
+        XCTAssertEqual(feeds.suggestedFeeds.count, 1)
+
+        await runScan(after: 2 * Self.day)
+        XCTAssertTrue(feeds.suggestedFeeds.isEmpty)
+        XCTAssertTrue(feeds.readPages(now: .distantPast).isEmpty)
+    }
+
+    func testAFavoriteKeepsTheFeedOfASiteThatLeftTheWeek() async throws {
+        try visit("https://rivers.example/bed", "Bed", daysAgo: 6)
+        await runScan()
+        feeds.setArticleState(.fav, ids: [try XCTUnwrap(feeds.articles(.feed(Self.rivers)).first).id])
+
+        await runScan(after: 2 * Self.day)
+        XCTAssertEqual(feeds.suggestedFeeds.count, 1)
+        XCTAssertTrue(feeds.activeSuggestions.isEmpty)
+    }
+
+    // MARK: - Matching
+
+    func testASubscribedSiteMatchesOutsideTheBestThirty() async throws {
+        subscribeToBirds()
+        try visit("https://birds.example/swifts", "Swifts", daysAgo: 6)
+        for index in 0..<31 {
+            for _ in 0..<2 { try visit("https://s\(index).example/a", "A", daysAgo: 0) }
+        }
+        await runScan()
+
+        XCTAssertEqual(state("https://birds.example/swifts"), .read)
+        XCTAssertEqual(state("https://birds.example/gulls"), .unread)
+        XCTAssertEqual(feeds.readPages(now: now).map(\.url), ["birds.example/swifts"])
+        XCTAssertEqual(SiteStub.count("https://birds.example"), 0)
+    }
+
+    func testAnArticleThatTheUserMarksUnreadStaysUnreadUntilTheNextVisit() async throws {
+        subscribeToBirds()
+        try visit("https://birds.example/swifts", "Swifts", daysAgo: 1)
+        await runScan()
+        let id = try XCTUnwrap(article("https://birds.example/swifts")).id
+        feeds.setRead(false, ids: [id])
+
+        await runScan()
+        XCTAssertEqual(feeds.article(id)?.state, .unread)
+
+        try visit("https://birds.example/swifts", "Swifts", daysAgo: 0)
+        await runScan()
+        XCTAssertEqual(feeds.article(id)?.state, .read)
+    }
+
+    func testAVisitDoesNotChangeAFavorite() async throws {
+        subscribeToBirds()
+        let id = try XCTUnwrap(article("https://birds.example/swifts")).id
+        feeds.setArticleState(.fav, ids: [id])
+        try visit("https://birds.example/swifts", "Swifts", daysAgo: 0)
+        await runScan()
+        XCTAssertEqual(feeds.article(id)?.state, .fav)
+    }
+
+    func testAPageThatComesToTheFeedLaterIsMarkedThen() async throws {
+        feeds.restore(FeedSnapshot(feed: Feed(id: Self.birds, title: "City Birds", home: "https://birds.example", nextFetch: .distantFuture), articles: []))
+        try visit("https://birds.example/swifts", "Swifts", daysAgo: 1)
+        await runScan()
+        XCTAssertNil(try XCTUnwrap(feeds.readPages(now: now).first).articleID)
+
+        subscribeToBirds()
+        await runScan()
+        XCTAssertEqual(state("https://birds.example/swifts"), .read)
+    }
+
+    func testAPageWithNoPathOrNoTitleIsNotInTheLog() async throws {
+        subscribeToBirds()
+        try visit("https://birds.example/", "Home", daysAgo: 0)
+        try visit("https://birds.example/untitled", nil, daysAgo: 0)
+        try visit("https://birds.example/about", "About", daysAgo: 1)
+        try visit("https://birds.example/about", nil, daysAgo: 0)
+        await runScan()
+        let pages = feeds.readPages(now: now)
+        XCTAssertEqual(pages.map(\.url), ["birds.example/about"])
+        XCTAssertEqual(pages.first?.title, "About")
+        XCTAssertEqual(pages.first?.readAt, now)
+    }
+
+    func testASubscriptionToAPartOfAHostHoldsOnlyItsPages() {
+        let site = ReadLog.Site(feedID: "f", host: "video.example", path: "/channel/a")
+        let visits = ["https://video.example/watch", "https://video.example/channel/a/live", "https://video.example/channel/ab"]
+            .map { Visit(url: $0, title: "T", date: now) }
+        XCTAssertEqual(ReadLog(visits: visits, links: [], sites: [site], stored: []).pages.map(\.url), ["video.example/channel/a/live"])
+    }
+
+    // MARK: - Unsubscribe
+
+    func testUnsubscribeIgnoresTheSiteAndUndoRestoresItsReadPages() async throws {
+        subscribeToBirds()
+        try visit("https://birds.example/swifts", "Swifts", daysAgo: 1)
+        await runScan()
+        let id = try XCTUnwrap(article("https://birds.example/swifts")).id
+        feeds.setRead(false, ids: [id])
+        let pages = feeds.readPages(now: now)
+        let snapshot = try XCTUnwrap(feeds.snapshot(of: Self.birds))
+
+        feeds.unsubscribe(Self.birds)
+        XCTAssertEqual(feeds.ignoredHosts, ["birds.example"])
+        await runScan()
+        XCTAssertEqual(SiteStub.count("https://birds.example"), 0)
+        XCTAssertTrue(feeds.suggestedFeeds.isEmpty)
+
+        feeds.restore(snapshot)
+        XCTAssertTrue(feeds.ignoredHosts.isEmpty)
+        XCTAssertFalse(feeds.suggestions.contains(where: \.ignored))
+        XCTAssertEqual(feeds.readPages(now: now), pages)
+        await runScan()
+        XCTAssertEqual(feeds.article(id)?.state, .unread)
+    }
+
+    func testSubscribeClearsTheIgnoredState() async throws {
+        subscribeToBirds()
+        feeds.unsubscribe(Self.birds)
+        await feeds.subscribe(url: Self.birds, title: nil, home: "https://birds.example")?.value
+        XCTAssertFalse(feeds.suggestions.contains(where: \.ignored))
+    }
+
+    // MARK: - Switch
+
+    func testTheSwitchRemovesTheSuggestionsAndTheLogAndStopsTheScan() async throws {
+        subscribeToBirds()
+        try visit("https://birds.example/swifts", "Swifts", daysAgo: 0)
+        try visit("https://rivers.example/bed", "Bed", daysAgo: 0)
+        await runScan()
+        XCTAssertEqual(feeds.readPages(now: now).count, 2)
+
+        scan.usesHistory = false
+        XCTAssertTrue(feeds.suggestedFeeds.isEmpty)
+        XCTAssertTrue(feeds.suggestions.isEmpty)
+        XCTAssertTrue(feeds.readPages(now: now).isEmpty)
+        XCTAssertEqual(feeds.feeds.map(\.id), [Self.birds])
+        XCTAssertNil(scan.scan())
+    }
+
+    func testTheSwitchStopsAScanThatRuns() async throws {
+        try visit("https://rivers.example/bed", "Bed", daysAgo: 0)
+        let running = scan.scan(now: now)
+        scan.usesHistory = false
+        await running?.value
+        XCTAssertEqual(scan.state, .idle)
+        XCTAssertTrue(feeds.suggestions.isEmpty)
+        XCTAssertTrue(feeds.suggestedFeeds.isEmpty)
+    }
+
+    func testAHistoryThatPiperCannotReadRemovesNothing() async throws {
+        try visit("https://rivers.example/bed", "Bed", daysAgo: 0)
+        await runScan()
+        try history("DROP TABLE history_visits")
+        await runScan()
+        guard case .failed = scan.state else { return XCTFail("\(scan.state)") }
+        XCTAssertEqual(feeds.suggestedFeeds.count, 1)
+        XCTAssertEqual(feeds.readPages(now: now).count, 1)
+    }
+
+    // MARK: - Helpers
+
+    private func runScan(after seconds: TimeInterval = 0) async {
+        await scan.scan(now: now.addingTimeInterval(seconds))?.value
+    }
+
+    private func subscribeToBirds() {
+        let articles = ["swifts", "gulls"].map { name in
+            Article(id: name, feedID: Self.birds, url: "https://birds.example/\(name)", title: name, summary: "",
+                    published: now, arrived: now)
+        }
+        feeds.restore(FeedSnapshot(feed: Feed(id: Self.birds, title: "City Birds", home: "https://birds.example",
+                                              nextFetch: .distantFuture), articles: articles))
+    }
+
+    private func article(_ url: String) -> Article? {
+        (feeds.feeds + feeds.suggestedFeeds).flatMap { feeds.articles(.feed($0.id)) }.first { $0.url == url }
+    }
+
+    private func state(_ url: String) -> ArticleState? { article(url)?.state }
+
+    private func visit(_ url: String, _ title: String?, daysAgo: Double) throws {
+        let time = now.timeIntervalSince1970 - daysAgo * Self.day - 978_307_200
+        try history("""
+        INSERT OR IGNORE INTO history_items (url) VALUES ('\(url)');
+        INSERT INTO history_visits SELECT id, \(title.map { "'\($0)'" } ?? "NULL"), \(time) FROM history_items WHERE url = '\(url)';
+        """)
+    }
+
+    private func history(_ sql: String) throws {
+        var handle: OpaquePointer?
+        defer { sqlite3_close(handle) }
+        XCTAssertEqual(sqlite3_open(library.appendingPathComponent("Safari/History.db").path, &handle), SQLITE_OK)
+        XCTAssertEqual(sqlite3_exec(handle, sql, nil, nil, nil), SQLITE_OK, String(cString: sqlite3_errmsg(handle)))
+    }
+
+    private static func page(feeds: [String]) -> String {
+        let links = feeds.map { "<link rel=\"alternate\" type=\"application/rss+xml\" title=\"Feed\" href=\"https://rivers.example\($0)\">" }
+        return "<html><head>\(links.joined())</head><body><p>Home</p></body></html>"
+    }
+
+    private static func rss(_ title: String, posts: [String]) -> String {
+        let items = posts.map { "<item><title>Post</title><link>\($0)</link><guid>\($0)</guid></item>" }
+        return "<?xml version=\"1.0\"?><rss version=\"2.0\"><channel><title>\(title)</title><link>https://rivers.example</link>\(items.joined())</channel></rss>"
+    }
+}

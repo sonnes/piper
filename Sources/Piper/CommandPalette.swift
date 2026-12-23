@@ -144,7 +144,6 @@ struct PaletteActions {
     let moveTargets: (String) -> [FileTarget]
     let feedSuggestions: () -> [Suggestion]
     let isSubscribedFeed: (String) -> Bool
-    let scanHistoryIfStale: () -> Void
     let ignoreSuggestion: (Suggestion) -> Void
     let subscribeFeed: (String, String?, String?) -> Void
     let importFeeds: (FeedImportAction) -> Void
@@ -650,16 +649,10 @@ private struct CommandPaletteView: View {
         .overlay(RoundedRectangle(cornerRadius: Metrics.cornerRadius).strokeBorder(.separator))
         .onAppear {
             focused = true
-            if state.activePrompt?.kind == .addFeed {
-                actions.scanHistoryIfStale()
-            }
         }
-        .onChange(of: state.activePrompt) { _, prompt in
+        .onChange(of: state.activePrompt) { _, _ in
             discoveredFeeds = []
             discovering = false
-            if prompt?.kind == .addFeed {
-                actions.scanHistoryIfStale()
-            }
         }
         .onChange(of: state.query) { _, _ in
             state.refusal = nil

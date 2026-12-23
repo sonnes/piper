@@ -146,7 +146,7 @@ final class AppModel {
         articleActions = ArticleActions(feeds: feedStore, undoManager: notes.undoManager, messages: messages,
                                         library: library, open: open)
         files = FileEditor(library: library, agents: agents, messages: messages, notes: notes, preferences: preferences, open: open)
-        siteScan = SiteScan(feeds: feedStore, messages: messages, preferences: preferences)
+        siteScan = SiteScan(feeds: feedStore, preferences: preferences)
     }
 
     func editNote(_ note: Note) -> NoteEditSession {

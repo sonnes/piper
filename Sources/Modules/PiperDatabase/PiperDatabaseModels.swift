@@ -131,6 +131,19 @@ public struct ArticleRecord: Equatable, Hashable, Identifiable, Sendable {
     }
 }
 
+/// The web address of one article.
+public struct ArticleLink: Equatable, Hashable, Sendable {
+    public let articleID: String
+    public let feedID: String
+    public let url: String
+
+    public init(articleID: String, feedID: String, url: String) {
+        self.articleID = articleID
+        self.feedID = feedID
+        self.url = url
+    }
+}
+
 /// One row in the `suggestions` table.
 public struct SuggestionRecord: Equatable, Hashable, Identifiable, Sendable {
     public let host: String

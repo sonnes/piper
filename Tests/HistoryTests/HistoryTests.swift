@@ -151,6 +151,22 @@ final class HistoryTests: XCTestCase {
         XCTAssertTrue(Set(BlockedSites.defaults).isSuperset(of: BlockedSites.adult))
     }
 
+    func testAnAdultSiteIsBlockedUnderEachTopLevelDomain() {
+        for host in ["pornhub.org", "www.pornhub.net", "de.xvideos.es"] {
+            XCTAssertTrue(BlockedSites.isBlocked(host, list: BlockedSites.defaults), host)
+        }
+        XCTAssertFalse(BlockedSites.isBlocked("chase.org", list: BlockedSites.defaults))
+        XCTAssertFalse(BlockedSites.isBlocked("pornhub.org", list: ["xvideos.com"]))
+    }
+
+    func testDigestLeavesOutExcludedHostsAndCountsTheirVisits() {
+        let now = Date()
+        let visits = ["https://a.example/1", "https://a.example/2", "https://b.example/"].map { Visit(url: $0, date: now) }
+        let digest = HistoryDigest(visits: visits, blocked: [], excluded: ["a.example"], now: now)
+        XCTAssertEqual(digest.sites.map(\.host), ["b.example"])
+        XCTAssertEqual(digest.visitCounts, ["a.example": 2, "b.example": 1])
+    }
+
     func testPrivateHostsAreAlwaysBlocked() {
         for host in ["localhost", "127.0.0.1", "10.1.2.3", "192.168.1.1", "172.20.0.1", "169.254.1.1", "server", "nas.local", "git.internal"] {
             XCTAssertTrue(BlockedSites.isBlocked(host, list: []), host)

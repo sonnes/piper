@@ -435,7 +435,7 @@ final class PiperDatabaseTests: XCTestCase {
         let checked = Date(timeIntervalSince1970: 1_800_000_000)
         try db.saveSuggestion(SuggestionRecord(host: "a.com", feedURL: "https://a.com/rss", title: "A", visits: 10, score: 5.0))
         try db.saveSuggestion(SuggestionRecord(host: "b.com", feedURL: "https://b.com/rss", title: "B", visits: 8, score: 4.0))
-        try db.ignoreSuggestion(SuggestionRecord(host: "a.com", feedURL: "https://a.com/rss", title: "A", visits: 10, score: 5.0))
+        try db.saveSuggestion(SuggestionRecord(host: "a.com", feedURL: "https://a.com/rss", title: "A", visits: 10, score: 5.0, ignored: true))
         try db.replaceSuggestions([
             SuggestionRecord(host: "a.com", feedURL: "https://a.com/rss", title: "A2", visits: 99, score: 9.0),
             SuggestionRecord(host: "c.com", feedURL: "https://c.com/rss", title: "C", visits: 3, score: 2.0, checkedAt: checked, feedCount: 2)
