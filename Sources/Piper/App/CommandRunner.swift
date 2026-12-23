@@ -314,7 +314,7 @@ private extension CommandRunner {
                 return Suggestion.sites(model.feeds.suggestions, feeds: model.feeds.feeds)
             },
             isSubscribedFeed: { [weak self] url in
-                self?.model.feeds.feed(url) != nil
+                self?.model.feeds.subscription(url) != nil
             },
             scanHistoryIfStale: { [weak self] in
                 self?.model.siteScan.scanIfStale()
@@ -436,7 +436,7 @@ private extension CommandRunner {
             return nil
         case .renameFeed(let feedID):
             guard !trimmed.isEmpty else { return "Enter a feed title." }
-            guard model.feeds.feed(feedID) != nil else { return "This feed was removed." }
+            guard model.feeds.subscription(feedID) != nil else { return "This feed was removed." }
             desk.paper.today.renameFeed(trimmed, feed: feedID)
             return nil
         case .moveTo:

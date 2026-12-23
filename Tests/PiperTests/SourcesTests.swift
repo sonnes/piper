@@ -125,6 +125,31 @@ final class SourcesTests: XCTestCase {
         XCTAssertEqual(today.undo?.message, "Showing DF in Today")
     }
 
+    func testASuggestedFeedIsInNoListCountOrExport() throws {
+        let database = try PiperDatabase(url: root.appendingPathComponent("piper.sqlite"))
+        let model = AppModel(database: database, wikiPath: root.path, preferences: temporaryDefaults())
+        let today = TodayModel(model: model)
+        let article = Article(id: "a", feedID: "s", url: "https://s.example/a", title: "A", summary: "",
+                              published: Date(), arrived: Date())
+        model.feeds.restoreFeed(Feed(id: "s", title: "Suggested", nextFetch: .distantFuture, mode: .suggested), articles: [article])
+        let source = DatabaseSource(notes: model.notes, feeds: model.feeds, sessions: model.agents.runner, keptUnread: { ["a"] })
+
+        XCTAssertTrue(source.children(of: .today).isEmpty)
+        XCTAssertEqual(source.todayCount(), 0)
+        XCTAssertTrue(source.children(of: .feedsUnread).isEmpty)
+        XCTAssertFalse(source.children(of: .feeds).contains { $0.id == .feed("s") })
+        XCTAssertEqual(model.articleActions.markAllUnreadRead(), 0)
+
+        let file = root.appendingPathComponent("export.opml")
+        try model.exportOPML(to: file)
+        XCTAssertFalse(try String(contentsOf: file, encoding: .utf8).contains("Suggested"))
+
+        // The actions of a subscription do not change a suggestion.
+        today.unsubscribe(feed: "s")
+        today.setFeedInToday(true, feed: "s")
+        XCTAssertEqual(model.feeds.feed("s")?.mode, .suggested)
+    }
+
     // MARK: - Browser history
 
     func testHistoryIsOnByDefault() {

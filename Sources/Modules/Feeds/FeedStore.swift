@@ -3,7 +3,7 @@ import Observation
 import PiperCore
 import PiperDatabase
 
-/// The subscriptions and their articles, backed by one shared `PiperDatabase`.
+/// The subscriptions, the suggested feeds, and their articles, backed by one shared `PiperDatabase`.
 ///
 /// The database calls run on the main thread. A fetch and its parse run in a
 /// detached task, and the result comes back to the main thread. Each database
@@ -21,9 +21,9 @@ public final class FeedStore {
     static let pruneInterval: TimeInterval = 3600
 
     /// Subscribed feeds.
-    public private(set) var feeds: [Feed] = [] {
-        didSet { feedsByID = Dictionary(feeds.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first }) }
-    }
+    public private(set) var feeds: [Feed] = []
+    /// The feeds of the sites that the user reads and does not subscribe to.
+    public private(set) var suggestedFeeds: [Feed] = []
     public private(set) var suggestions: [Suggestion] = []
     /// The IDs of the feeds that a fetch holds now.
     public private(set) var fetching: Set<String> = []
@@ -32,7 +32,7 @@ public final class FeedStore {
     /// Changes on each write, so a list of articles can read the database again.
     public private(set) var revision = 0
 
-    /// `feeds` by ID. `feed(_:)` reads `feeds` first, so a view still observes the list.
+    /// `feeds` and `suggestedFeeds` by ID. `feed(_:)` reads both lists first, so a view still observes them.
     @ObservationIgnored private var feedsByID: [String: Feed] = [:]
     @ObservationIgnored private let database: PiperDatabase?
     @ObservationIgnored private let report: @MainActor (Error) -> Void
@@ -75,59 +75,82 @@ public final class FeedStore {
 
     // MARK: - Subscriptions
 
-    /// Returns a feed by ID.
+    /// Returns a feed by ID: a subscription or a suggested feed.
     public func feed(_ id: String) -> Feed? {
         _ = feeds
+        _ = suggestedFeeds
         return feedsByID[id]
     }
 
-    /// Adds the feed and fetches it now. Returns the fetch, or nil if the feed exists.
+    /// Returns a subscribed feed by ID. Nil for a suggested feed.
+    public func subscription(_ id: String) -> Feed? {
+        feed(id).flatMap { $0.isSubscribed ? $0 : nil }
+    }
+
+    /// Adds the feed, or subscribes to it if it is a suggested feed, and fetches it now.
+    /// Returns the fetch, or nil if the user subscribes to the feed.
     @discardableResult
     public func subscribe(url: String, title: String?, home: String? = nil) -> Task<Void, Never>? {
-        guard feed(url) == nil else { return nil }
-        let feed = Feed(id: url, title: title?.nilIfEmptyOrWhitespace ?? Feed.placeholderTitle(for: url), home: home)
-        write { try $0.saveFeed(feed.record) }
+        guard subscription(url) == nil else { return nil }
+        let feed = newSubscription(OPMLImport.Entry(feedURL: url, title: title, homePageURL: home))
+        write { try $0.saveFeedUpdatingSearch(feed.record) }
         return refresh([feed])
     }
 
-    /// Adds each feed that Piper does not have. Returns the count of new feeds.
+    /// Adds each feed that the user does not subscribe to. Returns the count of new feeds.
     @discardableResult
     public func subscribe(_ specifiers: [OPMLFeedSpecifier]) -> Int {
         subscribe(specifiers.map { OPMLImport.Entry(feedURL: $0.feedURL, title: $0.title, homePageURL: $0.homePageURL) })
     }
 
-    /// Adds each OPML feed entry that Piper does not have, preserving any folder name. Returns the count of new feeds.
+    /// Adds each OPML feed entry that the user does not subscribe to, preserving any folder name. Returns the count of new feeds.
     @discardableResult
     public func subscribe(_ entries: [OPMLImport.Entry]) -> Int {
         var seen: Set<String> = Set(feeds.map(\.id))
         var new: [Feed] = []
         for entry in entries where seen.insert(entry.feedURL).inserted {
-            new.append(Feed(
-                id: entry.feedURL,
-                folder: entry.folder?.nilIfEmptyOrWhitespace,
-                title: entry.title?.nilIfEmptyOrWhitespace ?? Feed.placeholderTitle(for: entry.feedURL),
-                home: entry.homePageURL
-            ))
+            new.append(newSubscription(entry))
         }
         guard !new.isEmpty else { return 0 }
-        write { database in try new.forEach { try database.saveFeed($0.record) } }
+        write { database in try new.forEach { try database.saveFeedUpdatingSearch($0.record) } }
         refresh(new)
         return new.count
+    }
+
+    /// The subscription that an entry makes. A suggested feed keeps what its fetches found.
+    private func newSubscription(_ entry: OPMLImport.Entry) -> Feed {
+        var feed = feed(entry.feedURL) ?? Feed(id: entry.feedURL, title: Feed.placeholderTitle(for: entry.feedURL))
+        feed.mode = .on
+        feed.folder = entry.folder?.nilIfEmptyOrWhitespace
+        feed.title = entry.title?.nilIfEmptyOrWhitespace ?? feed.title
+        feed.home = feed.home ?? entry.homePageURL
+        return feed
+    }
+
+    /// Turns a new subscription back into a suggested feed, for undo. The articles keep their
+    /// states, and they leave search.
+    public func returnToSuggestion(_ id: String) {
+        guard var feed = subscription(id) else { return }
+        feed.mode = .suggested
+        feed.folder = nil
+        write { try $0.saveFeedUpdatingSearch(feed.record) }
     }
 
     public func unsubscribe(_ id: String) {
         write { try $0.deleteFeed(id: id) }
     }
 
-    /// Restores a previously unsubscribed feed and its articles with their states, for undo.
+    /// Restores a previously deleted feed and its articles with their states, for undo.
     public func restoreFeed(_ feed: Feed, articles: [Article]) {
         write { database in
             try database.transaction {
                 try database.saveFeed(feed.record)
                 for article in articles {
-                    try database.saveArticle(article.record, initialState: article.state, dateArrived: article.arrived)
+                    try database.saveArticle(article.record, initialState: article.state, dateArrived: article.arrived,
+                                             indexInSearch: false)
                     try database.setStatus(article.state, for: article.id, dateArrived: article.arrived)
                 }
+                if feed.isSubscribed { try database.indexArticles(feedID: feed.id) }
             }
         }
     }
@@ -135,14 +158,15 @@ public final class FeedStore {
     /// Renames a subscribed feed. Custom titles survive subsequent feed refreshes.
     public func rename(_ title: String, of id: String) {
         guard let trimmed = title.nilIfEmptyOrWhitespace,
-              var feed = feed(id), feed.title != trimmed else { return }
+              var feed = subscription(id), feed.title != trimmed else { return }
         feed.title = trimmed
         write { try $0.saveFeed(feed.record) }
     }
 
-    /// Sets how the posts of the feed reach Today.
+    /// Sets how the posts of a subscribed feed reach Today. `subscribe` and `returnToSuggestion`
+    /// change the mode from and to `suggested`, because they also change search.
     public func setMode(_ mode: FeedMode, of id: String) {
-        guard var feed = feed(id), feed.mode != mode else { return }
+        guard mode != .suggested, var feed = subscription(id), feed.mode != mode else { return }
         feed.mode = mode
         write { try $0.saveFeed(feed.record) }
     }
@@ -154,7 +178,7 @@ public final class FeedStore {
         return read([]) { database in
             switch filter {
             case .allUnread:
-                return try database.articlesWithStatus(state: .unread, keeping: keeping).map(Article.init)
+                return try withoutSuggestions(database.articlesWithStatus(state: .unread, keeping: keeping).map(Article.init))
             case .feed(let id):
                 return try database.articlesWithStatus(feedID: id, keeping: keeping, limit: Article.feedLimit).map(Article.init)
             case .favorites:
@@ -170,13 +194,19 @@ public final class FeedStore {
         return read([]) { database in
             switch filter {
             case .allUnread:
-                return try database.articleListWithStatus(state: .unread, keeping: keeping).map(Article.init)
+                return try withoutSuggestions(database.articleListWithStatus(state: .unread, keeping: keeping).map(Article.init))
             case .feed(let id):
                 return try database.articleListWithStatus(feedID: id, keeping: keeping, limit: Article.feedLimit).map(Article.init)
             case .favorites:
                 return try database.articleListWithStatus(state: .fav, keeping: keeping).map(Article.init)
             }
         }
+    }
+
+    /// The articles of the subscriptions, On and Off.
+    private func withoutSuggestions(_ articles: [Article]) -> [Article] {
+        let suggested = Set(suggestedFeeds.map(\.id))
+        return suggested.isEmpty ? articles : articles.filter { !suggested.contains($0.feedID) }
     }
 
     /// The count of unread articles, and of the articles of `keeping`, of feeds in mode On
@@ -216,10 +246,12 @@ public final class FeedStore {
     /// Re-inserts previously deleted articles with their original states, for undo.
     public func restoreArticles(_ articles: [Article]) {
         guard !articles.isEmpty else { return }
+        let subscribed = Set(feeds.map(\.id))
         write { database in
             try database.transaction {
                 for article in articles {
-                    try database.saveArticle(article.record, initialState: article.state, dateArrived: article.arrived)
+                    try database.saveArticle(article.record, initialState: article.state, dateArrived: article.arrived,
+                                             indexInSearch: subscribed.contains(article.feedID))
                     try database.setStatus(article.state, for: article.id, dateArrived: article.arrived)
                 }
             }
@@ -252,8 +284,24 @@ public final class FeedStore {
         write { try $0.replaceSuggestions(suggestions.map(\.record)) }
     }
 
+    /// Ignores the host, and deletes its suggested feed. A feed with a favorite article stays, so the favorite stays.
     public func ignore(_ suggestion: Suggestion) {
-        write { try $0.ignoreSuggestion(host: suggestion.host) }
+        write { try $0.ignoreSuggestion(suggestion.record) }
+    }
+
+    // MARK: - Read Pages
+
+    /// The pages that the user read in the last `ReadPage.keepDays` days, newest first.
+    public func readPages(now: Date = Date()) -> [ReadPage] {
+        _ = revision
+        let since = now.addingTimeInterval(-Double(ReadPage.keepDays) * 86_400)
+        return read([]) { try $0.readPages(since: since).map(ReadPage.init) }
+    }
+
+    /// Adds the pages. A page that Piper has gets the new values.
+    public func saveReadPages(_ pages: [ReadPage]) {
+        guard !pages.isEmpty else { return }
+        write { try $0.saveReadPages(pages.map(\.record)) }
     }
 
     // MARK: - Refresh
@@ -270,7 +318,7 @@ public final class FeedStore {
         refresh(feeds, showsRound: true)
     }
 
-    /// Fetches one subscribed feed now, whatever its next fetch time.
+    /// Fetches one feed now, subscribed or suggested, whatever its next fetch time.
     @discardableResult
     public func refresh(id: String) -> Task<Void, Never> {
         guard let feed = feed(id) else { return Task {} }
@@ -284,7 +332,7 @@ public final class FeedStore {
         guard !waiting.isEmpty else { return Task {} }
         fetching.formUnion(waiting.map(\.id))
         if showsRound {
-            let shown = waiting.filter { $0.mode != .off }.map(\.id)
+            let shown = waiting.filter { $0.mode == .on }.map(\.id)
             if !shown.isEmpty { round = FetchRound(feeds: shown) }
         }
         let session = session
@@ -347,7 +395,8 @@ public final class FeedStore {
             var added = 0
             write(reloading: false) { database in
                 try database.saveFeed(feed.record)
-                added = try database.insertOrUpdateArticles(articles.map(\.record), dateArrived: now)
+                added = try database.insertOrUpdateArticles(articles.map(\.record), dateArrived: now,
+                                                            indexInSearch: feed.isSubscribed)
             }
             round?.end(feed.id, newPosts: added, failed: false)
         case .failure(let error):
@@ -390,7 +439,10 @@ public final class FeedStore {
 
     private func reload() {
         reloadScheduled = false
-        feeds = read([]) { try $0.feeds().map(Feed.init) }
+        let stored = read([]) { try $0.feeds().map(Feed.init) }
+        feedsByID = Dictionary(stored.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
+        feeds = stored.filter(\.isSubscribed)
+        suggestedFeeds = stored.filter { !$0.isSubscribed }
         suggestions = read([]) { try $0.suggestions().map(Suggestion.init) }
         revision += 1
     }

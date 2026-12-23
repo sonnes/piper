@@ -33,12 +33,12 @@ final class PiperDatabaseTests: XCTestCase {
 
     func testSchemaCreationWALModeAndSeededDefaults() throws {
         XCTAssertEqual(try db.journalMode().lowercased(), "wal")
-        XCTAssertEqual(try db.metaValue(for: "schema_version"), "2")
+        XCTAssertEqual(try db.metaValue(for: "schema_version"), "3")
 
         XCTAssertNil(try db.feed(id: "saved"))
 
         let tables = try sqliteObjects(type: "table")
-        for expected in ["feeds", "articles", "statuses", "suggestions", "notes", "pages", "sessions", "search", "meta"] {
+        for expected in ["feeds", "articles", "statuses", "suggestions", "read_pages", "notes", "pages", "sessions", "search", "meta"] {
             XCTAssertTrue(tables.contains(expected), "Missing table \(expected)")
         }
 
@@ -95,7 +95,7 @@ final class PiperDatabaseTests: XCTestCase {
         let upgraded = try PiperDatabase(url: v1URL)
         defer { upgraded.close() }
 
-        XCTAssertEqual(try upgraded.metaValue(for: "schema_version"), "2")
+        XCTAssertEqual(try upgraded.metaValue(for: "schema_version"), "3")
         XCTAssertNil(try upgraded.feed(id: "saved"))
         XCTAssertNil(try upgraded.article(id: "saved-1"))
         XCTAssertNil(try upgraded.status(articleID: "saved-1"))
@@ -112,6 +112,44 @@ final class PiperDatabaseTests: XCTestCase {
         XCTAssertEqual(migrated.modifiedAt.timeIntervalSince1970, 1_700_000_500, accuracy: 0.001)
         XCTAssertEqual(try upgraded.note(byURL: "https://example.com/p1")?.id, "saved-1")
         XCTAssertEqual(try upgraded.search("starlightv1", kind: .note).map(\.refID), ["saved-1"])
+    }
+
+    func testSchemaV2GainsReadPagesAndSuggestionColumnsAndKeepsItsData() throws {
+        let v2URL = directory.appendingPathComponent("v2.sqlite")
+        let old = try PiperDatabase(url: v2URL)
+        try old.saveFeed(FeedRecord(id: "f", title: "F", mode: .off))
+        try old.saveArticle(ArticleRecord(articleID: "a", feedID: "f", uniqueID: "a", title: "Marigold"), initialState: .fav)
+        try old.saveNote(NoteRecord(id: "n", body: "note"))
+        old.close()
+        // The parts of the schema that version 2 did not have.
+        var raw: OpaquePointer?
+        XCTAssertEqual(sqlite3_open(v2URL.path, &raw), SQLITE_OK)
+        XCTAssertEqual(sqlite3_exec(raw, """
+        DROP TABLE read_pages;
+        DROP TABLE suggestions;
+        CREATE TABLE suggestions (
+            host TEXT PRIMARY KEY, feed_url TEXT, title TEXT, visits INTEGER NOT NULL,
+            score REAL NOT NULL, ignored INTEGER NOT NULL DEFAULT 0
+        );
+        INSERT INTO suggestions VALUES ('a.example', 'https://a.example/rss', 'A', 4, 2.5, 1);
+        UPDATE meta SET value = '2' WHERE key = 'schema_version';
+        """, nil, nil, nil), SQLITE_OK)
+        sqlite3_close(raw)
+
+        // The second open finds nothing to change.
+        for _ in 0..<2 {
+            let upgraded = try PiperDatabase(url: v2URL)
+            defer { upgraded.close() }
+            XCTAssertEqual(try upgraded.metaValue(for: "schema_version"), "3")
+            XCTAssertEqual(try upgraded.suggestions(), [
+                SuggestionRecord(host: "a.example", feedURL: "https://a.example/rss", title: "A", visits: 4, score: 2.5, ignored: true)
+            ])
+            XCTAssertEqual(try upgraded.feed(id: "f")?.mode, .off)
+            XCTAssertEqual(try upgraded.status(articleID: "a")?.state, .fav)
+            XCTAssertEqual(try upgraded.search("Marigold").map(\.refID), ["a"])
+            XCTAssertNotNil(try upgraded.note(id: "n"))
+            XCTAssertEqual(try upgraded.readPages(since: .distantPast), [])
+        }
     }
 
     // MARK: - Status Preservation & Constraint
@@ -297,6 +335,7 @@ final class PiperDatabaseTests: XCTestCase {
         let since = now.addingTimeInterval(-7 * 86_400)
         try db.saveFeed(FeedRecord(id: "on", title: "On"))
         try db.saveFeed(FeedRecord(id: "off", title: "Off", mode: .off))
+        try db.saveFeed(FeedRecord(id: "suggested", title: "Suggested", mode: .suggested))
         func add(_ id: String, feed: String, daysAgo: Double, state: ArticleState) throws {
             let date = now.addingTimeInterval(-daysAgo * 86_400)
             try db.saveArticle(ArticleRecord(articleID: id, feedID: feed, uniqueID: id, title: id, datePublished: date),
@@ -307,9 +346,12 @@ final class PiperDatabaseTests: XCTestCase {
         try add("kept", feed: "on", daysAgo: 2, state: .read)
         try add("old", feed: "on", daysAgo: 30, state: .unread)
         try add("hidden", feed: "off", daysAgo: 1, state: .unread)
+        try add("suggestion", feed: "suggested", daysAgo: 1, state: .unread)
+        try add("kept-suggestion", feed: "suggested", daysAgo: 1, state: .read)
 
         XCTAssertEqual(try db.todayUnreadCount(since: since), 2)
         XCTAssertEqual(try db.todayUnreadCount(since: since, keeping: ["kept"]), 3)
+        XCTAssertEqual(try db.todayUnreadCount(since: since, keeping: ["kept", "kept-suggestion"]), 3)
         XCTAssertEqual(try db.todayUnreadCount(since: since, keeping: ["kept"], excluding: ["open"]), 2)
     }
 
@@ -390,16 +432,19 @@ final class PiperDatabaseTests: XCTestCase {
     // MARK: - CRUD Smoke Tests
 
     func testSuggestionsNotesFoldersAndMetaCRUD() throws {
+        let checked = Date(timeIntervalSince1970: 1_800_000_000)
         try db.saveSuggestion(SuggestionRecord(host: "a.com", feedURL: "https://a.com/rss", title: "A", visits: 10, score: 5.0))
         try db.saveSuggestion(SuggestionRecord(host: "b.com", feedURL: "https://b.com/rss", title: "B", visits: 8, score: 4.0))
-        try db.ignoreSuggestion(host: "a.com")
+        try db.ignoreSuggestion(SuggestionRecord(host: "a.com", feedURL: "https://a.com/rss", title: "A", visits: 10, score: 5.0))
         try db.replaceSuggestions([
             SuggestionRecord(host: "a.com", feedURL: "https://a.com/rss", title: "A2", visits: 99, score: 9.0),
-            SuggestionRecord(host: "c.com", feedURL: "https://c.com/rss", title: "C", visits: 3, score: 2.0)
+            SuggestionRecord(host: "c.com", feedURL: "https://c.com/rss", title: "C", visits: 3, score: 2.0, checkedAt: checked, feedCount: 2)
         ])
         let suggestions = try db.suggestions()
         XCTAssertEqual(suggestions.map(\.host), ["a.com", "c.com"])
         XCTAssertEqual(suggestions.first(where: { $0.host == "a.com" })?.ignored, true)
+        XCTAssertEqual(suggestions.last?.checkedAt, checked)
+        XCTAssertEqual(suggestions.last?.feedCount, 2)
 
         try db.saveNote(NoteRecord(id: "n1", folder: "Notes", body: "one"))
         try db.saveNote(NoteRecord(id: "n2", folder: "Notes/Projects", body: "two"))
@@ -410,6 +455,29 @@ final class PiperDatabaseTests: XCTestCase {
         XCTAssertEqual(try db.metaValue(for: "custom"), "hello")
         try db.deleteMetaValue(for: "custom")
         XCTAssertNil(try db.metaValue(for: "custom"))
+    }
+
+    func testReadPagesUpdateSortPruneAndFollowTheirFeed() throws {
+        let now = Date(timeIntervalSince1970: 1_800_000_000)
+        func page(_ url: String, feed: String = "f", article: String? = nil, daysAgo: Double) -> ReadPageRecord {
+            ReadPageRecord(url: url, feedID: feed, articleID: article, title: url, readAt: now.addingTimeInterval(-daysAgo * 86_400))
+        }
+        try db.saveFeed(FeedRecord(id: "f", title: "F"))
+        try db.saveFeed(FeedRecord(id: "g", title: "G", mode: .suggested))
+        try db.saveReadPages([
+            page("f.example/old", daysAgo: 8), page("f.example/a", daysAgo: 3),
+            page("f.example/b", daysAgo: 2), page("g.example/c", feed: "g", daysAgo: 1)
+        ])
+        try db.saveReadPages([page("f.example/a", article: "a", daysAgo: 0)])
+
+        XCTAssertEqual(try db.readPages(since: .distantPast).map(\.url), ["f.example/a", "g.example/c", "f.example/b", "f.example/old"])
+        XCTAssertEqual(try db.readPages(since: .distantPast).first, page("f.example/a", article: "a", daysAgo: 0))
+
+        XCTAssertEqual(try db.prune(now: now).readPagesDeleted, 1)
+        XCTAssertEqual(try db.readPages(since: .distantPast).count, 3)
+
+        try db.deleteFeed(id: "g")
+        XCTAssertEqual(try db.readPages(since: .distantPast).map(\.url), ["f.example/a", "f.example/b"])
     }
 
     // MARK: - Helpers

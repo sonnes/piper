@@ -1,9 +1,11 @@
 import Foundation
 
-/// Whether a feed's articles appear in Today.
+/// Whether a feed is a subscription, and whether its articles appear in Today.
 public enum FeedMode: String, Codable, Equatable, Hashable, Sendable {
     case on
     case off
+    /// A feed of a site that the user reads and does not subscribe to.
+    case suggested
 }
 
 /// One row in the `feeds` table.
@@ -137,6 +139,10 @@ public struct SuggestionRecord: Equatable, Hashable, Identifiable, Sendable {
     public var visits: Int
     public var score: Double
     public var ignored: Bool
+    /// The time of the last look for feeds on the site. Nil before the first look.
+    public var checkedAt: Date?
+    /// The count of feeds that the last look found.
+    public var feedCount: Int
 
     public var id: String { host }
 
@@ -146,7 +152,9 @@ public struct SuggestionRecord: Equatable, Hashable, Identifiable, Sendable {
         title: String? = nil,
         visits: Int,
         score: Double,
-        ignored: Bool = false
+        ignored: Bool = false,
+        checkedAt: Date? = nil,
+        feedCount: Int = 0
     ) {
         self.host = host
         self.feedURL = feedURL
@@ -154,6 +162,29 @@ public struct SuggestionRecord: Equatable, Hashable, Identifiable, Sendable {
         self.visits = visits
         self.score = score
         self.ignored = ignored
+        self.checkedAt = checkedAt
+        self.feedCount = feedCount
+    }
+}
+
+/// One row in the `read_pages` table: a page of a site with a feed that the user read in the browser.
+public struct ReadPageRecord: Equatable, Hashable, Identifiable, Sendable {
+    /// The host and the path of the page.
+    public let url: String
+    public var feedID: String
+    /// Nil when the page is not in the feed.
+    public var articleID: String?
+    public var title: String
+    public var readAt: Date
+
+    public var id: String { url }
+
+    public init(url: String, feedID: String, articleID: String? = nil, title: String, readAt: Date) {
+        self.url = url
+        self.feedID = feedID
+        self.articleID = articleID
+        self.title = title
+        self.readAt = readAt
     }
 }
 
@@ -268,12 +299,14 @@ public struct SearchHit: Equatable, Hashable, Sendable {
 public struct PruneResult: Equatable, Sendable {
     public let articlesDeleted: Int
     public let statusesDeleted: Int
+    public let readPagesDeleted: Int
     public let pagesDeleted: Int
     public let sessionsDeleted: Int
 
-    public init(articlesDeleted: Int, statusesDeleted: Int, pagesDeleted: Int, sessionsDeleted: Int) {
+    public init(articlesDeleted: Int, statusesDeleted: Int, readPagesDeleted: Int, pagesDeleted: Int, sessionsDeleted: Int) {
         self.articlesDeleted = articlesDeleted
         self.statusesDeleted = statusesDeleted
+        self.readPagesDeleted = readPagesDeleted
         self.pagesDeleted = pagesDeleted
         self.sessionsDeleted = sessionsDeleted
     }

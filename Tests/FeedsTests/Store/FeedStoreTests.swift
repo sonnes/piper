@@ -249,6 +249,144 @@ private func temporaryDatabase() -> URL {
         #expect(store.articleCounts(days: 28, now: now) == ["f": 2])
     }
 
+    // MARK: - Suggested feeds
+
+    /// A store with the subscription `on` and the suggested feed `https://garden.example/feed`,
+    /// which has the unread article `new` and the read article `seen`.
+    private func makeStoreWithSuggestion() throws -> (FeedStore, PiperDatabase) {
+        let (store, database) = try makeStore()
+        store.restoreFeed(Feed(id: "on", title: "On", nextFetch: .distantFuture), articles: [article("mine", feed: "on")])
+        store.restoreFeed(Feed(id: Self.garden, title: "Garden", nextFetch: .distantFuture, mode: .suggested),
+                          articles: [article("new", feed: Self.garden), article("seen", feed: Self.garden, state: .read)])
+        return (store, database)
+    }
+
+    private static let garden = "https://garden.example/feed"
+    private static let gardenSite = Suggestion(host: "garden.example", feedURL: garden, title: "Garden", visits: 3, score: 1)
+
+    private func article(_ id: String, feed: String, state: ArticleState = .unread) -> Article {
+        Article(id: id, feedID: feed, url: "https://garden.example/\(id)", title: "Marigold \(id)", summary: "",
+                published: Date(), arrived: Date(), state: state)
+    }
+
+    private func searchIDs(_ database: PiperDatabase) throws -> Set<String> {
+        Set(try database.search("Marigold").map(\.refID))
+    }
+
+    @Test func aSuggestedFeedIsInNoSubscriptionListCountExportOrSearch() throws {
+        let (store, database) = try makeStoreWithSuggestion()
+
+        #expect(store.feeds.map(\.id) == ["on"])
+        #expect(store.suggestedFeeds.map(\.id) == [Self.garden])
+        #expect(store.feed(Self.garden)?.title == "Garden")
+        #expect(store.subscription(Self.garden) == nil)
+        #expect(store.subscription("on") != nil)
+        #expect(store.articles(.allUnread, keeping: ["seen"]).map(\.id) == ["mine"])
+        #expect(store.listArticles(.allUnread, keeping: ["seen"]).map(\.id) == ["mine"])
+        #expect(store.todayUnreadCount(days: 7, keeping: ["seen"]) == 1)
+        #expect(!OPMLImport.export(store.feeds).contains("garden.example"))
+        #expect(try searchIDs(database) == ["mine"])
+        #expect(store.articles(.feed(Self.garden)).count == 2)
+    }
+
+    @Test func subscribeTurnsASuggestionOnAndUndoTurnsItBack() async throws {
+        StubProtocol.serve([Self.garden: .init(status: 304, body: "")])
+        let (store, database) = try makeStoreWithSuggestion()
+
+        await store.subscribe(url: Self.garden, title: nil)?.value
+        #expect(store.feed(Self.garden)?.mode == .on)
+        #expect(store.feed(Self.garden)?.title == "Garden")
+        #expect(store.suggestedFeeds.isEmpty)
+        #expect(try searchIDs(database) == ["mine", "new", "seen"])
+        #expect(store.article("seen")?.state == .read)
+        #expect(store.todayUnreadCount(days: 7) == 2)
+        #expect(store.subscribe(url: Self.garden, title: nil) == nil)
+
+        store.returnToSuggestion(Self.garden)
+        #expect(store.feeds.map(\.id) == ["on"])
+        #expect(store.suggestedFeeds.map(\.id) == [Self.garden])
+        #expect(try searchIDs(database) == ["mine"])
+        #expect(store.article("seen")?.state == .read)
+        #expect(store.article("new")?.state == .unread)
+    }
+
+    @Test func anImportTurnsASuggestionOnInItsFolder() throws {
+        let (store, database) = try makeStoreWithSuggestion()
+
+        let added = store.subscribe([
+            OPMLImport.Entry(feedURL: Self.garden, title: "My Garden", homePageURL: nil, folder: "Plants"),
+            OPMLImport.Entry(feedURL: "on", title: "On", homePageURL: nil)
+        ])
+
+        #expect(added == 1)
+        #expect(store.subscription(Self.garden)?.folder == "Plants")
+        #expect(store.subscription(Self.garden)?.title == "My Garden")
+        #expect(try searchIDs(database) == ["mine", "new", "seen"])
+    }
+
+    @Test func todayAndRenameLeaveASuggestionAsItIs() throws {
+        let (store, _) = try makeStoreWithSuggestion()
+        store.setMode(.on, of: Self.garden)
+        store.setMode(.suggested, of: "on")
+        store.rename("Other", of: Self.garden)
+        #expect(store.feed(Self.garden)?.mode == .suggested)
+        #expect(store.feed(Self.garden)?.title == "Garden")
+        #expect(store.feed("on")?.mode == .on)
+    }
+
+    @Test func aFetchAndAnUndoneDeleteKeepASuggestionOutOfSearch() async throws {
+        StubProtocol.serve(["https://letters.example/feed": .init(status: 200, body: rss)])
+        let (store, database) = try makeStoreWithSuggestion()
+        store.restoreFeed(Feed(id: "https://letters.example/feed", title: "Letters", mode: .suggested), articles: [])
+
+        await store.refresh(id: "https://letters.example/feed").value
+        #expect(store.articles(.feed("https://letters.example/feed")).count == 2)
+        #expect(try database.search("garlic").isEmpty)
+        #expect(store.round == nil)
+
+        let deleted = store.articles(.feed(Self.garden))
+        store.deleteArticles(ids: deleted.map(\.id))
+        store.restoreArticles(deleted)
+        #expect(store.articles(.feed(Self.garden)).count == 2)
+        #expect(try searchIDs(database) == ["mine"])
+    }
+
+    @Test func ignoreDeletesTheSuggestedFeedAndKeepsTheHostIgnored() throws {
+        let (store, _) = try makeStoreWithSuggestion()
+        store.replaceSuggestions([Self.gardenSite])
+
+        store.ignore(Self.gardenSite)
+        #expect(store.feed(Self.garden) == nil)
+        #expect(store.article("new") == nil)
+
+        store.replaceSuggestions([Self.gardenSite])
+        #expect(store.suggestions.map(\.ignored) == [true])
+    }
+
+    @Test func ignoreKeepsAFavoriteAndASubscription() throws {
+        let (store, _) = try makeStoreWithSuggestion()
+        store.setArticleState(.fav, ids: ["seen"])
+
+        store.ignore(Self.gardenSite)
+        #expect(store.suggestedFeeds.map(\.id) == [Self.garden])
+        #expect(store.articles(.favorites).map(\.id) == ["seen"])
+        #expect(store.suggestions.map(\.ignored) == [true])
+
+        store.ignore(Suggestion(host: "on.example", feedURL: "on", title: "On", visits: 1, score: 1))
+        #expect(store.subscription("on") != nil)
+    }
+
+    @Test func readPagesCoverTheLastSevenDays() throws {
+        let (store, _) = try makeStoreWithSuggestion()
+        let now = Date()
+        let pages = [1.0, 6, 8].map { days in
+            ReadPage(url: "garden.example/\(days)", feedID: Self.garden, articleID: nil, title: "Page",
+                     readAt: Date(timeIntervalSince1970: (now.timeIntervalSince1970 - days * 86_400).rounded()))
+        }
+        store.saveReadPages(pages)
+        #expect(store.readPages(now: now) == Array(pages.prefix(2)))
+    }
+
     @Test func replaceSuggestionsKeepsIgnoredHosts() throws {
         let (store, _) = try makeStore()
         store.replaceSuggestions([Suggestion(host: "a.example", feedURL: nil, title: nil, visits: 3, score: 1)])

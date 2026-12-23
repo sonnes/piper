@@ -235,14 +235,14 @@ final class TodayModel {
 
     func setFeedInToday(_ shown: Bool, feed id: String) {
         let target: FeedMode = shown ? .on : .off
-        guard let feed = feeds.feed(id), feed.mode != target else { return }
+        guard let feed = feeds.subscription(id), feed.mode != target else { return }
         setMode(target, of: id)
         offerUndo(shown ? "Showing \(feed.title) in Today" : "Hid \(feed.title) in Today")
     }
 
     func renameFeed(_ title: String, feed id: String) {
         let trimmed = title.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !trimmed.isEmpty, let feed = feeds.feed(id), feed.title != trimmed else { return }
+        guard !trimmed.isEmpty, let feed = feeds.subscription(id), feed.title != trimmed else { return }
         applyFeedTitle(trimmed, of: id)
         offerUndo("Renamed to \(trimmed)")
     }
@@ -250,7 +250,7 @@ final class TodayModel {
     /// Unsubscribes from `id`, saving any favorited articles as link notes in `Notes`
     /// and registering an undo group that restores the feed, its articles, and `Notes`.
     func unsubscribe(feed id: String, now: Date = Date()) {
-        guard let feed = feeds.feed(id) else { return }
+        guard let feed = feeds.subscription(id) else { return }
         let snapshot = feeds.allArticles(ofFeed: id)
         let favorites = snapshot.filter(\.isFavorite)
 
@@ -294,7 +294,7 @@ final class TodayModel {
     }
 
     private func applyFeedTitle(_ title: String, of id: String) {
-        guard let old = feeds.feed(id)?.title, old != title else { return }
+        guard let old = feeds.subscription(id)?.title, old != title else { return }
         feeds.rename(title, of: id)
         undoManager.beginUndoGrouping()
         undoManager.registerUndo(withTarget: self) { today in
@@ -304,7 +304,7 @@ final class TodayModel {
     }
 
     private func setMode(_ mode: FeedMode, of id: String) {
-        guard let old = feeds.feed(id)?.mode, old != mode else { return }
+        guard let old = feeds.subscription(id)?.mode, old != mode else { return }
         feeds.setMode(mode, of: id)
         undoManager.beginUndoGrouping()
         undoManager.registerUndo(withTarget: self) { today in today.setMode(old, of: id) }

@@ -4,7 +4,7 @@ import PiperDatabase
 @_exported import enum PiperDatabase.FeedMode
 @_exported import enum PiperDatabase.ArticleState
 
-/// One subscription.
+/// One feed: a subscription, or a suggestion from browser history.
 public struct Feed: Equatable, Hashable, Identifiable, Sendable {
 
     /// The feed URL.
@@ -20,7 +20,7 @@ public struct Feed: Equatable, Hashable, Identifiable, Sendable {
     public var nextFetch: Date
     /// The reason of the last failure, for the row of the feed.
     public var error: String?
-    /// Whether the posts of the feed reach Today.
+    /// Whether the feed is a subscription, and whether its posts reach Today.
     public var mode: FeedMode
 
     public init(id: String, folder: String? = nil, title: String, home: String? = nil, etag: String? = nil,
@@ -48,6 +48,9 @@ public struct Feed: Equatable, Hashable, Identifiable, Sendable {
         FeedRecord(id: id, folder: folder, title: title, homeURL: home, mode: mode, etag: etag,
                    lastModified: lastModified, failures: failures, nextFetch: nextFetch, error: error)
     }
+
+    /// False for a suggested feed.
+    public var isSubscribed: Bool { mode != .suggested }
 
     /// The host of the site, or of the feed if the feed names no site.
     public var host: String {
@@ -145,25 +148,34 @@ public struct Suggestion: Equatable, Hashable, Identifiable, Sendable {
     public let visits: Int
     public let score: Double
     public var ignored: Bool
+    /// The time of the last look for feeds on the site. Nil before the first look.
+    public let checkedAt: Date?
+    /// The count of feeds that the last look found.
+    public let feedCount: Int
 
     public var id: String { host }
 
-    public init(host: String, feedURL: String?, title: String?, visits: Int, score: Double, ignored: Bool = false) {
+    public init(host: String, feedURL: String?, title: String?, visits: Int, score: Double, ignored: Bool = false,
+                checkedAt: Date? = nil, feedCount: Int = 0) {
         self.host = host
         self.feedURL = feedURL
         self.title = title
         self.visits = visits
         self.score = score
         self.ignored = ignored
+        self.checkedAt = checkedAt
+        self.feedCount = feedCount
     }
 
     public init(_ record: SuggestionRecord) {
         self.init(host: record.host, feedURL: record.feedURL, title: record.title,
-                  visits: record.visits, score: record.score, ignored: record.ignored)
+                  visits: record.visits, score: record.score, ignored: record.ignored,
+                  checkedAt: record.checkedAt, feedCount: record.feedCount)
     }
 
     public var record: SuggestionRecord {
-        SuggestionRecord(host: host, feedURL: feedURL, title: title, visits: visits, score: score, ignored: ignored)
+        SuggestionRecord(host: host, feedURL: feedURL, title: title, visits: visits, score: score, ignored: ignored,
+                         checkedAt: checkedAt, feedCount: feedCount)
     }
 
     /// Default maximum number of history suggestions shown at once.
@@ -178,6 +190,39 @@ public struct Suggestion: Equatable, Hashable, Identifiable, Sendable {
             .sorted { $0.score > $1.score }
             .prefix(limit)
             .map { $0 }
+    }
+}
+
+/// A page of a site with a feed that the user read in the browser.
+public struct ReadPage: Equatable, Hashable, Identifiable, Sendable {
+    /// The days that Piper keeps a page.
+    public static let keepDays = Int(PiperDatabase.readPageRetentionDays)
+
+    /// The host and the path of the page.
+    public let url: String
+    public let feedID: String
+    /// Nil when the page is not in the feed.
+    public let articleID: String?
+    public let title: String
+    public let readAt: Date
+
+    public var id: String { url }
+
+    public init(url: String, feedID: String, articleID: String?, title: String, readAt: Date) {
+        self.url = url
+        self.feedID = feedID
+        self.articleID = articleID
+        self.title = title
+        self.readAt = readAt
+    }
+
+    public init(_ record: ReadPageRecord) {
+        self.init(url: record.url, feedID: record.feedID, articleID: record.articleID,
+                  title: record.title, readAt: record.readAt)
+    }
+
+    public var record: ReadPageRecord {
+        ReadPageRecord(url: url, feedID: feedID, articleID: articleID, title: title, readAt: readAt)
     }
 }
 

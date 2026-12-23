@@ -2,7 +2,7 @@ import CSQLite
 import Foundation
 
 /// Single SQLite store for all app-managed Piper data: feeds, articles, statuses,
-/// suggestions, notes, cached pages, agent sessions, full-text search, and metadata.
+/// suggestions, read pages, notes, cached pages, agent sessions, full-text search, and metadata.
 ///
 /// Opens in WAL mode with foreign keys enabled and a 3000 ms busy timeout.
 /// Each call runs on the caller's thread.
@@ -10,11 +10,12 @@ public final class PiperDatabase {
 
     // MARK: - Constants
 
-    public static let schemaVersion = "2"
+    public static let schemaVersion = "3"
     public static let defaultBusyTimeoutMS: Int32 = 3000
     public static let maxRetainedSessions = 500
     public static let readArticleRetentionDays: TimeInterval = 30
     public static let orphanStatusRetentionDays: TimeInterval = 90
+    public static let readPageRetentionDays: TimeInterval = 7
 
     // MARK: - Properties
 
@@ -127,6 +128,22 @@ public final class PiperDatabase {
         try step(statement, context: "updating article search_rowid")
     }
 
+    /// Adds each article of a feed to the search index.
+    public func indexArticles(feedID: String) throws {
+        for article in try articles(feedID: feedID) {
+            try indexArticle(article)
+        }
+    }
+
+    /// Removes each article of a feed from the search index. The articles stay.
+    public func removeArticlesFromSearch(feedID: String) throws {
+        try run("""
+        DELETE FROM search
+        WHERE rowid IN (SELECT search_rowid FROM articles WHERE feed_id = ? AND search_rowid IS NOT NULL)
+        """, feedID, context: "removing articles from search")
+        try run("UPDATE articles SET search_rowid = NULL WHERE feed_id = ?", feedID, context: "clearing article search_rowid")
+    }
+
     /// Updates or inserts the FTS5 index row for a note and stores its `search_rowid`.
     public func indexNote(_ note: NoteRecord) throws {
         let existingRowID = try currentSearchRowID(table: "notes", idColumn: "id", id: note.id)
@@ -199,6 +216,7 @@ public final class PiperDatabase {
     ///   is older than 30 days.
     /// - Deletes orphan `statuses` of any state where `date_arrived` is older
     ///   than 90 days and no matching row exists in `articles`.
+    /// - Deletes `read_pages` where `read_at` is older than 7 days.
     /// - Deletes `pages` not referenced by any `articles.url` or `notes.url`.
     /// - Keeps only the 500 most recently updated `sessions`.
     /// - Never deletes `notes`.
@@ -230,6 +248,8 @@ public final class PiperDatabase {
             try step(statusesStatement, context: "pruning statuses")
             let statusesDeleted = Int(sqlite3_changes(handle))
 
+            let readPagesDeleted = try deleteReadPages(before: now.addingTimeInterval(-Self.readPageRetentionDays * 86_400))
+
             try execute("""
             DELETE FROM pages
             WHERE url NOT IN (
@@ -245,6 +265,7 @@ public final class PiperDatabase {
             return PruneResult(
                 articlesDeleted: articlesDeleted,
                 statusesDeleted: statusesDeleted,
+                readPagesDeleted: readPagesDeleted,
                 pagesDeleted: pagesDeleted,
                 sessionsDeleted: sessionsDeleted
             )
@@ -388,12 +409,22 @@ public final class PiperDatabase {
             ON statuses (state, date_arrived DESC);
 
         CREATE TABLE IF NOT EXISTS suggestions (
-            host     TEXT PRIMARY KEY,
-            feed_url TEXT,
-            title    TEXT,
-            visits   INTEGER NOT NULL,
-            score    REAL NOT NULL,
-            ignored  INTEGER NOT NULL DEFAULT 0
+            host       TEXT PRIMARY KEY,
+            feed_url   TEXT,
+            title      TEXT,
+            visits     INTEGER NOT NULL,
+            score      REAL NOT NULL,
+            ignored    INTEGER NOT NULL DEFAULT 0,
+            checked_at REAL,
+            feed_count INTEGER NOT NULL DEFAULT 0
+        );
+
+        CREATE TABLE IF NOT EXISTS read_pages (
+            url        TEXT PRIMARY KEY,
+            feed_id    TEXT NOT NULL REFERENCES feeds(id) ON DELETE CASCADE,
+            article_id TEXT,
+            title      TEXT NOT NULL,
+            read_at    REAL NOT NULL
         );
 
         CREATE TABLE IF NOT EXISTS notes (
@@ -468,9 +499,25 @@ public final class PiperDatabase {
         try execute("CREATE INDEX IF NOT EXISTS notes_url ON notes (url)")
         try execute("DROP INDEX IF EXISTS statuses_state")
 
-        let currentVersion = try metaValue(for: "schema_version").flatMap(Int.init)
-        guard addedColumn || (currentVersion != nil && currentVersion! < 2) else { return }
+        let suggestionColumns = try tableColumns("suggestions")
+        if !suggestionColumns.contains("checked_at") {
+            try execute("ALTER TABLE suggestions ADD COLUMN checked_at REAL")
+        }
+        if !suggestionColumns.contains("feed_count") {
+            try execute("ALTER TABLE suggestions ADD COLUMN feed_count INTEGER NOT NULL DEFAULT 0")
+        }
 
+        let currentVersion = try metaValue(for: "schema_version").flatMap(Int.init)
+        if addedColumn || (currentVersion != nil && currentVersion! < 2) {
+            try migrateSavedArticles()
+        }
+        if let currentVersion, let latest = Int(Self.schemaVersion), currentVersion < latest {
+            try setMetaValue(Self.schemaVersion, for: "schema_version")
+        }
+    }
+
+    /// Moves the articles of the old Saved feed to `notes`.
+    private func migrateSavedArticles() throws {
         let now = Date().timeIntervalSince1970
         try transaction {
             let statement = try prepare("""
@@ -515,7 +562,6 @@ public final class PiperDatabase {
             WHERE article_id IN (SELECT article_id FROM articles WHERE feed_id = 'saved')
             """)
             try execute("DELETE FROM feeds WHERE id = 'saved'")
-            try setMetaValue(Self.schemaVersion, for: "schema_version")
         }
     }
 

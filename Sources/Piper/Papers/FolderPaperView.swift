@@ -256,7 +256,7 @@ struct FolderPaperView: View {
                 item(.importOPML)
                 item(.exportOPML)
             }
-            if let feedID = currentFolder.feedID, let feed = model.feeds.feed(feedID) {
+            if let feedID = currentFolder.feedID, let feed = model.feeds.subscription(feedID) {
                 Divider()
                 Button(feed.mode == .on ? "Hide in Today" : "Show in Today") {
                     paper.today.setFeedInToday(feed.mode != .on, feed: feedID)
@@ -752,7 +752,7 @@ struct FolderPaperView: View {
             } else if let feedID = node.id.feedID {
                 Button(Command.markAllAsRead.title) { paper.markAllRead(in: node.id) }
                     .disabled((model.feeds.unreadCounts()[feedID] ?? 0) == 0)
-                if let feed = model.feeds.feed(feedID) {
+                if let feed = model.feeds.subscription(feedID) {
                     Divider()
                     Button(feed.mode == .on ? "Hide in Today" : "Show in Today") {
                         paper.today.setFeedInToday(feed.mode != .on, feed: feedID)
