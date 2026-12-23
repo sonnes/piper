@@ -2,7 +2,7 @@
 
 Piper is a native macOS application for capturing text. It saves selected text and links as local notes on a paper that floats beside the application you work in. The same paper browses and edits a folder of files, such as a Markdown wiki.
 
-Capture and browsing need no account, cloud service, telemetry, or network connection. Feeds connect only to the sites that you subscribe to, and to the home pages of the sites of your history that Sites You Read Often checks. Notes stay in a local SQLite database. Wiki files stay on disk as they are. The web reader connects to the pages you open.
+Capture and browsing need no account, cloud service, telemetry, or network connection. Feeds connect to the sites that you subscribe to. With Use Browser History on, Piper also connects to the home pages of the sites that you read in your default browser, and to the feeds of those sites. The history stays on your Mac. Notes stay in a local SQLite database. Wiki files stay on disk as they are. The web reader connects to the pages you open.
 
 ![The feed paper on Today with a fictional link in Current Reading and unread feed posts, beside the article of the link in the Reader tab](docs/images/hero.jpg)
 
@@ -63,7 +63,7 @@ Command-N shows the feed paper with the cursor in the capture field. Command-1, 
 
 The papers use Fraunces for titles, Noto Sans for the interface, and an indigo accent. They follow the system appearance.
 
-The feed paper has a tab for Today, Notes, Feeds, your agent sessions, and each folder. [Today](docs/guides/capture.md#today) shows the papers on your desk and the recent unread posts of your feeds. Notes holds your notes and saved links in folders. A row opens on a reader paper, to the right of the feed paper. [Feeds](docs/guides/feeds.md) lists Unread, Favorites, and your Subscriptions. The plus button opens Add Feed, which lists the sites that you read often in one browser and imports OPML files.
+The feed paper has a tab for Today, Notes, Feeds, your agent sessions, and each folder. [Today](docs/guides/capture.md#today) shows the papers on your desk, the recent unread posts of your feeds, and a few posts of sites that you read but do not subscribe to. Notes holds your notes and saved links in folders. A row opens on a reader paper, to the right of the feed paper. [Feeds](docs/guides/feeds.md) lists Unread, Favorites, Recently Read, and your Subscriptions. Recently Read shows the pages that you read in your default browser in the last 7 days. The plus button opens Add Feed, which finds the feeds of a site and imports OPML files.
 
 ![The Feeds folder with Unread, Favorites, and fictional Subscriptions with their site icons, beside a fictional article in the Reader tab](docs/images/feeds.png)
 

@@ -8,7 +8,7 @@ read_when:
 
 # Capability Status
 
-This table describes the source on December 18, 2026. Implemented means that the code exists and has the evidence shown. It does not mean that the feature is ready for distribution. Test names refer to classes and suites under `Tests/`.
+This table describes the source on December 23, 2026. Implemented means that the code exists and has the evidence shown. It does not mean that the feature is ready for distribution. Test names refer to classes and suites under `Tests/`.
 
 ## Capture
 
@@ -86,7 +86,9 @@ This table describes the source on December 18, 2026. Implemented means that the
 | Add Feed by a site domain or a feed address | Implemented | `FeedDiscoveryTests`, `HTMLLinkTests`, `CommandPalettePromptTests` |
 | Rename and unsubscribe with undo, and favorites kept as notes | Implemented | `SourcesTests` (rename, Today switch, unsubscribe) |
 | Import and export of OPML, and import of NetNewsWire subscriptions | Implemented | `OPMLImportTests`, `SourcesTests` (round trip). Not checked on a real NetNewsWire file. |
-| Sites You Read Often from the history of one browser | Implemented | `HistoryTests` (sources, digest, decay, blocked sites), `SourcesTests` (suggestions, one browser), `FeedStoreTests` (suggestions keep ignored hosts). A real history scan is not checked in the app. |
+| History of the default browser, read each hour, with a switch and blocked sites | Implemented | `HistoryTests` (sources, titles, digest, decay, blocked sites), `SourcesTests` (default browser only, access, the switch), `SiteScanTests` (weekly look for feeds, offline, failed scans). A scan of a fictional Safari history ran in PiperQA on December 23, 2026. A scan of a real history is not checked. |
+| Suggested sites, with Subscribe and Ignore | Implemented | `FeedStoreTests` and `PiperDatabaseTests` (suggested feeds, ignored sites), `SourcesTests` (no list, count, or export; undo), `SiteScanTests` (a site with no visit, favorites). The menus, Command-Z, and VoiceOver are not checked in the app. |
+| Recently Read, and articles marked as read after a visit in the browser | Implemented | `PageMatcherTests`, `SiteScanTests` (matches, read marks, notices), `DatabaseSourceTests` (day groups), `SourcesTests` (browser papers). The notices for a switch that is off, an unsupported browser, and a scan in progress are not checked in the app. |
 | Posts per week of each feed | Implemented | `FeedStoreTests` (feed stats), `SourcesTests` (rate) |
 | Favicons | Implemented | `FaviconTests`, `HTMLMetadataTests` |
 | Unread in day groups, and Mark All as Read with undo | Implemented | `ArticleActionsTests` (Mark All as Read, off feeds, undo on the paper or in the toast), `FeedStoreTests` (no limit on Unread) |
@@ -95,7 +97,7 @@ This table describes the source on December 18, 2026. Implemented means that the
 
 | Capability | Status | Evidence or limit |
 | --- | --- | --- |
-| Today: Current Reading, Incomplete, and Unread of the last 7 days | Implemented | `DatabaseSourceTests` (recent unread and open papers, groups, kept unread, count) |
+| Today: Current Reading, Incomplete, and Unread of the last 7 days with at most three suggested posts | Implemented | `DatabaseSourceTests` (recent unread and open papers, groups, kept unread, suggested posts, count) |
 | Row verbs: favorite, read mark, Move To, Send to Agent, copy, and delete, as buttons, keys, and menu items | Implemented | `TodayModelTests` (each verb, undo, Move To a note folder, a folder, and a file), `ArticleActionsTests` (article keys, Move To and Delete keys). The keys need the user. |
 | VoiceOver reads a row as one item with its buttons | Implemented | Not checked with VoiceOver |
 | Reader, Web, and Editor tabs of a saved link, and Reader and Web of an article | Implemented | `ViewerRegistryTests`, `ArticleTabTests` (the tab of each site and each article) |

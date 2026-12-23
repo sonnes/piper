@@ -12,7 +12,7 @@ read_when:
 
 # Capture Notes
 
-Today is the first tab of the feed paper. It shows the papers on your desk and the recent unread articles of your feeds. Notes is the second tab. It holds your notes and your saved links in folders. Piper saves each note in a local database. See [Local storage](../concepts/storage.md) for the details.
+Today is the first tab of the feed paper. It shows the papers on your desk, the recent unread articles of your feeds, and a few posts of sites that you read in your browser. Notes is the second tab. It holds your notes and your saved links in folders. Piper saves each note in a local database. See [Local storage](../concepts/storage.md) for the details.
 
 ## Today
 
@@ -25,15 +25,17 @@ Today has these parts, from the top:
 | Fetch strip | While Piper refreshes the feeds, one icon for each feed and a count. The strip folds away a short time after the refresh ends. |
 | Current Reading | The articles and the saved links that are open on reader papers |
 | Incomplete | The notes, the file, the sessions, and the browser pages that are open on reader papers |
-| Unread | The unread articles of the last 7 days from each feed that shows in Today |
+| Unread | The unread articles of the last 7 days from each feed that shows in Today, and at most three suggested posts |
 
 Each group shows its newest item first. An item that is open on a paper shows only in Current Reading or Incomplete. When you close its paper, the item leaves the group. Notes that are not open show in the Notes tab, not in Today.
 
-The count on the Today tab is the number of rows in Today.
+A suggested post is the newest unread post of a site that you read in your browser and do not subscribe to. It stands in Unread by its date, with the icon of the site, "Not subscribed" after the name of the site, and a Subscribe button. Select it to open it on a reader paper. See [Suggested sites](feeds.md#suggested-sites).
+
+The count on the Today tab is the number of rows in Today, without the suggested posts.
 
 An article that you open stays in Unread, marked as read, until you close its paper. To show or hide a feed in Today, see [Read feeds](feeds.md#manage-a-subscription).
 
-To mark every article of Unread as read, press Shift-Command-K or select Mark All as Read in the header. Undo shows for 5 seconds.
+To mark every article of Unread as read, press Shift-Command-K or select Mark All as Read in the header. The suggested posts stay unread. Undo shows for 5 seconds.
 
 ## Save A Note
 
@@ -66,6 +68,7 @@ Move the pointer over a row to show its buttons in place of the time. Control-cl
 | --- | --- | --- |
 | A note or a saved link | Move, Send to Agent, and Delete | Open, Edit in New Window, Move, Send to Agent, Copy, and Delete |
 | An article | Mark as Read or Mark as Unread, and Favorite or Remove Favorite | Mark as Read or Mark as Unread, Favorite, Hide the feed in Today, Move, Send to Agent, Open in Browser, and Copy Link |
+| A suggested post | Subscribe, which always shows, and Ignore | Subscribe and Ignore, then the items of an article |
 | A file on disk | Send to Agent | Open, Move, Send to Agent, Show in Finder, and Delete |
 
 These keys act on the selected row while the feed paper has the focus and no text field is active:

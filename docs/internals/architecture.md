@@ -35,12 +35,12 @@ flowchart LR
 | --- | --- | --- |
 | `CSQLite` | System SQLite, through `pkg-config` | nothing |
 | `PiperCore` | `PiperError`, the frontmatter parser, `Site`, `URL.isWeb`, `BrowserAddress`, `BrowserHistory`, and `DataFolder` | Yams |
-| `PiperDatabase` | `PiperDatabase`, the one SQLite store of feeds, articles, statuses, suggestions, notes, pages, sessions, full-text search, and metadata. Its records, its prune, and `PiperMigration` from the older databases. | `CSQLite` |
+| `PiperDatabase` | `PiperDatabase`, the one SQLite store of feeds, articles, statuses, suggestions, read pages, notes, pages, sessions, full-text search, and metadata. Its records, its prune, and `PiperMigration` from the older databases. | `CSQLite` |
 | `Notes` | `Note`, `NotesStore`, `NoteEditSession`, `CaptureLinks`, `CaptureText`, `Clipboard`, `ArticleMarkdown`, and `ReadingTime` | `PiperCore`, `PiperDatabase` |
 | `Vault` | One folder: scan, read, write, and watch | `PiperCore`, Yams |
 | `Agents` | `SessionRunner`, `AgentSession`, `AgentConnection` with `ClaudeCodeConnection` and `StdioAgentConnection`, the `ACP` types, `AgentProbe`, `SessionEvent`, `FolderSkill`, `SlashCommand`, `PermissionRule`, and the `SessionStorage` protocol | `PiperCore` |
 | `History` | `BrowserCatalog`, `HistoryReader`, `DatabaseCopy`, `HistoryDigest`, `Decay`, and `BlockedSites` | `PiperCore`, `CSQLite` |
-| `Feeds` | The RSParser port of NetNewsWire, `FeedStore`, `FeedFetch`, `FetchRound`, `FeedDiscovery`, `FeedStats`, `FaviconStore`, and `OPMLImport` | `PiperCore`, `PiperDatabase` |
+| `Feeds` | The RSParser port of NetNewsWire, `FeedStore`, `FeedFetch`, `FetchRound`, `FeedDiscovery`, `FeedStats`, `PageMatcher`, `FaviconStore`, and `OPMLImport` | `PiperCore`, `PiperDatabase` |
 | `Piper` | Windows, views, and app state | All modules and Yams |
 
 `PiperCore` and `PiperDatabase` have no dependency on another Piper module. `PiperCore` holds the rules that several modules share: the site of a link (`Site.key` is the host in lowercase without `www.`), the web link test, the address of a browser page, and the data folder. In the application target, every copy calls `Messages.copy(_:)`, which calls `Clipboard.copy` and shows "Copied" or reports the failure. Piper reads the pasteboard only for Send Clipboard.
@@ -68,7 +68,8 @@ Some errors happen where no caller waits:
 - `NotesStore` and `FeedStore` take a `report` closure. Their reloads and their timers report each database error through it. A failed feed read then gives an empty value.
 - `SessionRunner` reports a storage error through the closure that `AgentSettings` gives it.
 - `WebPageBridge` runs each call on the editor page and the reader page with a completion handler that reports a JavaScript exception. It also reports a message from a page that does not decode. Each page posts an `error` message for each uncaught error and unhandled rejection, once per page load, and ignores "ResizeObserver loop" messages. `EditorPage.flush` throws, and `FileEditor.flushEditor` reports the error.
-- `SiteScan` reports a browser history that it cannot read.
+
+`SiteScan` shows no message, because it runs each hour. It keeps the reason of a failed scan in `SiteScan.state`, and Recently Read shows it.
 
 ## Windows
 
@@ -119,11 +120,11 @@ The system resize edges of the window lie at the outer edge of the shadow margin
 
 ### Nodes
 
-The feed paper shows every list through one model. A `Node` is one row: a folder, or a file with a `FileKind` (an article, a note, a session, a file on disk, or a browser page). A `NodeID` names a node: `.virtual(path)` for a row from the database, such as `today`, `notes/Projects`, `feeds/<feed address>`, or `note/<id>`, and `.disk(root:relative:)` for a file or a folder on disk. A node can carry a section, and `FolderPaperView` groups a run of nodes with the same section under one header.
+The feed paper shows every list through one model. A `Node` is one row: a folder, or a file with a `FileKind` (an article, a note, a session, a file on disk, a browser page, or a web page that opens on a new browser paper). A `NodeID` names a node: `.virtual(path)` for a row from the database, such as `today`, `notes/Projects`, `feeds/recent`, `feeds/<feed address>`, or `note/<id>`, and `.disk(root:relative:)` for a file or a folder on disk. A node can carry a section, and `FolderPaperView` groups a run of nodes with the same section under one header. A node with a `NodeSite` shows the icon of its site, and offers Subscribe and Ignore while the site is suggested.
 
 Two types conform to `NodeSource`, and `NodeRouter` sends each `NodeID` to one of them:
 
-- `DatabaseSource` lists the virtual folders from `NotesStore`, `FeedStore`, and `SessionRunner`. Today is `todayChildren()`: the open papers of `DeskMarks.open` as Current Reading (articles and saved links) and Incomplete (notes, the file, sessions, and browser pages), then the unread articles of the last 7 days of each feed that is On, in the section Unread. An article that is open shows only in Current Reading. `todayCount()` counts the same rows without building the rows of the articles. Notes lists the folders of `Note.folder` under `Notes`, with the empty folders in `meta`, then the notes. Feeds lists Unread, Favorites, and each subscription with its `FeedStats`. Unread groups its articles with `DayGroup`. Agents lists every session.
+- `DatabaseSource` lists the virtual folders from `NotesStore`, `FeedStore`, and `SessionRunner`. Today is `todayChildren()`: the open papers of `DeskMarks.open` as Current Reading (articles and saved links) and Incomplete (notes, the file, sessions, and browser pages), then the unread articles of the last 7 days of each feed that is On, in the section Unread. Unread also has the posts of `FeedStore.suggestedPosts`, at most `todaySuggestionLimit`, in the same order by date. An article that is open shows only in Current Reading. `todayCount()` counts the same rows without the suggested posts, and builds no rows of the articles. Notes lists the folders of `Note.folder` under `Notes`, with the empty folders in `meta`, then the notes. Feeds lists Unread, Favorites, Recently Read, and each subscription with its `FeedStats`. `recentChildren()` lists the pages of `FeedStore.readPages` by day for Recently Read. A page with an article is an article node, and each other page is a `.page` node. Unread groups its articles with `DayGroup`. Agents lists every session.
 - `DiskSource` lists the folders and the files of a disk folder. For the active folder, it reads `Library.files` and `Library.folders`. For another folder, it reads the disk.
 
 `supportsCapture(in:)` is true for Today and the folders of Notes, and `FolderPaperView` shows the capture field only there. `FeedPaperModel.captureNoteFolder` is the folder of a new note: the folder of Notes that shows, or `Notes`.
@@ -132,9 +133,9 @@ Two types conform to `NodeSource`, and `NodeRouter` sends each `NodeID` to one o
 
 ### Rows And Verbs
 
-`FolderPaperView` draws the header, the capture field, the `FetchStrip` on Today and Feeds, and the list. The header picks a `FolderHeaderTier` by its width: the full header, compact actions, a folder symbol for each part of the path, the title only, or nothing. `PaperRow` draws one row: the mark, the title, the time from `RowTime`, and the buttons of the row in place of the time. It combines the mark, the text, and the time into one accessibility element, and keeps each action a separate button. `FolderPaperView.hasHoverActions(_:)` tells whether a row draws buttons.
+`FolderPaperView` draws the header, the capture field, the `FetchStrip` on Today and Feeds, and the list. The header picks a `FolderHeaderTier` by its width: the full header, compact actions, a folder symbol for each part of the path, the title only, or nothing. `PaperRow` draws one row: the mark, the title, the time from `RowTime`, and the buttons of the row in place of the time. It combines the mark, the text, and the time into one accessibility element, and keeps each action a separate button. `FolderPaperView.hasHoverActions(_:)` tells whether a row draws buttons. A `RowOffer` is an action for the site of a row, Subscribe or Ignore. A row of Today pins Subscribe, so it shows without the pointer. `RecentNotice` gives the text and the button of Recently Read when it has no rows.
 
-`TodayModel` holds the verbs that act on a `TodayItem`, a note or an article: `toggleRead`, `toggleFavorite`, `file(_:to:)`, `ask`, `copy`, `delete`, `hideInToday`, `setFeedInToday`, `renameFeed`, and `unsubscribe`. Each verb puts its changes in one undo group. `offerUndo(_:)` shows Undo on the feed paper for `TodayModel.undoSeconds`, or in the toast while the feed paper is behind. `FileTarget` lists the places of Move To: the folders of Notes, the disk folders, and the Markdown files of the active folder. Move To runs in the command palette and calls `file(_:to:)` for a note or an article. For a file on disk, `CommandRunner` moves the file.
+`TodayModel` holds the verbs that act on a `TodayItem`, a note or an article: `toggleRead`, `toggleFavorite`, `file(_:to:)`, `ask`, `copy`, `delete`, `hideInToday`, `setFeedInToday`, `renameFeed`, and `unsubscribe`. `subscribe(toSuggested:)` and `ignore(suggested:)` act on a suggested feed. `FeedPaperModel.subscribe(toSuggested:)` opens the Add Feed prompt in place of the first one when the site has several feeds. Each verb puts its changes in one undo group. `offerUndo(_:)` shows Undo on the feed paper for `TodayModel.undoSeconds`, or in the toast while the feed paper is behind. `FileTarget` lists the places of Move To: the folders of Notes, the disk folders, and the Markdown files of the active folder. Move To runs in the command palette and calls `file(_:to:)` for a note or an article. For a file on disk, `CommandRunner` moves the file.
 
 ### Reader Papers
 
@@ -148,7 +149,7 @@ If a paper of the item is open, the desk brings it to the front. If not, `PaperD
 
 `ReaderPaper` draws a header with the actions of the item, and `NoteDetail`, `FeedArticleDetail`, `FilePaperContent`, `SessionPane`, or `BrowserView` under it. `ViewerRegistry` lists the views of each `FileKind`, such as Reader, Web, and Editor for a saved link, and keeps the view that the reader chose for each paper. The Show As menu of the header and the `TabIsland` at the bottom of the paper set it. `ArticleTabs` keeps the Reader or Web tab of each article, and the last tab of each site.
 
-`ReaderPaperViewController` holds two hosting views: the content, and an overlay pinned to the bottom right corner. The overlay holds `SessionOverlay` only while the paper has the keyboard focus. The overlay takes the intrinsic size of `SessionPill` or `SessionCard`, so a click outside it reaches the content. `PaperLayout` shares the paper width between the card and the tabs. On a narrow paper, the card fits the width and sits above the tabs.
+`ReaderPaperViewController` holds two hosting views: the content, and an overlay pinned to the bottom right corner. The overlay holds `SessionOverlay` only while the paper has the keyboard focus. The overlay takes the intrinsic size of `SessionPill` or `SessionCard`, so a click outside it reaches the content. `PaperLayout` shares the paper width between the card and the tabs. On a narrow paper, the card fits the width and sits above the tabs. An article of a suggested site has a Subscribe bar at the foot of its paper. `PaperLayout.footHeight` holds the height of the bar, so the pill and the card sit above it.
 
 `AppModel.sessionPresentation` is the pill, the card, or the detached panel, and preferences keep it. `SessionCard` hosts `SessionPane`, and `SessionTarget` picks its folder, its session, and the item on the screen. `SessionPanelController` shows the same card in a non-activating `NSPanel` on every Space. `PaperDesk` owns the panel, and it shows or dismisses the panel when the presentation changes.
 
@@ -313,7 +314,7 @@ The Markdown editor is the editor of Hubble.md, a Tiptap and React editor, in a 
 
 ### Command Palette
 
-`CommandPaletteController` shows `CommandPaletteView` in a borderless child panel of the paper with the focus, or of the feed paper. A `PalettePrompt` turns the palette into one task: Go to File, New Note, New Folder, Add Feed, Rename Feed, or Move To. `PaletteResults` builds the rows of each task. Go to File searches the `search` table of `PiperDatabase`, the files of the active folder, and the folders of `FeedPaperModel.allFolderNodes()`. The main palette ranks files with `PaletteSearch.score` and finds lines with `PaletteSearch.excerpts`, off the main thread. Add Feed shows the suggestions and the import actions, or the feeds that `FeedDiscovery` finds for the address.
+`CommandPaletteController` shows `CommandPaletteView` in a borderless child panel of the paper with the focus, or of the feed paper. A `PalettePrompt` turns the palette into one task: Go to File, New Note, New Folder, Add Feed, Rename Feed, or Move To. `PaletteResults` builds the rows of each task. Go to File searches the `search` table of `PiperDatabase`, the files of the active folder, and the folders of `FeedPaperModel.allFolderNodes()`. The main palette ranks files with `PaletteSearch.score` and finds lines with `PaletteSearch.excerpts`, off the main thread. Add Feed shows the import actions, or the feeds that `FeedDiscovery` finds for the address.
 
 `WikiWorkspace` owns the navigation history of the file paper. `WikiLinks` resolves links.
 
@@ -351,18 +352,25 @@ A list of articles reads `FeedStore.listArticles`, which leaves out the bodies. 
 
 `FaviconStore` finds the icon of each host. It reads the icon links of the home page with `HTMLMetadataParser`, then tries `/favicon.ico` and the Apple touch icons. It keeps the first answer that ImageIO reads as an image, as a file in `Favicons/`. Each `SiteIcon` loads its image in a task keyed by its host.
 
-`ArticleActions`, at `AppModel.articleActions`, holds the article verbs: the read mark, the favorite, open in the browser, copy the link, open as a paper, and save to a folder or a file. Both open verbs mark the article as read, with no undo step. `TodayModel.unsubscribe(feed:)` saves each favorite article of the feed as a saved link before it removes the feed, and its undo restores the feed and its articles.
+`ArticleActions`, at `AppModel.articleActions`, holds the article verbs: the read mark, the favorite, open in the browser, copy the link, open as a paper, and save to a folder or a file. Both open verbs mark the article as read, with no undo step. `TodayModel.unsubscribe(feed:)` saves each favorite article of the feed as a saved link before it removes the feed. `FeedStore.unsubscribe` also ignores the site, so a scan does not suggest it. The undo restores the `FeedSnapshot` of the feed: its articles, its read pages, and its suggestions.
 
 ## History Scan
 
-`SiteScan` in the application target runs each scan. Sites You Read Often in the Add Feed prompt shows the result. A scan has these steps:
+`SiteScan` in the application target reads the browser history and feeds two views: the suggested posts of Today, and Recently Read. `AppDelegate` calls `SiteScan.start()` at launch, which scans at once and then each `scanInterval`, one hour. `AppModel` makes the scan but does not start it, so a test reads no history of the user. While `SiteScan.usesHistory` is false, no scan runs. A scan has these steps:
 
-1. `BrowserCatalog` finds the installed browser history sources. `SiteScan` picks one: the source of Settings > Feeds, or else `BrowserCatalog.autoDetectedSource`, which prefers the default browser when it is readable and recently used. `HistoryReader` reads a private copy of that database through `DatabaseCopy`, so another app cannot lock the file and the original does not change.
-2. `HistoryDigest` ranks the sites of the last 14 days with `Decay`. It drops blocked sites and private hosts, and it keeps 30 sites at most.
-3. `FeedDiscovery.find` loads the home page of each site, 4 sites at a time.
-4. `FeedStore.replaceSuggestions` writes one `Suggestion` for each site, with its feed or with no feed. The rows that you ignored stay.
+1. `DefaultBrowser.current()` asks macOS for the default browser, and `BrowserCatalog.source(ofBrowser:)` finds its newest readable profile. `SiteScan` reads no other browser. If the browser is not supported or its history needs access, the state becomes `failed`, and the stored suggestions and pages stay.
+2. `HistoryReader` reads the visits and the titles of the last 7 days (`HistoryDigest.days`) from a private copy of the database through `DatabaseCopy`, so another app cannot lock the file and the original does not change. `BlockedSites` drops the blocked sites and the private hosts.
+3. `HistoryDigest` ranks the sites with `Decay` and keeps 30 sites at most. It leaves out the sites that the user subscribes to or ignores. It also counts the visits of each site.
+4. `FeedDiscovery.find` loads the home page of each ranked site, 4 sites at a time, if the last look is older than `checkInterval`, 7 days. A look with no network does not count.
+5. `FeedStore.replaceSuggestions` saves one `Suggestion` for each site. It adds a feed with the mode `suggested` for each new site with a feed, and removes the feed of each site with no visit. The ignored rows stay, and so does a feed with a favorite article.
+6. `FeedStore.refreshSuggested` fetches each suggested feed whose `nextFetch` is in the past, with the same conditional GET and the same waits as a subscription. `FetchStrip` does not show these fetches.
+7. `ReadLog` groups the visits by page and matches them to articles with `PageMatcher`. `FeedStore.replaceReadPages` saves the pages and marks the matched articles as read.
 
-Opening the Add Feed prompt calls `SiteScan.scanIfStale`. A scan starts if the last scan is older than one day. The scan sends no data to an agent.
+`PageMatcher` compares the host and the path, without `www.`, the query, and the last slash. If the posts of a site differ only by their query, the query counts too, without tracking parameters. `ReadLog` keeps a page only if it has a path and a title, and if it matches an article or its site has a feed. For a subscription whose home page has a path, only the pages under that path belong to the feed.
+
+A page marks its article as read when it first matches, and again after a later visit. So an article that the user marks as unread stays unread until the next visit. A favorite does not change.
+
+`FeedStore.feeds` holds only the subscriptions, and `FeedStore.suggestedFeeds` holds the suggested feeds, so no list, count, search, or OPML export takes a suggested feed by accident. `FeedStore.activeSuggestions` gives the sites that Piper suggests now. The scan sends no data to an agent.
 
 ## QA Mode
 
@@ -390,15 +398,15 @@ A release build has no QA mode.
 | [App/GlobalHotkey.swift](../../Sources/Piper/App/GlobalHotkey.swift) | One Carbon system hotkey with its own id |
 | [App/SettingsWindow.swift](../../Sources/Piper/App/SettingsWindow.swift) | The Settings window and its panes |
 | [Capture/](../../Sources/Piper/Capture) | `CaptureService`, `CaptureShortcut`, `CaptureDraft`, `RowTime`, the capture field, the note editor sheet, `ReadingToast`, `TweetCapture`, and `PiperSaveRequest` with the bookmarklet |
-| [Nodes/](../../Sources/Piper/Nodes) | `Node`, `NodeID`, `NodeSource`, `DatabaseSource`, `DiskSource`, `NodeRouter`, and `FolderHistory` |
+| [Nodes/](../../Sources/Piper/Nodes) | `Node`, `NodeID`, `NodeSite`, `NodeSource`, `DatabaseSource`, `DiskSource`, `NodeRouter`, and `FolderHistory` |
 | [Papers/PaperDesk.swift](../../Sources/Piper/Papers/PaperDesk.swift) | The one way to open a paper, the feed paper, the reader papers, the session panel, their placement, and the focus |
 | [Papers/FeedPaperModel.swift](../../Sources/Piper/Papers/FeedPaperModel.swift) | `PaperItem`, `DeskMarks`, and `FeedPaperModel`, the navigation and the verbs of the feed paper |
 | [Papers/FolderPaperView.swift](../../Sources/Piper/Papers/FolderPaperView.swift) | The header, the capture field, the list, the row actions, the context menus, and the list keys |
 | [Papers/PaperDeskState.swift](../../Sources/Piper/Papers/PaperDeskState.swift) | `PaperTab`, `TabColor`, and the restored state of the feed paper |
 | [Papers/PaperFrames.swift](../../Sources/Piper/Papers/PaperFrames.swift) | The saved frames of the papers, the rules that keep a paper on the screen, and the double-click setting |
-| [Papers/](../../Sources/Piper/Papers) | The windows, the tabs, the rows, the reader paper and its header, the keys, and the hint strip |
+| [Papers/](../../Sources/Piper/Papers) | The windows, the tabs, the rows, `RecentNotice`, the reader paper and its header, the keys, and the hint strip |
 | [Today/](../../Sources/Piper/Today) | `TodayModel`, the verbs of notes and articles, `FileTarget`, and `FetchStrip` |
-| [Feeds/](../../Sources/Piper/Feeds) | `ArticleActions`, `FeedArticleDetail`, `SiteIcon`, `SiteScan`, `DayGroup`, and the Feeds settings |
+| [Feeds/](../../Sources/Piper/Feeds) | `ArticleActions`, `FeedArticleDetail`, `SiteIcon`, `SiteScan` with `DefaultBrowser`, `ReadLog`, `DayGroup`, and the Feeds settings |
 | [Readers/](../../Sources/Piper/Readers) | The Reader tab, the browser page, `ViewerRegistry`, `ArticleTabs`, note details, file previews, the editor page, and the tabs at the bottom of a paper |
 | [Readers/WebPageBridge.swift](../../Sources/Piper/Readers/WebPageBridge.swift) | The calls, the ready queue, the crash reload, and the navigation rule of the editor page and the reader page |
 | [Library/](../../Sources/Piper/Library) | `Library`, `FileEditor`, and `EditorSession` with the conflict rules |
@@ -411,7 +419,7 @@ A release build has no QA mode.
 | [QAHooks.swift](../../Sources/Piper/QAHooks.swift) | QA mode: no activation, and scripts in the editor page |
 | [Modules/PiperDatabase/](../../Sources/Modules/PiperDatabase) | The schema, the queries, the prune, and the migration |
 | [Modules/Notes/](../../Sources/Modules/Notes) | The notes store, link rules, and capture text helpers |
-| [Modules/Feeds/](../../Sources/Modules/Feeds) | The parser, the feed store, refresh, feed discovery, favicons, the posts per week of each feed, and OPML |
+| [Modules/Feeds/](../../Sources/Modules/Feeds) | The parser, the feed store, refresh, feed discovery, favicons, the posts per week of each feed, the match of pages to articles, and OPML |
 | [Modules/History/](../../Sources/Modules/History) | History sources, history reads, the digest, the decay rank, and blocked sites |
 | [Modules/Agents/](../../Sources/Modules/Agents) | Skill discovery, command parsing, sessions, the JSON stream, allow rules, and the session runner |
 | [web/](../../web) | The source of the editor page |

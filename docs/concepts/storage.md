@@ -21,14 +21,15 @@ It has these tables:
 
 | Table | Content |
 | --- | --- |
-| `feeds` | Each subscription: the feed address as its id, the title, the home page, the OPML folder, the mode (`on` or `off`), the ETag and Last-Modified values, the count of failures in a row, the time of the next refresh, and the last error |
+| `feeds` | Each subscription and each suggested feed: the feed address as its id, the title, the home page, the OPML folder, the mode (`on`, `off`, or `suggested`), the ETag and Last-Modified values, the count of failures in a row, the time of the next refresh, and the last error |
 | `articles` | Each article of a feed: the feed, the unique id of the item, the title, the summary, the HTML and the plain text of the content, the link, the image, the authors, the attachments, and the dates |
 | `statuses` | The state of each article, `unread`, `read`, or `fav`, and the time it arrived |
-| `suggestions` | The sites of the last history scan for Sites You Read Often: the host, the feed, the visits, the score, and the ignore mark |
+| `suggestions` | The sites of the history scan: the host, the feed, the title, the visits of the last 7 days, the score, the ignore mark, the time of the last look for feeds, and the number of feeds |
+| `read_pages` | The pages of Recently Read: the host and path of the page, the feed, the article if the page is one, the title, and the time of the last visit |
 | `notes` | Each note and saved link |
 | `pages` | The text of each web page that a save from a browser read |
 | `sessions` | Each agent session |
-| `search` | A full-text index of the titles and the text of the notes and the articles, for Go to File |
+| `search` | A full-text index of the titles and the text of the notes and the articles, for Go to File. The articles of a suggested feed are not in it. |
 | `meta` | The schema version, the time of the migration from older databases, and the empty folders of Notes |
 
 ### Notes
@@ -54,7 +55,11 @@ A new folder of Notes that holds no note yet stays in `meta`, so it shows after 
 
 Piper removes a read article 30 days after it arrived. A favorite article stays. Piper keeps the status row of a removed article for 90 days, so the article does not come back as unread. The prune runs at launch and at most once an hour after a refresh.
 
-A scan replaces the suggestions, but the ignored rows stay.
+A scan of the browser history replaces the suggestions, but the ignored rows stay. The feed of a suggested site is a row of `feeds` with the mode `suggested`, and its articles are in `articles`. Subscribe changes the mode to `on`. Piper removes the feed and its articles when you ignore the site, when the site has no visit in the last 7 days, or when you turn Use Browser History off. A feed with a favorite article stays.
+
+A scan also replaces the rows of `read_pages`. Piper keeps a page for 7 days after its last visit, and removes the pages of a feed with the feed. It copies no other part of the browser history. An ignored or blocked site has no row in `read_pages`.
+
+The schema version is 3.
 
 The folder `~/Library/Application Support/Piper/Favicons` holds the icon of each site, in one file for each host. Piper fetches an icon only when the folder has no file for the host. To fetch the icons again, delete the folder.
 
@@ -68,7 +73,7 @@ At launch, Piper removes the row of each page that no note and no article holds.
 
 Piper keeps the undo steps in memory, and a restart clears them. Each undo step holds only the notes, the articles, or the feeds that its change touched. Undo saves the old values to the database. Redo applies the change again.
 
-Undo covers a new, changed, moved, or deleted note, a read mark or a favorite that you chose, Mark All as Read, Hide in Today, Rename Feed, and Unsubscribe. The read mark that an open sets has no undo step. Undo does not change sessions.
+Undo covers a new, changed, moved, or deleted note, a read mark or a favorite that you chose, Mark All as Read, Hide in Today, Rename Feed, Unsubscribe, and Subscribe and Ignore on a suggested site. The read mark that an open sets has no undo step. Undo does not change sessions.
 
 ## Agent Sessions
 
@@ -122,8 +127,8 @@ UserDefaults holds these keys:
 | `showsFileSource` | True while the file paper shows the Source view of a file |
 | `wikiReaderTheme`, `wikiReaderFont`, `wikiReaderSize`, `wikiReaderAppearance` | Reading preferences |
 | `paletteRecents` | The commands that you ran last in the command palette |
-| `blockedSites`, `historySource` | The sites that the history scan never reads, and the browser history source (`auto`, `none`, or one browser profile id) |
-| `siteScanDate` | The time of the last history scan for Sites You Read Often |
+| `usesBrowserHistory` | False while Use Browser History is off |
+| `blockedSites`, `blockedAdultSitesAdded` | The sites that the history scan never reads, and a mark that the list has the default adult sites, so a site that you remove stays removed |
 | `claudePath`, `claudeModel`, `claudePermissionMode` | The `claude` command that you chose, and the default model and permissions of Claude Code |
 | `acpAgents` | The ACP agents in Settings > AI, as JSON: the id, the kind (`acp`), the name, the command, and the arguments. An entry with no kind is an ACP agent. |
 | `sessionAgent` | The agent of a new session |

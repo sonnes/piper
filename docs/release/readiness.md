@@ -41,7 +41,8 @@ Acceptance: each window restores its own state, saved notes survive a restart, a
 - [ ] Test the paper keys, the hint strip, and the paper motion with real input. QA posted the key events to PiperQA in a locked session, so the menus, the mouse, a drag, and the animations are not checked.
 - [x] Add an action that creates a new folder. New Folder in the command palette makes a folder on disk or a note folder.
 - [ ] Import a real NetNewsWire `Subscriptions.opml`, and make sure that each feed refreshes.
-- [ ] Scan Sites You Read Often in the built app with Safari history. While Piper has no Full Disk Access, make sure that Settings > Feeds shows Open Privacy Settings.
+- [ ] Run the [Browser history checks](validate.md#browser-history-checks) with a real Safari history and a real grant of Full Disk Access.
+- [ ] Take `docs/images/hero.jpg` and `docs/images/feeds.png` again. The images do not show Recently Read or a suggested post.
 - [ ] Measure if agent sessions get the Full Disk Access of Piper.
 - [ ] Make a link from the editor show the new file in the list of its folder.
 - [ ] Do the Editing Checks in [validate.md](validate.md) that are not done in the built app: Japanese input, Command-F, and Reload in the conflict bar.

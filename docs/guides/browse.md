@@ -43,7 +43,7 @@ The feed paper has a column of tabs on its left edge. Each tab looks like a file
 | --- | --- | --- | --- |
 | Today | Indigo | The rows of Today | The papers on your desk and the recent unread articles. See [Capture notes](capture.md#today). |
 | Notes | Emerald | Your notes and saved links | The folders of Notes, then the notes. See [Organize notes](capture.md#organize-notes). |
-| Feeds | Sky | The unread articles of the feeds that show in Today | Unread, Favorites, and each subscription. See [Read feeds](feeds.md#browse-your-feeds). |
+| Feeds | Sky | The unread articles of the feeds that show in Today | Unread, Favorites, Recently Read, and each subscription. See [Read feeds](feeds.md#browse-your-feeds). |
 | Agents | Plum | The sessions that wait for you | Each session, with the newest change first. See [Find a session](claude.md#find-a-session). |
 | A folder | Teal, rose, clay, or zinc | The files in the folder | The folders and the files of the folder |
 
@@ -72,7 +72,7 @@ A hairline parts two rows of a list. The selected row has an indigo fill while t
 
 The row of a file shows the date of its last change. A folder shows the number of items in it. A folder of a disk folder lists its folders first, then its files. Each file shows its full name, with the extension.
 
-The More menu at the top right has New Capture, New Note, New Folder, Add Folder, Add Feed, Go to File, Refresh, and Settings. On a list of articles, it also has Refresh All Feeds and Mark All as Read. On a disk folder, it has Show in Finder. While the tab of a folder is active, it also has Remove Folder.
+The More menu at the top right has New Capture, New Note, New Folder, Add Folder, Add Feed, Go to File, Refresh, and Settings. On a list of articles, it also has Refresh All Feeds and Mark All as Read. On Recently Read, it has Scan Again. On a disk folder, it has Show in Finder. While the tab of a folder is active, it also has Remove Folder.
 
 New Folder makes a folder in the folder that the feed paper shows: a folder of Notes, or a folder on disk.
 
@@ -82,7 +82,7 @@ Select a row, then click it again or press Return, to open the item on a reader 
 
 A note, a saved link, an article, a file, a session, and a browser page each open on a paper. One file paper shows all files: a second file replaces the first file on the same paper.
 
-The header of a reader paper names the item at the left. A toolbar at the right holds the actions of the item as symbols. Move the pointer over a symbol to see its name and its key.
+The header of a reader paper names the item at the left. A toolbar at the right holds the actions of the item as symbols. Move the pointer over a symbol to see its name and its key. An article of a site that Piper suggests also has a bar with Subscribe at the bottom. See [Read feeds](feeds.md#suggested-sites).
 
 | Item | Header | Toolbar |
 | --- | --- | --- |
