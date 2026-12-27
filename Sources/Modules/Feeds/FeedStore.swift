@@ -14,11 +14,14 @@ public final class FeedStore {
     // MARK: - Properties
 
     nonisolated public static let keepDays = Int(PiperDatabase.readArticleRetentionDays)
-    static let parallelFetches = 4
+    nonisolated public static let parallelFetches = 4
     /// The fetches of one refresh reload the store at most once in this time.
     static let reloadDelay: Duration = .milliseconds(250)
     /// A refresh prunes the database at most once in this time.
     static let pruneInterval: TimeInterval = 3600
+
+    /// Caps active feed fetches and site discovery probes across the app.
+    public let limiter = FeedFetchLimiter(limit: FeedStore.parallelFetches)
 
     /// Subscribed feeds.
     public private(set) var feeds: [Feed] = []
@@ -44,6 +47,20 @@ public final class FeedStore {
     @ObservationIgnored private var timer: Timer?
     @ObservationIgnored private var reloadScheduled = false
     @ObservationIgnored private var lastPrune: Date?
+    /// Feeds queued for a fetch slot, subscriptions ahead of suggested feeds.
+    private var fetchQueue: [Feed] = []
+    @ObservationIgnored private var activeWorkers = 0
+    @ObservationIgnored private var batchFetched = false
+    @ObservationIgnored private var refreshWaiters: [UUID: RefreshWaiter] = [:]
+
+    private final class RefreshWaiter {
+        var remaining: Set<String>
+        var continuation: CheckedContinuation<Void, Never>?
+
+        init(remaining: Set<String>) {
+            self.remaining = remaining
+        }
+    }
 
     // MARK: - Initialization
 
@@ -156,6 +173,7 @@ public final class FeedStore {
     public func unsubscribe(_ id: String) {
         guard let feed = subscription(id) else { return }
         ignoreSite(of: feed) { try $0.deleteFeed(id: id) }
+        dropFromQueue([id])
     }
 
     /// Ignores the site of a suggested feed, and deletes the feed. A feed with a favorite article stays,
@@ -166,6 +184,7 @@ public final class FeedStore {
             try database.deleteReadPages(feedID: id)
             try database.deleteSuggestedFeed(id: id)
         }
+        dropFromQueue([id])
     }
 
     private func ignoreSite(of feed: Feed, delete: (PiperDatabase) throws -> Void) {
@@ -389,6 +408,7 @@ public final class FeedStore {
         let (subscribed, ignored) = (subscribedHosts, ignoredHosts)
         let shown = sites.filter { $0.visits > 0 && !subscribed.contains($0.host) && !ignored.contains($0.host) }
         let wanted = Set(shown.compactMap(\.feedURL))
+        let candidates = Set(suggestedFeeds.map(\.id)).subtracting(wanted)
         write { database in
             try database.transaction {
                 try database.replaceSuggestions(sites.map(\.record))
@@ -403,10 +423,12 @@ public final class FeedStore {
                 }
             }
         }
+        dropFromQueue(candidates.filter { feed($0) == nil })
     }
 
     /// Removes each suggested feed, subject to the favorite rule, and all read pages. The ignored hosts stay.
     public func clearHistory() {
+        let suggestedIDs = Set(suggestedFeeds.map(\.id)).union(fetchQueue.filter { !$0.isSubscribed }.map(\.id))
         write { database in
             try database.transaction {
                 try database.replaceSuggestions([])
@@ -414,6 +436,7 @@ public final class FeedStore {
                 for feed in suggestedFeeds { try database.deleteSuggestedFeed(id: feed.id) }
             }
         }
+        dropFromQueue(suggestedIDs)
     }
 
     // MARK: - Read Pages
@@ -464,8 +487,10 @@ public final class FeedStore {
         return refresh(suggestedFeeds.filter { active[$0.id] != nil && $0.nextFetch <= now })
     }
 
-    /// True while a fetch holds a subscription.
-    public var isRefreshing: Bool { fetching.contains { subscription($0) != nil } }
+    /// True while a fetch or the queue holds a subscription.
+    public var isRefreshing: Bool {
+        fetching.contains { subscription($0) != nil } || fetchQueue.contains { subscription($0.id) != nil }
+    }
 
     /// Fetches each subscribed feed now, whatever its next fetch time.
     @discardableResult
@@ -480,36 +505,164 @@ public final class FeedStore {
         return refresh([feed])
     }
 
-    /// A feed that a fetch holds now is skipped.
+    /// Enqueues each feed that is not already in flight or queued, and awaits the requested feeds.
     @discardableResult
     private func refresh(_ due: [Feed], showsRound: Bool = false) -> Task<Void, Never> {
-        let waiting = due.filter { !fetching.contains($0.id) }
-        guard !waiting.isEmpty else { return Task {} }
-        fetching.formUnion(waiting.map(\.id))
+        var seen: Set<String> = []
+        let uniqueDue = due.filter { seen.insert($0.id).inserted }
+        guard !uniqueDue.isEmpty else { return Task {} }
+        for feed in uniqueDue { enqueue(feed) }
         if showsRound {
-            let shown = waiting.filter { $0.mode == .on }.map(\.id)
+            let shown = uniqueDue.filter { $0.mode == .on }.map(\.id)
             if !shown.isEmpty { round = FetchRound(feeds: shown) }
         }
-        let session = session
-        return Task {
-            await withTaskGroup(of: (Feed, Swift.Result<FeedFetch.Result, Error>).self) { group in
-                var queue = waiting[...]
-                func next() {
-                    guard let feed = queue.popFirst() else { return }
-                    group.addTask {
-                        do { return (feed, .success(try await FeedFetch.get(feed, session: session))) }
-                        catch { return (feed, .failure(error)) }
-                    }
-                }
-                for _ in 0..<Self.parallelFetches { next() }
-                for await (feed, result) in group {
-                    finish(feed, result)
-                    next()
-                }
+        let waiterID = UUID()
+        refreshWaiters[waiterID] = RefreshWaiter(remaining: Set(uniqueDue.map(\.id)))
+        startWorkersIfNeeded()
+        return Task { [weak self] in
+            await self?.awaitRefresh(waiterID)
+        }
+    }
+
+    private func enqueue(_ feed: Feed) {
+        guard !fetching.contains(feed.id) else { return }
+        if let index = fetchQueue.firstIndex(where: { $0.id == feed.id }) {
+            if !fetchQueue[index].isSubscribed, feed.isSubscribed {
+                fetchQueue.remove(at: index)
+                insertSubscribed(feed)
+            } else {
+                fetchQueue[index] = feed
             }
+            return
+        }
+        if feed.isSubscribed {
+            insertSubscribed(feed)
+        } else {
+            fetchQueue.append(feed)
+        }
+    }
+
+    private func insertSubscribed(_ feed: Feed) {
+        if let index = fetchQueue.firstIndex(where: { !$0.isSubscribed }) {
+            fetchQueue.insert(feed, at: index)
+        } else {
+            fetchQueue.append(feed)
+        }
+    }
+
+    private func dropFromQueue(_ ids: Set<String>) {
+        guard !ids.isEmpty else { return }
+        var dropped: [String] = []
+        fetchQueue.removeAll { queued in
+            guard ids.contains(queued.id) else { return false }
+            round?.drop(queued.id)
+            dropped.append(queued.id)
+            return true
+        }
+        for id in dropped { completeFeed(id) }
+    }
+
+    private func startWorkersIfNeeded() {
+        let pendingWorkers = activeWorkers - fetching.count
+        let needed = fetchQueue.count - pendingWorkers
+        guard needed > 0, activeWorkers < Self.parallelFetches else { return }
+        let count = min(Self.parallelFetches - activeWorkers, needed)
+        for _ in 0..<count {
+            activeWorkers += 1
+            Task { await runWorker() }
+        }
+    }
+
+    private func runWorker() async {
+        while !fetchQueue.isEmpty {
+            await limiter.acquire()
+            guard !fetchQueue.isEmpty else {
+                await limiter.release()
+                continue
+            }
+            let queued = fetchQueue.removeFirst()
+            guard let current = feed(queued.id) else {
+                round?.drop(queued.id)
+                completeFeed(queued.id)
+                await limiter.release()
+                continue
+            }
+            fetching.insert(current.id)
+            let result = await Self.fetch(current, session: session, releasing: limiter)
+            batchFetched = true
+            finish(current, result)
+            completeFeed(current.id)
+        }
+        activeWorkers -= 1
+        startWorkersIfNeeded()
+    }
+
+    private nonisolated static func fetch(_ feed: Feed, session: URLSession,
+                                          releasing limiter: FeedFetchLimiter) async -> Swift.Result<FeedFetch.Result, Error> {
+        let result: Swift.Result<FeedFetch.Result, Error>
+        do {
+            result = .success(try await FeedFetch.get(feed, session: session))
+        } catch {
+            result = .failure(error)
+        }
+        await limiter.release()
+        return result
+    }
+
+    private func completeFeed(_ id: String) {
+        if fetching.isEmpty, fetchQueue.isEmpty, batchFetched {
+            batchFetched = false
             pruneIfDue()
             reload()
         }
+        var completed: [CheckedContinuation<Void, Never>] = []
+        for (waiterID, waiter) in refreshWaiters {
+            waiter.remaining.remove(id)
+            if waiter.remaining.isEmpty, let continuation = waiter.continuation {
+                refreshWaiters[waiterID] = nil
+                completed.append(continuation)
+            }
+        }
+        if !completed.isEmpty, reloadScheduled {
+            reload()
+        }
+        for continuation in completed {
+            continuation.resume()
+        }
+    }
+
+    private func awaitRefresh(_ id: UUID) async {
+        guard let waiter = refreshWaiters[id] else { return }
+        if waiter.remaining.isEmpty || Task.isCancelled {
+            let completed = waiter.remaining.isEmpty
+            refreshWaiters[id] = nil
+            if completed, reloadScheduled { reload() }
+            return
+        }
+        await withTaskCancellationHandler {
+            await withCheckedContinuation { continuation in
+                guard let waiter = refreshWaiters[id] else {
+                    continuation.resume()
+                    return
+                }
+                if waiter.remaining.isEmpty || Task.isCancelled {
+                    let completed = waiter.remaining.isEmpty
+                    refreshWaiters[id] = nil
+                    if completed, reloadScheduled { reload() }
+                    continuation.resume()
+                    return
+                }
+                waiter.continuation = continuation
+            }
+        } onCancel: { [weak self] in
+            Task { @MainActor in self?.cancelRefreshWaiter(id) }
+        }
+    }
+
+    private func cancelRefreshWaiter(_ id: UUID) {
+        guard let waiter = refreshWaiters[id], let continuation = waiter.continuation else { return }
+        refreshWaiters[id] = nil
+        continuation.resume()
     }
 
     /// Prunes once an hour at most, because each prune deletes from four tables.

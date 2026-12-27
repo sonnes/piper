@@ -40,7 +40,7 @@ flowchart LR
 | `Vault` | One folder: scan, read, write, and watch | `PiperCore`, Yams |
 | `Agents` | `SessionRunner`, `AgentSession`, `AgentConnection` with `ClaudeCodeConnection` and `StdioAgentConnection`, the `ACP` types, `AgentProbe`, `SessionEvent`, `FolderSkill`, `SlashCommand`, `PermissionRule`, and the `SessionStorage` protocol | `PiperCore` |
 | `History` | `BrowserCatalog`, `HistoryReader`, `DatabaseCopy`, `HistoryDigest`, `Decay`, and `BlockedSites` | `PiperCore`, `CSQLite` |
-| `Feeds` | The RSParser port of NetNewsWire, `FeedStore`, `FeedFetch`, `FetchRound`, `FeedDiscovery`, `FeedStats`, `PageMatcher`, `FaviconStore`, and `OPMLImport` | `PiperCore`, `PiperDatabase` |
+| `Feeds` | The RSParser port of NetNewsWire, `FeedStore`, `FeedFetch`, `FeedFetchLimiter`, `FetchRound`, `FeedDiscovery`, `FeedStats`, `PageMatcher`, `FaviconStore`, and `OPMLImport` | `PiperCore`, `PiperDatabase` |
 | `Piper` | Windows, views, and app state | All modules and Yams |
 
 `PiperCore` and `PiperDatabase` have no dependency on another Piper module. `PiperCore` holds the rules that several modules share: the site of a link (`Site.key` is the host in lowercase without `www.`), the web link test, the address of a browser page, and the data folder. In the application target, every copy calls `Messages.copy(_:)`, which calls `Clipboard.copy` and shows "Copied" or reports the failure. Piper reads the pasteboard only for Send Clipboard.
@@ -339,7 +339,7 @@ The parser in `Sources/Modules/Feeds/RSParser` is a copy of the RSParser of NetN
 A refresh has these steps:
 
 1. A timer in `FeedStore` runs every 60 seconds. It takes each feed whose `nextFetch` is in the past.
-2. `FeedFetch.get` sends a conditional GET with the stored ETag and Last-Modified values. Up to 4 requests run at the same time.
+2. `FeedFetch.get` sends a conditional GET with the stored ETag and Last-Modified values. `FeedStore` queues due feeds in one store-wide queue, subscriptions ahead of suggested feeds, and shares a 4-slot `FeedFetchLimiter` with `SiteScan` so at most 4 feed fetches and site probes run at the same time across the app. `FeedStore.fetching` holds only the active slots.
 3. A 304 answer changes nothing. A new body goes to the parser, and `FeedFetch.articles` makes one `Article` for each item.
 4. `PiperDatabase.insertOrUpdateArticles` keeps the status of an article that exists, so a refresh keeps the read marks. An article that matches its stored row keeps the row and its search entry as they are.
 5. A success sets `nextFetch` to 30 minutes later. Each failure in a row sets a longer wait, from `FeedFetch.waitHours`.
@@ -350,7 +350,7 @@ A list of articles reads `FeedStore.listArticles`, which leaves out the bodies. 
 
 `FeedDiscovery.find` takes the address of a site or a feed. If the address is a feed, it returns that feed. If not, `HTMLFeedFinder` reads the feed links of the page. `OPMLImport` reads an OPML file, with the feeds in folders, and writes the subscriptions. `OPMLImport.netNewsWireFile` is the OPML file of the On My Mac account of NetNewsWire.
 
-`FaviconStore` finds the icon of each host. It reads the icon links of the home page with `HTMLMetadataParser`, then tries `/favicon.ico` and the Apple touch icons. It keeps the first answer that ImageIO reads as an image, as a file in `Favicons/`. Each `SiteIcon` loads its image in a task keyed by its host.
+`FaviconStore` finds the icon of each host. It reads the icon links of the home page with `HTMLMetadataParser`, then tries `/favicon.ico` and the Apple touch icons, up to 4 uncached hosts at once. It keeps the first answer that ImageIO reads as an image, as a file in `Favicons/`. Each `SiteIcon` loads its image in a task keyed by its host.
 
 `ArticleActions`, at `AppModel.articleActions`, holds the article verbs: the read mark, the favorite, open in the browser, copy the link, open as a paper, and save to a folder or a file. Both open verbs mark the article as read, with no undo step. `TodayModel.unsubscribe(feed:)` saves each favorite article of the feed as a saved link before it removes the feed. `FeedStore.unsubscribe` also ignores the site, so a scan does not suggest it. The undo restores the `FeedSnapshot` of the feed: its articles, its read pages, and its suggestions.
 
@@ -361,7 +361,7 @@ A list of articles reads `FeedStore.listArticles`, which leaves out the bodies. 
 1. `DefaultBrowser.current()` asks macOS for the default browser, and `BrowserCatalog.profiles(ofBrowser:)` finds each of its profiles that has a history database. Safari keeps its main history in `Safari/History.db` and the history of each profile under `BrowserCatalog.safariProfiles`. `SiteScan` reads no other browser.
 2. `HistoryReader` reads the visits and the titles of the last 7 days (`HistoryDigest.days`) of all profiles, from a private copy of each database through `DatabaseCopy`, so another app cannot lock the file and the original does not change. `BlockedSites` drops the blocked sites and the private hosts. A blocked or broken profile does not stop the others. If Piper can read no profile, the state becomes `failed`, and the stored suggestions and pages stay.
 3. `HistoryDigest` ranks the sites with `Decay` and keeps 30 sites at most. It leaves out the sites that the user subscribes to or ignores. It also counts the visits of each site.
-4. `FeedDiscovery.find` loads the home page of each ranked site, 4 sites at a time, if the last look is older than `checkInterval`, 7 days. A look with no network does not count.
+4. `FeedDiscovery.find` loads the home page of each ranked site through the 4-slot `FeedFetchLimiter` of `FeedStore`, if the last look is older than `checkInterval`, 7 days. A look with no network does not count.
 5. `FeedStore.replaceSuggestions` saves one `Suggestion` for each site. It adds a feed with the mode `suggested` for each new site with a feed, and removes the feed of each site with no visit. The ignored rows stay, and so does a feed with a favorite article.
 6. `FeedStore.refreshSuggested` fetches each suggested feed whose `nextFetch` is in the past, with the same conditional GET and the same waits as a subscription. `FetchStrip` does not show these fetches.
 7. `ReadLog` groups the visits by page and matches them to articles with `PageMatcher`. `FeedStore.replaceReadPages` saves the pages and marks the matched articles as read.

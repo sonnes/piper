@@ -13,9 +13,11 @@ import PiperCore
 public final class FaviconStore {
 
     nonisolated static let imageLimit = 256
+    nonisolated static let parallelLoads = 4
 
     private let folder: URL
     private let session: URLSession
+    private let limiter = FeedFetchLimiter(limit: FaviconStore.parallelLoads)
     /// The decoded icon of each recent host. The system can drop entries.
     private let images: NSCache<NSString, NSImage> = {
         let cache = NSCache<NSString, NSImage>()
@@ -56,10 +58,11 @@ public final class FaviconStore {
         let file = folder.appendingPathComponent(host)
         let session = session
         let folder = folder
+        let limiter = limiter
         let task = Task { () -> Data? in
             defer { loads[host] = nil }
             if let data = await Self.readKept(file) { return data }
-            guard let data = await Self.find(host, session: session) else {
+            guard let data = await limiter.withSlot({ await Self.find(host, session: session) }) else {
                 missing.insert(host)
                 return nil
             }

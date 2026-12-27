@@ -49,6 +49,140 @@ final class SiteStub: URLProtocol {
     override func stopLoading() {}
 }
 
+/// Tracks concurrent in-flight requests across `FeedStore` and `SiteScan`, with an optional hold gate.
+final class GatedSiteStub: URLProtocol {
+
+    private final class Handle: @unchecked Sendable {
+        weak var owner: GatedSiteStub?
+
+        init(_ owner: GatedSiteStub) {
+            self.owner = owner
+        }
+    }
+
+    private static let lock = NSLock()
+    nonisolated(unsafe) private static var answers: [String: String] = [:]
+    nonisolated(unsafe) private static var holding = false
+    nonisolated(unsafe) private static var delay: Duration?
+    nonisolated(unsafe) private static var _currentInFlight = 0
+    nonisolated(unsafe) private static var _maxInFlight = 0
+    nonisolated(unsafe) private static var held: [UUID: @Sendable () -> Void] = [:]
+    nonisolated(unsafe) private static var waiters: [(target: Int, continuation: CheckedContinuation<Void, Never>)] = []
+
+    static var currentInFlight: Int { lock.withLock { _currentInFlight } }
+    static var maxInFlight: Int { lock.withLock { _maxInFlight } }
+
+    static func configure(answers new: [String: String], holding hold: Bool, delay newDelay: Duration? = nil) {
+        lock.withLock {
+            answers = new
+            holding = hold
+            delay = newDelay
+            _currentInFlight = 0
+            _maxInFlight = 0
+            held.removeAll()
+            waiters.removeAll()
+        }
+    }
+
+    static func session() -> URLSession {
+        let configuration = URLSessionConfiguration.ephemeral
+        configuration.protocolClasses = [GatedSiteStub.self]
+        configuration.httpMaximumConnectionsPerHost = 32
+        return URLSession(configuration: configuration)
+    }
+
+    static func waitForInFlight(_ target: Int) async {
+        await withCheckedContinuation { continuation in
+            let ready = lock.withLock { () -> Bool in
+                if _currentInFlight >= target { return true }
+                waiters.append((target, continuation))
+                return false
+            }
+            if ready { continuation.resume() }
+        }
+    }
+
+    static func releaseAll() {
+        let callbacks = lock.withLock { () -> [@Sendable () -> Void] in
+            holding = false
+            let list = Array(held.values)
+            held.removeAll()
+            return list
+        }
+        for callback in callbacks { callback() }
+    }
+
+    private let requestID = UUID()
+    private var finished = false
+
+    override class func canInit(with request: URLRequest) -> Bool { true }
+    override class func canonicalRequest(for request: URLRequest) -> URLRequest { request }
+
+    override func startLoading() {
+        let url = request.url!
+        let handle = Handle(self)
+        let (shouldHold, delay, ready) = Self.lock.withLock { () -> (Bool, Duration?, [CheckedContinuation<Void, Never>]) in
+            Self._currentInFlight += 1
+            Self._maxInFlight = max(Self._maxInFlight, Self._currentInFlight)
+            var woken: [CheckedContinuation<Void, Never>] = []
+            Self.waiters.removeAll { waiter in
+                guard Self._currentInFlight >= waiter.target else { return false }
+                woken.append(waiter.continuation)
+                return true
+            }
+            if Self.holding {
+                let configuredDelay = Self.delay
+                Self.held[requestID] = {
+                    if let configuredDelay {
+                        Task {
+                            try? await Task.sleep(for: configuredDelay)
+                            handle.owner?.deliver(url: url)
+                        }
+                    } else {
+                        Task { handle.owner?.deliver(url: url) }
+                    }
+                }
+                return (true, nil, woken)
+            }
+            return (false, Self.delay, woken)
+        }
+        for continuation in ready { continuation.resume() }
+        if shouldHold { return }
+        if let delay {
+            Task {
+                try? await Task.sleep(for: delay)
+                handle.owner?.deliver(url: url)
+            }
+        } else {
+            deliver(url: url)
+        }
+    }
+
+    override func stopLoading() {
+        Self.lock.withLock {
+            guard !finished else { return }
+            finished = true
+            Self.held[requestID] = nil
+            Self._currentInFlight -= 1
+        }
+    }
+
+    private func deliver(url: URL) {
+        let body = Self.lock.withLock { () -> String?? in
+            guard !finished else { return nil }
+            finished = true
+            Self.held[requestID] = nil
+            Self._currentInFlight -= 1
+            return .some(Self.answers[url.absoluteString])
+        }
+        guard let matched = body else { return }
+        let response = HTTPURLResponse(url: url, statusCode: matched == nil ? 404 : 200, httpVersion: nil, headerFields: nil)!
+        client?.urlProtocol(self, didReceive: response, cacheStoragePolicy: .notAllowed)
+        client?.urlProtocol(self, didLoad: Data((matched ?? "").utf8))
+        client?.urlProtocolDidFinishLoading(self)
+    }
+}
+
 @MainActor
 final class SiteScanTests: XCTestCase {
 
@@ -314,6 +448,60 @@ final class SiteScanTests: XCTestCase {
         XCTAssertEqual(scan.state, .idle)
         XCTAssertTrue(feeds.suggestions.isEmpty)
         XCTAssertTrue(feeds.suggestedFeeds.isEmpty)
+    }
+
+    func testRefreshAndScanShareTheFourSlotCapAndCancelCleanlyWhileWaiting() async throws {
+        var answers: [String: String] = [:]
+        for index in 0..<6 {
+            let subURL = "https://sub-\(index).example/feed"
+            answers[subURL] = Self.rss("Sub \(index)", posts: ["https://sub-\(index).example/post"])
+            let siteHost = "disc-\(index).example"
+            answers["https://\(siteHost)"] = "<link rel=\"alternate\" type=\"application/rss+xml\" href=\"https://\(siteHost)/feed\">"
+            answers["https://\(siteHost)/feed"] = Self.rss("Disc \(index)", posts: ["https://\(siteHost)/a"])
+            try visit("https://\(siteHost)/a", "Post \(index)", daysAgo: 0)
+        }
+        GatedSiteStub.configure(answers: answers, holding: true, delay: .milliseconds(5))
+        let gatedFeeds = FeedStore(database: database, session: GatedSiteStub.session()) { XCTFail("\($0)") }
+        for index in 0..<6 {
+            let subURL = "https://sub-\(index).example/feed"
+            gatedFeeds.restore(FeedSnapshot(feed: Feed(id: subURL, title: "Sub \(index)", nextFetch: .distantFuture), articles: []))
+        }
+        let gatedScan = SiteScan(feeds: gatedFeeds, preferences: preferences, session: GatedSiteStub.session(), library: library,
+                                 defaultBrowser: { DefaultBrowser(name: "Safari", isSupported: true) })
+
+        // Hold all 4 limiter slots with FeedStore refreshes, then start SiteScan and cancel it while queued.
+        let heldRefresh = gatedFeeds.refreshAll()
+        await GatedSiteStub.waitForInFlight(FeedStore.parallelFetches)
+        XCTAssertEqual(gatedFeeds.fetching.count, FeedStore.parallelFetches)
+
+        let cancelledScan = try XCTUnwrap(gatedScan.scan(now: now))
+        try await Task.sleep(for: .milliseconds(40))
+        XCTAssertEqual(GatedSiteStub.currentInFlight, FeedStore.parallelFetches)
+        XCTAssertEqual(GatedSiteStub.maxInFlight, FeedStore.parallelFetches)
+
+        gatedScan.usesHistory = false
+        await cancelledScan.value
+        XCTAssertEqual(gatedScan.state, .idle)
+        XCTAssertEqual(GatedSiteStub.currentInFlight, FeedStore.parallelFetches)
+
+        GatedSiteStub.releaseAll()
+        await heldRefresh.value
+        XCTAssertTrue(gatedFeeds.fetching.isEmpty)
+        XCTAssertLessThanOrEqual(GatedSiteStub.maxInFlight, FeedStore.parallelFetches)
+
+        // Re-enable history and run FeedStore.refreshAll() and SiteScan.scan() concurrently: combined maxInFlight stays <= 4.
+        GatedSiteStub.configure(answers: answers, holding: false, delay: .milliseconds(8))
+        let concurrentRefresh = gatedFeeds.refreshAll()
+        gatedScan.usesHistory = true
+        await concurrentRefresh.value
+        while gatedScan.state == .scanning {
+            try await Task.sleep(for: .milliseconds(10))
+        }
+
+        XCTAssertEqual(gatedScan.state, .idle)
+        XCTAssertLessThanOrEqual(GatedSiteStub.maxInFlight, FeedStore.parallelFetches)
+        XCTAssertEqual(GatedSiteStub.maxInFlight, FeedStore.parallelFetches)
+        XCTAssertEqual(gatedFeeds.suggestedFeeds.count, 6)
     }
 
     func testAHistoryThatPiperCannotReadRemovesNothing() async throws {

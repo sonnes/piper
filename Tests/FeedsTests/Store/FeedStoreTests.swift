@@ -60,6 +60,182 @@ final class StubProtocol: URLProtocol {
     override func stopLoading() {}
 }
 
+/// Tracks concurrent in-flight requests and optionally holds them at a gate for one test session.
+final class FetchGate: @unchecked Sendable {
+
+    let id = UUID().uuidString
+    fileprivate let lock = NSLock()
+    fileprivate var answers: [String: StubProtocol.Answer]
+    fileprivate var holding: Bool
+    fileprivate var delay: Duration?
+    fileprivate var _currentInFlight = 0
+    fileprivate var _maxInFlight = 0
+    fileprivate var requestedURLs: [String] = []
+    fileprivate var held: [UUID: @Sendable () -> Void] = [:]
+    fileprivate var inFlightWaiters: [(target: Int, continuation: CheckedContinuation<Void, Never>)] = []
+
+    init(holding: Bool = false, delay: Duration? = nil, answers: [String: StubProtocol.Answer] = [:]) {
+        self.holding = holding
+        self.delay = delay
+        self.answers = answers
+        GatedProtocol.register(self)
+    }
+
+    deinit {
+        GatedProtocol.unregister(id)
+    }
+
+    var currentInFlight: Int { lock.withLock { _currentInFlight } }
+    var maxInFlight: Int { lock.withLock { _maxInFlight } }
+    var requests: [String] { lock.withLock { requestedURLs } }
+
+    func requestCount(for url: String) -> Int {
+        lock.withLock { requestedURLs.filter { $0 == url }.count }
+    }
+
+    func setHolding(_ value: Bool) {
+        lock.withLock { holding = value }
+    }
+
+    func resetMetrics() {
+        lock.withLock {
+            _maxInFlight = _currentInFlight
+            requestedURLs.removeAll()
+        }
+    }
+
+    func session() -> URLSession {
+        let configuration = URLSessionConfiguration.ephemeral
+        configuration.protocolClasses = [GatedProtocol.self]
+        configuration.httpAdditionalHeaders = ["X-Test-Gate": id]
+        configuration.httpMaximumConnectionsPerHost = 32
+        return URLSession(configuration: configuration)
+    }
+
+    func waitForInFlight(_ target: Int) async {
+        await withCheckedContinuation { continuation in
+            let ready = lock.withLock { () -> Bool in
+                if _currentInFlight >= target { return true }
+                inFlightWaiters.append((target, continuation))
+                return false
+            }
+            if ready { continuation.resume() }
+        }
+    }
+
+    func releaseAll(holdingNext: Bool = false) {
+        let callbacks = lock.withLock { () -> [@Sendable () -> Void] in
+            holding = holdingNext
+            let list = Array(held.values)
+            held.removeAll()
+            return list
+        }
+        for callback in callbacks { callback() }
+    }
+}
+
+final class GatedProtocol: URLProtocol {
+
+    private final class Handle: @unchecked Sendable {
+        weak var owner: GatedProtocol?
+
+        init(_ owner: GatedProtocol) {
+            self.owner = owner
+        }
+    }
+
+    private static let registryLock = NSLock()
+    nonisolated(unsafe) private static var gates: [String: FetchGate] = [:]
+
+    static func register(_ gate: FetchGate) {
+        registryLock.withLock { gates[gate.id] = gate }
+    }
+
+    static func unregister(_ id: String) {
+        _ = registryLock.withLock { gates.removeValue(forKey: id) }
+    }
+
+    private static func gate(for request: URLRequest) -> FetchGate? {
+        guard let id = request.value(forHTTPHeaderField: "X-Test-Gate") else { return nil }
+        return registryLock.withLock { gates[id] }
+    }
+
+    private let requestID = UUID()
+    private var finished = false
+
+    override class func canInit(with request: URLRequest) -> Bool { true }
+    override class func canonicalRequest(for request: URLRequest) -> URLRequest { request }
+
+    override func startLoading() {
+        guard let url = request.url, let gate = Self.gate(for: request) else {
+            client?.urlProtocol(self, didFailWithError: URLError(.badURL))
+            return
+        }
+        let handle = Handle(self)
+        let (shouldHold, delay, readyWaiters) = gate.lock.withLock { () -> (Bool, Duration?, [CheckedContinuation<Void, Never>]) in
+            gate._currentInFlight += 1
+            gate._maxInFlight = max(gate._maxInFlight, gate._currentInFlight)
+            gate.requestedURLs.append(url.absoluteString)
+            var ready: [CheckedContinuation<Void, Never>] = []
+            gate.inFlightWaiters.removeAll { waiter in
+                guard gate._currentInFlight >= waiter.target else { return false }
+                ready.append(waiter.continuation)
+                return true
+            }
+            if gate.holding {
+                let delay = gate.delay
+                gate.held[requestID] = {
+                    if let delay {
+                        Task {
+                            try? await Task.sleep(for: delay)
+                            handle.owner?.deliver(url: url, gate: gate)
+                        }
+                    } else {
+                        Task { handle.owner?.deliver(url: url, gate: gate) }
+                    }
+                }
+                return (true, nil, ready)
+            }
+            return (false, gate.delay, ready)
+        }
+        for continuation in readyWaiters { continuation.resume() }
+        if shouldHold { return }
+        if let delay {
+            Task {
+                try? await Task.sleep(for: delay)
+                handle.owner?.deliver(url: url, gate: gate)
+            }
+        } else {
+            deliver(url: url, gate: gate)
+        }
+    }
+
+    override func stopLoading() {
+        guard let gate = Self.gate(for: request) else { return }
+        gate.lock.withLock {
+            guard !finished else { return }
+            finished = true
+            gate.held[requestID] = nil
+            gate._currentInFlight -= 1
+        }
+    }
+
+    private func deliver(url: URL, gate: FetchGate) {
+        let answer = gate.lock.withLock { () -> StubProtocol.Answer? in
+            guard !finished else { return nil }
+            finished = true
+            gate.held[requestID] = nil
+            gate._currentInFlight -= 1
+            return gate.answers[url.absoluteString] ?? .init(status: 200, body: rss)
+        }
+        guard let answer else { return }
+        let response = HTTPURLResponse(url: url, statusCode: answer.status, httpVersion: nil, headerFields: answer.headers)!
+        client?.urlProtocol(self, didReceive: response, cacheStoragePolicy: .notAllowed)
+        client?.urlProtocol(self, didLoad: answer.data)
+        client?.urlProtocolDidFinishLoading(self)
+    }
+}
+
 /// Fails each request, as a computer with no network does.
 final class OfflineProtocol: URLProtocol {
 
@@ -538,6 +714,123 @@ private func temporaryDatabase() -> URL {
         #expect(round.failed == ["https://round-gone.example/feed"])
         #expect(round.newPosts == 2)
     }
+
+    @Test func overlappingRefreshesNeverExceedFourConcurrentFetchesAndPrioritizeSubscriptions() async throws {
+        let gate = FetchGate(holding: true, delay: .milliseconds(5))
+        let store = FeedStore(url: temporaryDatabase(), session: gate.session()) { Issue.record("\($0)") }
+
+        for index in 0..<10 {
+            let url = "https://sub-\(index).example/feed"
+            store.restore(FeedSnapshot(feed: Feed(id: url, title: "Sub \(index)", nextFetch: .distantPast), articles: []))
+        }
+        var suggestions: [Suggestion] = []
+        for index in 0..<6 {
+            let host = "sug-\(index).example"
+            let url = "https://\(host)/feed"
+            let suggestion = Suggestion(host: host, feedURL: url, title: "Sug \(index)", visits: 3, score: 1, checkedAt: Date(), feedCount: 1)
+            suggestions.append(suggestion)
+            store.restore(FeedSnapshot(feed: Feed(id: url, title: "Sug \(index)", nextFetch: .distantPast, mode: .suggested),
+                                       articles: [], sites: [suggestion]))
+        }
+
+        // Start suggested refreshes first, then trigger overlapping subscription refreshes.
+        let suggested = store.refreshSuggested()
+        await gate.waitForInFlight(FeedStore.parallelFetches)
+        #expect(gate.currentInFlight == FeedStore.parallelFetches)
+        #expect(store.fetching.count == FeedStore.parallelFetches)
+
+        let all = store.refreshAll()
+        let added = store.subscribe(url: "https://new-sub.example/feed", title: "New Sub")
+        let single = store.refresh(id: "https://sub-0.example/feed")
+
+        try await Task.sleep(for: .milliseconds(20))
+        #expect(gate.currentInFlight == FeedStore.parallelFetches)
+        #expect(gate.maxInFlight == FeedStore.parallelFetches)
+        #expect(store.fetching.count == FeedStore.parallelFetches)
+        #expect(store.isRefreshing)
+        #expect(store.round?.feeds.count == 10)
+        #expect(store.round?.isFinished == false)
+
+        gate.releaseAll()
+        await all.value
+        await added?.value
+        await single.value
+        await suggested.value
+
+        #expect(gate.maxInFlight == FeedStore.parallelFetches)
+        #expect(store.fetching.isEmpty)
+        #expect(!store.isRefreshing)
+        #expect(store.round?.isFinished == true)
+        #expect(Set(gate.requests).count == 17)
+
+        // Subscribed feeds queued while slots were full must start ahead of remaining queued suggested feeds.
+        let requests = gate.requests
+        let lastQueuedSuggestedIndex = try #require(["https://sug-4.example/feed", "https://sug-5.example/feed"]
+            .compactMap { requests.firstIndex(of: $0) }.min())
+        let firstQueuedSubscriptionIndex = try #require(requests.firstIndex(of: "https://sub-0.example/feed"))
+        #expect(firstQueuedSubscriptionIndex < lastQueuedSuggestedIndex)
+    }
+
+    @Test func refreshByIDAwaitsAnAlreadyInFlightFetchUntilSaved() async throws {
+        let feedURL = "https://inflight.example/feed"
+        let gate = FetchGate(holding: true, answers: [feedURL: .init(status: 200, body: rss)])
+        let store = FeedStore(url: temporaryDatabase(), session: gate.session()) { Issue.record("\($0)") }
+        store.restore(FeedSnapshot(feed: Feed(id: feedURL, title: "In Flight", nextFetch: .distantFuture), articles: []))
+
+        let first = store.refresh(id: feedURL)
+        await gate.waitForInFlight(1)
+        #expect(store.fetching == [feedURL])
+        #expect(store.articles(.feed(feedURL)).isEmpty)
+
+        let second = store.refresh(id: feedURL)
+        let flag = ObservedChange()
+        let watcher = Task {
+            await second.value
+            flag.fired = true
+        }
+        try await Task.sleep(for: .milliseconds(20))
+        #expect(!flag.fired)
+        #expect(gate.requestCount(for: feedURL) == 1)
+
+        gate.releaseAll()
+        await second.value
+        await watcher.value
+        #expect(flag.fired)
+        #expect(store.articles(.feed(feedURL)).count == 2)
+        #expect(gate.requestCount(for: feedURL) == 1)
+        await first.value
+    }
+
+    @Test func unsubscribingAQueuedFeedDropsItWithoutFetchingAndFinishesTheRound() async throws {
+        let gate = FetchGate(holding: true)
+        let store = FeedStore(url: temporaryDatabase(), session: gate.session()) { Issue.record("\($0)") }
+        let urls = (0..<6).map { "https://queued-\($0).example/feed" }
+        for url in urls {
+            store.restore(FeedSnapshot(feed: Feed(id: url, title: url, nextFetch: .distantFuture), articles: []))
+        }
+
+        let all = store.refreshAll()
+        let droppedURL = urls[5]
+        let droppedWait = store.refresh(id: droppedURL)
+        await gate.waitForInFlight(FeedStore.parallelFetches)
+        #expect(store.fetching.count == FeedStore.parallelFetches)
+        #expect(!store.fetching.contains(droppedURL))
+
+        store.unsubscribe(droppedURL)
+        await droppedWait.value
+        #expect(gate.requestCount(for: droppedURL) == 0)
+
+        gate.releaseAll()
+        await all.value
+
+        #expect(gate.requestCount(for: droppedURL) == 0)
+        #expect(gate.requestCount(for: urls[4]) == 1)
+        let round = try #require(store.round)
+        #expect(round.isFinished)
+        #expect(round.ended.contains(droppedURL))
+        #expect(store.fetching.isEmpty)
+        #expect(!store.isRefreshing)
+    }
 }
 
 @Suite struct OPMLImportTests {
@@ -607,5 +900,33 @@ private let pixel = Data(base64Encoded: "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAA
 
         let restarted = FaviconStore(folder: folder, session: OfflineProtocol.session())
         #expect(await restarted.load("kept-icon.example").value == pixel)
+    }
+
+    @Test @MainActor func storeCapsConcurrentUncachedHostScrapesToFour() async throws {
+        var answers: [String: StubProtocol.Answer] = [:]
+        for index in 0..<10 {
+            answers["https://icon-\(index).example/"] = .init(status: 404, body: "")
+            answers["https://icon-\(index).example/favicon.ico"] = .init(status: 200, data: pixel)
+        }
+        let gate = FetchGate(holding: true, delay: .milliseconds(5), answers: answers)
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent("FaviconTests-\(UUID().uuidString)")
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        try pixel.write(to: folder.appendingPathComponent("cached.example"))
+
+        let store = FaviconStore(folder: folder, session: gate.session())
+        let tasks = (0..<10).map { store.load("icon-\($0).example") }
+        await gate.waitForInFlight(FaviconStore.parallelLoads)
+
+        // Cached icons read directly from disk even while all 4 network slots are held.
+        #expect(await store.load("cached.example").value == pixel)
+        try await Task.sleep(for: .milliseconds(20))
+        #expect(gate.currentInFlight == FaviconStore.parallelLoads)
+        #expect(gate.maxInFlight == FaviconStore.parallelLoads)
+
+        gate.releaseAll()
+        for task in tasks {
+            #expect(await task.value == pixel)
+        }
+        #expect(gate.maxInFlight <= FaviconStore.parallelLoads)
     }
 }

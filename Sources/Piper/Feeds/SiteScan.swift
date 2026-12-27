@@ -44,7 +44,7 @@ final class SiteScan {
     /// The scan looks for the feeds of a site again after this time.
     nonisolated static let checkInterval: TimeInterval = 7 * 86_400
     /// The number of sites that the scan probes at the same time.
-    nonisolated static let parallelScans = 4
+    nonisolated static let parallelScans = FeedStore.parallelFetches
 
     private nonisolated static let logger = Logger(subsystem: Bundle.main.bundleIdentifier ?? "com.piper", category: "SiteScan")
 
@@ -205,11 +205,16 @@ final class SiteScan {
         }.value
         try Task.checkCancellation()
 
-        let sites = await Self.sites(of: digest, known: feeds.suggestions, session: session, now: now)
+        let sites = await Self.sites(of: digest, known: feeds.suggestions, session: session, limiter: feeds.limiter, now: now)
         try Task.checkCancellation()
         feeds.replaceSuggestions(sites)
 
-        await feeds.refreshSuggested(now: now).value
+        let suggestedRefresh = feeds.refreshSuggested(now: now)
+        await withTaskCancellationHandler {
+            await suggestedRefresh.value
+        } onCancel: {
+            suggestedRefresh.cancel()
+        }
         try Task.checkCancellation()
 
         let ignored = feeds.ignoredHosts
@@ -225,15 +230,15 @@ final class SiteScan {
     /// The sites of the digest with their feeds, a few sites at a time, then the earlier sites that did
     /// not rank. An earlier site stays while it has visits, or while its last check still counts.
     private nonisolated static func sites(of digest: HistoryDigest, known: [Suggestion], session: URLSession,
-                                          now: Date) async -> [Suggestion] {
+                                          limiter: FeedFetchLimiter, now: Date) async -> [Suggestion] {
         let known = Dictionary(known.map { ($0.host, $0) }, uniquingKeysWith: { first, _ in first })
         var results: [Suggestion] = []
         await withTaskGroup(of: Suggestion.self) { group in
             var queue = digest.sites[...]
             func next() {
-                guard let site = queue.popFirst() else { return }
+                guard !Task.isCancelled, let site = queue.popFirst() else { return }
                 let earlier = known[site.host]
-                group.addTask { await check(site, earlier: earlier, session: session, now: now) }
+                group.addTask { await check(site, earlier: earlier, session: session, limiter: limiter, now: now) }
             }
             for _ in 0..<Self.parallelScans { next() }
             for await suggestion in group {
@@ -255,15 +260,22 @@ final class SiteScan {
 
     /// Looks for the feeds on the home page of a site, if the last look is older than `checkInterval`.
     private nonisolated static func check(_ site: DigestSite, earlier: Suggestion?, session: URLSession,
-                                          now: Date) async -> Suggestion {
+                                          limiter: FeedFetchLimiter, now: Date) async -> Suggestion {
         if let earlier, isChecked(earlier, now: now) { return earlier.with(visits: site.visits, score: site.score) }
         do {
-            let found = try await FeedDiscovery.find("https://" + site.host, session: session)
+            let found = try await limiter.withSlot {
+                try await FeedDiscovery.find("https://" + site.host, session: session)
+            }
             return Suggestion(host: site.host, feedURL: found.first?.url, title: found.first?.title,
                               visits: site.visits, score: site.score, checkedAt: now, feedCount: found.count)
+        } catch is CancellationError {
+            return Suggestion(host: site.host, feedURL: earlier?.feedURL, title: earlier?.title,
+                              visits: site.visits, score: site.score,
+                              checkedAt: earlier?.checkedAt, feedCount: earlier?.feedCount ?? 0)
         } catch {
             // A Mac with no network did not look at the site, so the next scan looks again.
-            let offline = [.notConnectedToInternet, .networkConnectionLost, .dataNotAllowed].contains((error as? URLError)?.code)
+            let offline = [.notConnectedToInternet, .networkConnectionLost, .dataNotAllowed, .cancelled]
+                .contains((error as? URLError)?.code)
             return Suggestion(host: site.host, feedURL: earlier?.feedURL, title: earlier?.title,
                               visits: site.visits, score: site.score,
                               checkedAt: offline ? earlier?.checkedAt : now, feedCount: earlier?.feedCount ?? 0)
