@@ -15,11 +15,15 @@ enum BrowserPageID: Hashable {
 @MainActor @Observable
 final class BrowserRegistry {
 
+    @ObservationIgnored var urlChanged: ((BrowserPageID, URL?) -> Void)?
     private var pages: [BrowserPageID: BrowserPage] = [:]
 
     func page(for id: BrowserPageID, initialURL: URL? = nil) -> BrowserPage {
         if let existing = pages[id] { return existing }
         let created = BrowserPage(initialURL: initialURL)
+        created.urlChanged = { [weak self] url in
+            self?.urlChanged?(id, url)
+        }
         pages[id] = created
         return created
     }
@@ -30,13 +34,17 @@ final class BrowserRegistry {
 
     func release(_ id: BrowserPageID) {
         guard let page = pages.removeValue(forKey: id) else { return }
+        page.urlChanged = nil
         page.close()
     }
 
     func releaseAll() {
         let all = Array(pages.values)
         pages.removeAll()
-        for page in all { page.close() }
+        for page in all {
+            page.urlChanged = nil
+            page.close()
+        }
     }
 }
 
@@ -82,7 +90,11 @@ final class BrowserPage {
 
     let webPage: WebPage
     var history = BrowserHistory()
-    var currentURL: URL?
+    var currentURL: URL? {
+        didSet {
+            if oldValue != currentURL { urlChanged?(currentURL) }
+        }
+    }
     var title: String = ""
     var failure: String?
     var zoomFactor: Double = 1.0
@@ -90,6 +102,8 @@ final class BrowserPage {
     var addressEditToken = UUID()
     var activeDialog: BrowserDialog?
     var promptText: String = ""
+
+    @ObservationIgnored var urlChanged: ((URL?) -> Void)?
 
     @ObservationIgnored private var pendingURL: URL?
     @ObservationIgnored private var explicitNavigationURL: URL?

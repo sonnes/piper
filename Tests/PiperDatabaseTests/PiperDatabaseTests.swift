@@ -287,6 +287,53 @@ final class PiperDatabaseTests: XCTestCase {
         XCTAssertNotNil(try db.note(id: "old-note"))
     }
 
+    func testPruneKeepsProtectedArticlesPagesAndSessions() throws {
+        let now = Date(timeIntervalSince1970: 1_800_000_000)
+        func daysAgo(_ days: Double) -> Date { now.addingTimeInterval(-days * 86_400) }
+
+        let feed = FeedRecord(id: "https://example.com/feed.xml", title: "Example")
+        try db.saveFeed(feed)
+
+        let keptArticleID = "old-read-'kept'"
+        let prunedArticleID = "old-read-pruned"
+        try insertArticle(keptArticleID, feedID: feed.id, title: "KeptOldRead",
+                          url: "https://example.com/kept-old", state: .read, arrived: daysAgo(45))
+        try insertArticle(prunedArticleID, feedID: feed.id, title: "PrunedOldRead",
+                          url: "https://example.com/pruned-old", state: .read, arrived: daysAgo(45))
+        try db.savePage(PageRecord(url: "https://example.com/kept-old", text: "Kept page text", savedAt: daysAgo(45)))
+        try db.savePage(PageRecord(url: "https://example.com/pruned-old", text: "Pruned page text", savedAt: daysAgo(45)))
+
+        let keptOldSessionID = "session-001-'open'"
+        for index in 0..<505 {
+            let id = index == 1 ? keptOldSessionID : "session-\(String(format: "%03d", index))"
+            try db.saveSession(SessionRecord(
+                id: id,
+                folder: "/tmp/work",
+                data: "{}",
+                updatedAt: now.addingTimeInterval(Double(index))
+            ))
+        }
+
+        let result = try db.prune(
+            keepingArticles: [keptArticleID],
+            keepingSessions: [keptOldSessionID],
+            now: now
+        )
+        XCTAssertEqual(result.articlesDeleted, 1)
+        XCTAssertEqual(result.pagesDeleted, 1)
+        XCTAssertEqual(result.sessionsDeleted, 4)
+
+        XCTAssertNotNil(try db.article(id: keptArticleID))
+        XCTAssertNil(try db.article(id: prunedArticleID))
+        XCTAssertEqual(Set(try db.pageURLs()), ["https://example.com/kept-old"])
+
+        XCTAssertEqual(try db.sessions().count, 501)
+        XCTAssertNotNil(try db.session(id: keptOldSessionID))
+        XCTAssertNil(try db.session(id: "session-000"))
+        XCTAssertNil(try db.session(id: "session-002"))
+        XCTAssertNotNil(try db.session(id: "session-504"))
+    }
+
     // MARK: - Article Lists
 
     func testArticleListLeavesOutTheBodiesAndKeepsTheRowsOfTheFullQuery() throws {

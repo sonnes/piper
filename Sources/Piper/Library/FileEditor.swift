@@ -29,10 +29,15 @@ final class FileEditor {
     var anchorRequest = UUID()
     /// True while the file paper shows the text of a file in place of its preview.
     var showsFileSource: Bool {
-        didSet { preferences.set(showsFileSource, forKey: AppDefaults.Key.showsFileSource) }
+        didSet {
+            preferences.set(showsFileSource, forKey: AppDefaults.Key.showsFileSource)
+            if oldValue != showsFileSource { showsFileSourceChanged(showsFileSource) }
+        }
     }
     /// Receives the path of each new open file. `PaperDesk` sets it to follow the file.
     @ObservationIgnored var documentChanged: (String?) -> Void = { _ in }
+    /// Called when `showsFileSource` changes. `PaperDesk` sets it to save the viewer choice.
+    @ObservationIgnored var showsFileSourceChanged: (Bool) -> Void = { _ in }
     /// The web page of the editor. Piper creates it when the file paper first shows a Markdown file.
     @ObservationIgnored private(set) var loadedEditorPage: EditorPage?
     /// A file to open when the next scan finds it, because a run just wrote it.
@@ -133,6 +138,23 @@ final class FileEditor {
     func openFile(_ path: String) {
         openDocument(path)
         open(.file)
+    }
+
+    /// Immediately restores `path` into `workspace` at launch before the background folder scan finishes.
+    /// Returns false if `path` no longer exists on disk so the desk skips the missing file paper.
+    func restoreFile(_ path: String) -> Bool {
+        if library.files.contains(where: { $0.id == path }) {
+            openDocument(path)
+            return true
+        }
+        guard let scanned = try? library.vault.scannedFile(path) else { return false }
+        if library.files.isEmpty {
+            library.files = [scanned]
+        } else {
+            library.files.append(scanned)
+        }
+        openDocument(scanned.id)
+        return true
     }
 
     func openDocument(_ path: String, anchor: String? = nil) {

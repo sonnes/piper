@@ -6,6 +6,7 @@ import PiperCore
 @MainActor @Observable
 final class ArticleTabs {
 
+    @ObservationIgnored var changed: (() -> Void)?
     private var tabs: [String: ArticleTab] = [:]
     private var siteTabs: [String: ArticleTab]
     @ObservationIgnored private let preferences: UserDefaults
@@ -28,16 +29,24 @@ final class ArticleTabs {
         tabs[articleID] = tab(for: articleID, url: url)
     }
 
+    /// Restores the saved tab of an open article without changing the default tab of its site.
+    func restore(_ tab: ArticleTab, for articleID: String) {
+        tabs[articleID] = tab
+    }
+
     /// Drops the tab of an article whose paper closed. The next paper opens on the tab of its site.
     func forget(_ articleID: String) {
         tabs[articleID] = nil
     }
 
     func choose(_ tab: ArticleTab, for articleID: String, url: URL) {
+        let tabChanged = tabs[articleID] != tab
         tabs[articleID] = tab
-        guard let site = Site(url)?.key, siteTabs[site] != tab else { return }
-        siteTabs[site] = tab
-        preferences.set(siteTabs.mapValues(\.rawValue), forKey: AppDefaults.Key.siteTabs)
+        if let site = Site(url)?.key, siteTabs[site] != tab {
+            siteTabs[site] = tab
+            preferences.set(siteTabs.mapValues(\.rawValue), forKey: AppDefaults.Key.siteTabs)
+        }
+        if tabChanged { changed?() }
     }
 }
 

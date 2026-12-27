@@ -22,6 +22,7 @@ final class DatabaseSource {
     @ObservationIgnored private let keptUnread: () -> Set<String>
     @ObservationIgnored private let openPapers: () -> Set<PaperItem>
     @ObservationIgnored private let openFile: () -> (root: String, relative: String)?
+    @ObservationIgnored private let browserURL: (UUID) -> URL?
 
     // MARK: - Initialization
 
@@ -29,7 +30,8 @@ final class DatabaseSource {
          now: @escaping () -> Date = Date.init,
          keptUnread: @escaping () -> Set<String> = { [] },
          openPapers: @escaping () -> Set<PaperItem> = { [] },
-         openFile: @escaping () -> (root: String, relative: String)? = { nil }) {
+         openFile: @escaping () -> (root: String, relative: String)? = { nil },
+         browserURL: @escaping (UUID) -> URL? = { _ in nil }) {
         self.notes = notes
         self.feeds = feeds
         self.sessions = sessions
@@ -37,6 +39,7 @@ final class DatabaseSource {
         self.keptUnread = keptUnread
         self.openPapers = openPapers
         self.openFile = openFile
+        self.browserURL = browserURL
     }
 
     /// Keeps a note subfolder path (such as `"Notes/Projects"`) so it appears even when empty, also after Piper quits.
@@ -251,7 +254,7 @@ private extension DatabaseSource {
                     ))
                 }
             case .browser(let id, let initialURL):
-                let title = initialURL.map(BrowserAddress.displayTitle) ?? "Browser"
+                let title = (browserURL(id) ?? initialURL).map(BrowserAddress.displayTitle) ?? "Browser"
                 incompleteNodes.append(Node(
                     id: .browser(id),
                     title: title,

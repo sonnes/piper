@@ -29,6 +29,7 @@ final class ReaderPaperController: NSWindowController, NSWindowDelegate {
     /// Called when the paper takes the keyboard focus or loses it.
     var focusChanged: (ReaderPaperController, Bool) -> Void = { _, _ in }
     private(set) var item: PaperItem
+    private(set) var targetPaperFrame: NSRect
     private let model: AppModel
     private weak var desk: PaperDesk?
     /// The reader page of the paper, while its Reader tab shows.
@@ -42,6 +43,8 @@ final class ReaderPaperController: NSWindowController, NSWindowDelegate {
     private let viewController: ReaderPaperViewController
     private var shown = false
     private var closing = false
+    private var moving = false
+    private var risingTarget: NSRect?
 
     private var reduceMotion: Bool { NSWorkspace.shared.accessibilityDisplayShouldReduceMotion }
 
@@ -51,6 +54,7 @@ final class ReaderPaperController: NSWindowController, NSWindowDelegate {
     /// angle in degrees while the paper has no focus.
     init(item: PaperItem, model: AppModel, desk: PaperDesk, frame: NSRect, tilt: CGFloat) {
         self.item = item
+        self.targetPaperFrame = frame
         self.model = model
         self.desk = desk
         viewController = ReaderPaperViewController(tilt: tilt)
@@ -85,26 +89,75 @@ final class ReaderPaperController: NSWindowController, NSWindowDelegate {
             shown = true
             if !reduceMotion {
                 let target = window.frame
+                risingTarget = target
                 window.alphaValue = 0
                 window.setFrameOrigin(NSPoint(x: target.minX, y: target.minY - Metrics.rise))
                 window.makeKeyAndOrderFront(nil)
-                NSAnimationContext.runAnimationGroup { context in
+                if !window.isFocused {
+                    viewController.setFocused(true)
+                    focusChanged(self, true)
+                }
+                NSAnimationContext.runAnimationGroup({ context in
                     context.duration = PaperWindow.Metrics.fade
                     context.timingFunction = CAMediaTimingFunction(name: .easeOut)
                     window.animator().alphaValue = 1
                     window.animator().setFrame(target, display: true)
-                }
+                }, completionHandler: { [weak self] in
+                    MainActor.assumeIsolated { self?.risingTarget = nil }
+                })
                 QA.activate()
                 return
             }
         }
         window.makeKeyAndOrderFront(nil)
+        if !window.isFocused {
+            viewController.setFocused(true)
+            focusChanged(self, true)
+        }
         QA.activate()
+    }
+
+    /// Shows a restored paper at `targetPaperFrame` with no rise animation.
+    func showRestored(focused: Bool) {
+        guard let window = window as? PaperWindow else { return }
+        risingTarget = nil
+        shown = true
+        window.alphaValue = 1
+        if window.paperFrame != targetPaperFrame {
+            window.setPaperFrame(targetPaperFrame, display: false)
+        }
+        if focused {
+            window.makeKeyAndOrderFront(nil)
+            if !window.isFocused {
+                viewController.setFocused(true)
+                focusChanged(self, true)
+            }
+            QA.activate()
+        } else {
+            viewController.setFocused(false)
+            window.orderFront(nil)
+        }
+    }
+
+    /// Clears focus appearance when another paper takes focus while the app is inactive.
+    func clearInactiveFocus() {
+        if let paper = window as? PaperWindow, paper.isFocused, NSApp.keyWindow !== paper {
+            paper.resignKey()
+        } else {
+            viewController.setFocused(false)
+        }
     }
 
     /// Moves the paper to a place, as Tidy does.
     func move(to frame: NSRect) {
+        risingTarget = nil
+        targetPaperFrame = frame
+        moving = true
         (window as? PaperWindow)?.setPaperFrame(frame, display: true, animate: !reduceMotion)
+        moving = false
+        if shown, !closing {
+            delegate?.readerPaperDidMove(self)
+        }
     }
 
     /// Shows another item in the same paper.
@@ -209,12 +262,22 @@ final class ReaderPaperController: NSWindowController, NSWindowDelegate {
     }
 
     func windowDidMove(_ notification: Notification) { frameChanged() }
+    func windowDidResize(_ notification: Notification) { frameChanged() }
     func windowDidEndLiveResize(_ notification: Notification) { frameChanged() }
 
     /// Reports a new frame once the paper is in its place. The rise of a new
     /// paper and its fade on close do not count.
     private func frameChanged() {
-        guard shown, !closing, window?.inLiveResize != true else { return }
+        guard shown, !closing, !moving, window?.inLiveResize != true else { return }
+        if let risingTarget, let frame = window?.frame,
+           frame.origin.x == risingTarget.origin.x,
+           frame.size == risingTarget.size,
+           frame.origin.y >= risingTarget.origin.y - Metrics.rise - 1,
+           frame.origin.y <= risingTarget.origin.y + 1 {
+            return
+        }
+        risingTarget = nil
+        if let paperFrame { targetPaperFrame = paperFrame }
         delegate?.readerPaperDidMove(self)
     }
 

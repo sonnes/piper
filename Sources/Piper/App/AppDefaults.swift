@@ -45,6 +45,8 @@ enum AppDefaults {
         static let historySource = "historySource"
         /// What the feed paper restores when it opens again. See `PaperDeskState`.
         static let paperDeskState = "paperDeskState"
+        /// The reader papers that were open on the desk when Piper closed. See `OpenPapers`.
+        static let openPapers = "openPapers"
         /// The frame of each reader paper, by its item.
         static let readerFrames = "readerFrames"
         /// The frame autosave name of the detached session panel.

@@ -64,6 +64,10 @@ final class FeedPaperController: NSWindowController, NSWindowDelegate {
 
     func show() {
         window?.makeKeyAndOrderFront(nil)
+        if (window as? PaperWindow)?.isFocused != true {
+            paper.marks.feedFocused = true
+            focusChanged()
+        }
         QA.activate()
         model.library.start()
     }

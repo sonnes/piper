@@ -31,6 +31,10 @@ public final class FeedStore {
     public private(set) var round: FetchRound?
     /// Changes on each write, so a list of articles can read the database again.
     public private(set) var revision = 0
+    /// Article IDs currently open on the desk that retention pruning must not delete.
+    @ObservationIgnored public var protectedArticleIDs: () -> Set<String> = { [] }
+    /// Session IDs currently open on the desk that retention pruning must not delete.
+    @ObservationIgnored public var protectedSessionIDs: () -> Set<String> = { [] }
 
     /// `feeds` and `suggestedFeeds` by ID. `feed(_:)` reads both lists first, so a view still observes them.
     @ObservationIgnored private var feedsByID: [String: Feed] = [:]
@@ -346,8 +350,12 @@ public final class FeedStore {
     /// Runs retention pruning on the underlying database.
     @discardableResult
     public func prune(now: Date = Date()) -> PruneResult? {
+        let articles = protectedArticleIDs()
+        let sessions = protectedSessionIDs()
         var result: PruneResult?
-        write { result = try $0.prune(now: now) }
+        write {
+            result = try $0.prune(keepingArticles: articles, keepingSessions: sessions, now: now)
+        }
         return result
     }
 
@@ -508,7 +516,11 @@ public final class FeedStore {
     private func pruneIfDue(now: Date = Date()) {
         if let lastPrune, now.timeIntervalSince(lastPrune) < Self.pruneInterval { return }
         lastPrune = now
-        write(reloading: false) { _ = try $0.prune(now: now) }
+        let articles = protectedArticleIDs()
+        let sessions = protectedSessionIDs()
+        write(reloading: false) {
+            _ = try $0.prune(keepingArticles: articles, keepingSessions: sessions, now: now)
+        }
     }
 
     /// Saves the result of one fetch. The store reloads once for a group of fetches

@@ -8,7 +8,7 @@ read_when:
 
 # Capability Status
 
-This table describes the source on December 23, 2026. Implemented means that the code exists and has the evidence shown. It does not mean that the feature is ready for distribution. Test names refer to classes and suites under `Tests/`.
+This table describes the source on December 26, 2026. Implemented means that the code exists and has the evidence shown. It does not mean that the feature is ready for distribution. Test names refer to classes and suites under `Tests/`.
 
 ## Capture
 
@@ -57,6 +57,7 @@ This table describes the source on December 23, 2026. Implemented means that the
 | Feed paper with the fixed tabs, a tab for each folder, and the restored state | Implemented | `PaperDeskStateTests` (state, column, colors, removed folders), `FolderHistoryTests`. Keys not checked in the app. |
 | Folders as lists: breadcrumbs, Back, Forward, and Up, with the selected row kept in each folder | Implemented | `FolderHistoryTests`, `ArticleActionsTests` (selection on navigation), `PaperLayoutTests` (header tiers) |
 | Reader papers: placement, cascade, focus of an open item, Escape, and Next Paper | Implemented | `PaperDeskStateTests` (placement, free places, sizes of each kind). Escape and Command-` not checked in the app. |
+| Open reader papers restored across restarts with order, frames, views, browser addresses, focus, and prune protection | Implemented | `PaperDeskStateTests` (`OpenPapers` round-trip and corrupt entries), `PaperDeskTests` (all six paper kinds, cascade slots, screen clamp, focus across deactivation, deleted items), `PiperDatabaseTests` (kept articles and sessions) |
 | Move, resize, and zoom a paper, and keep its frame | Implemented | `PaperDeskStateTests` (saved frames, the frame limit, the clamp to the screens, the minimum sizes, the resize band, zoom, the double-click setting). A real drag of an edge, the pointers, and a change of displays are not checked in the app. |
 | Paper keys and the hint strip | Implemented | `PaperKeysTests`, `ReaderPageTests` (a letter goes to the paper) |
 | Automatic refresh on file changes | Implemented | `VaultWatcherTests`, `WikiRefreshTests` |

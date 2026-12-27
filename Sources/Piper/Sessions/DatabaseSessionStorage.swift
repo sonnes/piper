@@ -6,9 +6,11 @@ import PiperDatabase
 final class DatabaseSessionStorage: SessionStorage {
 
     private let database: PiperDatabase
+    private let protectedSessionIDs: () -> Set<String>
 
-    init(database: PiperDatabase) {
+    init(database: PiperDatabase, protectedSessionIDs: @escaping () -> Set<String> = { [] }) {
         self.database = database
+        self.protectedSessionIDs = protectedSessionIDs
     }
 
     func loadSessions() throws -> [Data] {
@@ -35,7 +37,7 @@ final class DatabaseSessionStorage: SessionStorage {
     }
 
     func keepNewestSessions(_ count: Int) throws {
-        _ = try database.keepNewestSessions(count)
+        _ = try database.keepNewestSessions(count, keeping: protectedSessionIDs())
     }
 }
 

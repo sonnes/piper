@@ -109,7 +109,7 @@ A double-click on the header obeys the setting "Double-click a window's title ba
 
 A reader paper is at least 420 points wide. The feed paper is at least as wide as the column of tabs and a list. A paper is never larger than the screen.
 
-Piper keeps the frame of the feed paper and the frame of each reader paper across restarts. If you disconnect a display, each paper moves onto a screen that is still connected.
+Piper keeps the frame of the feed paper and the open reader papers across restarts. Each open reader paper comes back in its order, its frame, its view, its web address on a browser paper, and the focus. An item that was deleted while Piper was closed does not open. If you disconnect a display, each paper moves onto a screen that is still connected.
 
 While Piper is active, a strip at the bottom of the screen shows each key that works now on the paper with the focus.
 
@@ -122,7 +122,7 @@ Each new folder gets the next free color of teal, rose, clay, and zinc. When eac
 
 Piper keeps the color of each folder.
 
-The feed paper restores its frame, its tab, its folder, the tab colors, and the last file.
+The feed paper restores its frame, its tab, its folder, the tab colors, and the last file, and the open reader papers restore beside it.
 
 ## Read A File
 

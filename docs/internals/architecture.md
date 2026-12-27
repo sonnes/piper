@@ -49,7 +49,7 @@ Each module has a test target with the same name and a `Tests` suffix. `PiperTes
 
 ## App State
 
-`AppModel` holds the stores of the modules and the state that the papers share. `AppDelegate` makes one `AppModel`. At init, `AppModel` runs `PiperMigration.migrateIfNeeded`, opens `PiperDatabase` once, prunes it, and gives it to `NotesStore`, `FeedStore`, and the `DatabaseSessionStorage` of `AgentSettings`. `AppModel` also holds two parts:
+`AppModel` holds the stores of the modules and the state that the papers share. `AppDelegate` makes one `AppModel`. At init, `AppModel` runs `PiperMigration.migrateIfNeeded`, opens `PiperDatabase` once, reads `OpenPapers` so open articles and sessions are kept during `PiperDatabase.prune`, and gives the database to `NotesStore`, `FeedStore`, and the `DatabaseSessionStorage` of `AgentSettings`. `AppModel` also holds two parts:
 
 - `Library` holds the folder list, the active folder, the scan, the watcher, and the scan error.
 - `FileEditor` holds the open file of the file paper, its Back and Forward history, its editor sessions, the editor page, pasted images, and its links.
@@ -157,7 +157,7 @@ If a paper of the item is open, the desk brings it to the front. If not, `PaperD
 
 `PaperDesk.cycle()` moves the focus to the next visible paper, for Next Paper (Command-`). `PaperDesk.tidy()` moves each reader paper back to its place of the cascade.
 
-`PaperFrames` keeps the frame of each reader paper by its `PaperItem`, with the newest 200 frames, and the last size of each `PaperKind`. It keeps the frame of the feed paper apart from them, so the limit never removes it. `PaperPlacement.clamp(_:to:minimum:)` moves a frame onto the screen that holds the most of it, or onto the first screen, and shrinks it to that screen. On `NSApplication.didChangeScreenParametersNotification`, the desk calls `PaperWindow.keepOnScreen()` on each paper.
+`PaperFrames` keeps the frame of each reader paper by its `PaperItem`, with the newest 200 frames, and the last size of each `PaperKind`. It keeps the frame of the feed paper apart from them, so the limit never removes it. `OpenPapers` keeps the reader papers that are open on the desk under `openPapers` in preferences: each paper in the order it opened, its target `paperFrame`, its active viewer, its `keptUnread` mark, its current browser address, and the index of `lastFocusedReader`. App deactivation does not clear `lastFocusedReader`; only focusing the feed paper or closing all reader papers clears it. On the first `PaperDesk.show()`, the desk restores each open paper whose item still exists (`FileEditor.restoreFile` loads the open file at once before the background scan finishes), clamps its frame to the connected screens, restores its viewer and focus without the rise animation, and prunes any skipped entries. `AppDelegate` calls `PaperDesk.willTerminate()` on quit and on `SIGTERM` so window teardown does not clear the saved list. `PaperPlacement.clamp(_:to:minimum:)` moves a frame onto the screen that holds the most of it, or onto the first screen, and shrinks it to that screen. On `NSApplication.didChangeScreenParametersNotification`, the desk calls `PaperWindow.keepOnScreen()` on each paper.
 
 ### Paper Keys
 
@@ -344,7 +344,7 @@ A refresh has these steps:
 4. `PiperDatabase.insertOrUpdateArticles` keeps the status of an article that exists, so a refresh keeps the read marks. An article that matches its stored row keeps the row and its search entry as they are.
 5. A success sets `nextFetch` to 30 minutes later. Each failure in a row sets a longer wait, from `FeedFetch.waitHours`.
 
-The fetches of one refresh reload `FeedStore` at most once in `FeedStore.reloadDelay`, and the end of the refresh reloads it once more. `FeedStore.round` is the `FetchRound` that `FetchStrip` shows. After a refresh, `FeedStore` prunes the database at most once an hour.
+The fetches of one refresh reload `FeedStore` at most once in `FeedStore.reloadDelay`, and the end of the refresh reloads it once more. `FeedStore.round` is the `FetchRound` that `FetchStrip` shows. After a refresh, `FeedStore` prunes the database at most once an hour, keeping the articles and sessions of open reader papers.
 
 A list of articles reads `FeedStore.listArticles`, which leaves out the bodies. `FeedStore.article(_:)` reads one whole article. The Today tab counts its articles with `FeedStore.todayUnreadCount`, so the count builds no rows.
 
@@ -409,6 +409,7 @@ A release build has no QA mode.
 | [Papers/FeedPaperModel.swift](../../Sources/Piper/Papers/FeedPaperModel.swift) | `PaperItem`, `DeskMarks`, and `FeedPaperModel`, the navigation and the verbs of the feed paper |
 | [Papers/FolderPaperView.swift](../../Sources/Piper/Papers/FolderPaperView.swift) | The header, the capture field, the list, the row actions, the context menus, and the list keys |
 | [Papers/PaperDeskState.swift](../../Sources/Piper/Papers/PaperDeskState.swift) | `PaperTab`, `TabColor`, and the restored state of the feed paper |
+| [Papers/OpenPapers.swift](../../Sources/Piper/Papers/OpenPapers.swift) | `OpenPapers`, the saved list of open reader papers and their focus |
 | [Papers/PaperFrames.swift](../../Sources/Piper/Papers/PaperFrames.swift) | The saved frames of the papers, the rules that keep a paper on the screen, and the double-click setting |
 | [Papers/](../../Sources/Piper/Papers) | The windows, the tabs, the rows, `RecentNotice`, the reader paper and its header, the keys, and the hint strip |
 | [Today/](../../Sources/Piper/Today) | `TodayModel`, the verbs of notes and articles, `FileTarget`, and `FetchStrip` |

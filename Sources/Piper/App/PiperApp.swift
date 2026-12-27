@@ -219,6 +219,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenu
         let source = DispatchSource.makeSignalSource(signal: SIGTERM, queue: .main)
         source.setEventHandler { [weak self] in
             MainActor.assumeIsolated {
+                self?.desk.willTerminate()
                 self?.model.agents.runner.stopAll()
                 exit(0)
             }
@@ -240,6 +241,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenu
     }
 
     func applicationWillTerminate(_ notification: Notification) {
+        desk.willTerminate()
         capture.stop()
         sendShortcut?.unregister()
         model.agents.runner.stopAll()

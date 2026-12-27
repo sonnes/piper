@@ -43,6 +43,7 @@ final class ViewerRegistry {
 
     // MARK: - Properties
 
+    @ObservationIgnored var changed: (() -> Void)?
     private var selections: [PaperItem: ViewerID] = [:]
 
     // MARK: - Resolution
@@ -88,12 +89,16 @@ final class ViewerRegistry {
 
     /// Sets the per-paper viewer override for `item`.
     func select(_ viewer: ViewerID, for item: PaperItem) {
+        guard selections[item] != viewer else { return }
         selections[item] = viewer
+        changed?()
     }
 
     /// Removes any stored viewer override when a paper closes.
     func clear(for item: PaperItem) {
-        selections.removeValue(forKey: item)
+        if selections.removeValue(forKey: item) != nil {
+            changed?()
+        }
     }
 
     /// Returns the currently stored override for `item`, if any.

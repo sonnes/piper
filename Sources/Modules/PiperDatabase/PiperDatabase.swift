@@ -213,17 +213,25 @@ public final class PiperDatabase {
     /// Applies NetNewsWire-style `feedBased` retention in one transaction.
     ///
     /// - Deletes `articles` where `statuses.state = 'read'` and `statuses.date_arrived`
-    ///   is older than 30 days.
+    ///   is older than 30 days, except articles in `keepingArticles`.
     /// - Deletes orphan `statuses` of any state where `date_arrived` is older
     ///   than 90 days and no matching row exists in `articles`.
     /// - Deletes `read_pages` where `read_at` is older than 7 days.
     /// - Deletes `pages` not referenced by any `articles.url` or `notes.url`.
-    /// - Keeps only the 500 most recently updated `sessions`.
+    /// - Keeps only the 500 most recently updated `sessions`, plus any in `keepingSessions`.
     /// - Never deletes `notes`.
     @discardableResult
-    public func prune(now: Date = Date()) throws -> PruneResult {
+    public func prune(
+        keepingArticles: Set<String> = [],
+        keepingSessions: Set<String> = [],
+        now: Date = Date()
+    ) throws -> PruneResult {
         let articleCutoff = now.addingTimeInterval(-Self.readArticleRetentionDays * 86_400).timeIntervalSince1970
         let statusCutoff = now.addingTimeInterval(-Self.orphanStatusRetentionDays * 86_400).timeIntervalSince1970
+        let keptArticles = keepingArticles.sorted()
+        let keepArticlesClause = keptArticles.isEmpty
+            ? ""
+            : " AND article_id NOT IN (\(Self.placeholders(keptArticles.count)))"
 
         return try transaction {
             let articlesStatement = try prepare("""
@@ -231,10 +239,13 @@ public final class PiperDatabase {
             WHERE article_id IN (
                 SELECT article_id FROM statuses
                 WHERE state = 'read' AND date_arrived < ?
-            )
+            )\(keepArticlesClause)
             """)
             defer { sqlite3_finalize(articlesStatement) }
             sqlite3_bind_double(articlesStatement, 1, articleCutoff)
+            for (index, articleID) in keptArticles.enumerated() {
+                bind(articleID, at: Int32(index + 2), in: articlesStatement)
+            }
             try step(articlesStatement, context: "pruning articles")
             let articlesDeleted = Int(sqlite3_changes(handle))
 
@@ -260,7 +271,7 @@ public final class PiperDatabase {
             """)
             let pagesDeleted = Int(sqlite3_changes(handle))
 
-            let sessionsDeleted = try deleteSessionsBeyond(Self.maxRetainedSessions)
+            let sessionsDeleted = try deleteSessionsBeyond(Self.maxRetainedSessions, keeping: keepingSessions)
 
             return PruneResult(
                 articlesDeleted: articlesDeleted,
@@ -348,15 +359,24 @@ public final class PiperDatabase {
         return sqlite3_column_int64(statement, column)
     }
 
-    func deleteSessionsBeyond(_ count: Int) throws -> Int {
+    static func placeholders(_ count: Int) -> String {
+        Array(repeating: "?", count: count).joined(separator: ", ")
+    }
+
+    func deleteSessionsBeyond(_ count: Int, keeping: Set<String> = []) throws -> Int {
+        let kept = keeping.sorted()
+        let keepClause = kept.isEmpty ? "" : " AND id NOT IN (\(Self.placeholders(kept.count)))"
         let statement = try prepare("""
         DELETE FROM sessions
         WHERE id NOT IN (
             SELECT id FROM sessions ORDER BY updated_at DESC, rowid DESC LIMIT ?
-        )
+        )\(keepClause)
         """)
         defer { sqlite3_finalize(statement) }
         sqlite3_bind_int(statement, 1, Int32(max(0, count)))
+        for (index, sessionID) in kept.enumerated() {
+            bind(sessionID, at: Int32(index + 2), in: statement)
+        }
         try step(statement, context: "pruning sessions")
         return Int(sqlite3_changes(handle))
     }

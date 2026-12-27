@@ -115,15 +115,18 @@ final class AppModel {
         }
         self.database = openedDatabase
 
+        let openPapers = OpenPapers.restore(from: preferences)
         if let openedDatabase {
             do {
-                try openedDatabase.prune()
+                try openedDatabase.prune(keepingArticles: openPapers.articleIDs, keepingSessions: openPapers.sessionIDs)
             } catch {
                 messages.report(error)
             }
         }
 
         let feedStore = feeds ?? FeedStore(database: openedDatabase) { [weak messages] in messages?.report($0) }
+        feedStore.protectedArticleIDs = { openPapers.articleIDs }
+        feedStore.protectedSessionIDs = { openPapers.sessionIDs }
         self.feeds = feedStore
         favicons = FaviconStore(folder: isIsolated ? FileManager.default.temporaryDirectory
             .appendingPathComponent("PiperFavicons-\(UUID().uuidString)") : nil)
@@ -134,7 +137,11 @@ final class AppModel {
         }
         self.notes = notes
 
-        let storage = openedDatabase.map(DatabaseSessionStorage.init)
+        let storage = openedDatabase.map { database in
+            DatabaseSessionStorage(database: database) { [weak feedStore] in
+                feedStore?.protectedSessionIDs() ?? openPapers.sessionIDs
+            }
+        }
         let agents = AgentSettings(storage: storage, messages: messages, preferences: preferences, open: open)
         self.agents = agents
         let skills = SkillFolders(preferences: preferences)

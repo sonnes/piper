@@ -53,7 +53,7 @@ A new folder of Notes that holds no note yet stays in `meta`, so it shows after 
 
 ### Feeds And Articles
 
-Piper removes a read article 30 days after it arrived. A favorite article stays. Piper keeps the status row of a removed article for 90 days, so the article does not come back as unread. The prune runs at launch and at most once an hour after a refresh.
+Piper removes a read article 30 days after it arrived. A favorite article stays, and so does an article that is open on a reader paper. Piper keeps the status row of a removed article for 90 days, so the article does not come back as unread. The prune runs at launch and at most once an hour after a refresh.
 
 A scan of the browser history replaces the suggestions, but the ignored rows stay. The feed of a suggested site is a row of `feeds` with the mode `suggested`, and its articles are in `articles`. Subscribe changes the mode to `on`. Piper removes the feed and its articles when you ignore the site, when the site has no visit in the last 7 days, or when you turn Use Browser History off. A feed with a favorite article stays.
 
@@ -92,7 +92,7 @@ Each row of `sessions` has an `id`, the `folder`, the `agent_id`, the `resume_id
 | `unread` | True when a turn ended after you last looked at the session |
 | `blocks` | The transcript: messages, tool calls, cards, and turn results |
 
-Piper writes a row at each change of state. Text and tool calls wait 250 milliseconds, so a fast stream writes less often. Piper keeps the 500 most recently changed rows. A session that was in a turn when Piper quit changes to `idle`, with the result "Piper quit before the turn finished."
+Piper writes a row at each change of state. Text and tool calls wait 250 milliseconds, so a fast stream writes less often. Piper keeps the 500 most recently changed rows, and any session that is open on a reader paper. A session that was in a turn when Piper quit changes to `idle`, with the result "Piper quit before the turn finished."
 
 Claude Code keeps its own copy of each conversation in `~/.claude`. Piper uses that copy only through `--resume`. An ACP agent keeps its own copy too, and Piper uses it only through `session/load` or `session/resume`.
 
@@ -136,6 +136,7 @@ UserDefaults holds these keys:
 | `sessionPresentation`, `sessionCardHeight` | The pill, the card, or the detached panel, and the height of the card |
 | `articleSiteTabs` | The tab, Reader or Web, that each site opens in |
 | `paperDeskState` | The tab and the folder of the feed paper, the tab color and the last file count of each disk folder, and the open file |
+| `openPapers` | The reader papers that are open on the desk, in the order they opened, with the frame, the view, the unread mark, and the browser address of each paper, and which paper had the focus |
 | `readerFrames` | The frame of the feed paper, and the frame of each reader paper that you moved or resized, by its item. Piper keeps the 200 newest frames of reader papers. It also keeps the last size of each kind of paper, for the next new paper of that kind. |
 | `NSWindow Frame PiperSessionPanel` | The frame of the detached session card |
 

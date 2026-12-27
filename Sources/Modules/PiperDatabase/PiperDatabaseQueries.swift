@@ -896,8 +896,8 @@ public extension PiperDatabase {
     }
 
     @discardableResult
-    func keepNewestSessions(_ count: Int) throws -> Int {
-        try deleteSessionsBeyond(count)
+    func keepNewestSessions(_ count: Int, keeping: Set<String> = []) throws -> Int {
+        try deleteSessionsBeyond(count, keeping: keeping)
     }
 }
 
@@ -1057,10 +1057,6 @@ private extension PiperDatabase {
     a.article_id, a.feed_id, a.unique_id, a.title, NULL, NULL, NULL,
     a.url, a.image_url, NULL, NULL, a.date_published, a.date_modified, a.search_rowid
     """
-
-    static func placeholders(_ count: Int) -> String {
-        Array(repeating: "?", count: count).joined(separator: ", ")
-    }
 
     /// A state filter starts from `statuses` with an inner join, so SQLite reads the
     /// `statuses_state_arrived` index instead of the whole `articles` table.

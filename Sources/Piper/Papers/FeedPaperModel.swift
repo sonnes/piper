@@ -25,7 +25,14 @@ extension PaperItem {
         return model.notes.note(id: id)
     }
 
-    func identity(in model: AppModel) -> PaperItem { self }
+    func identity(in model: AppModel) -> PaperItem {
+        switch self {
+        case .browser(let id, _):
+            return .browser(id: id, initialURL: nil)
+        default:
+            return self
+        }
+    }
 
     var isArticle: Bool {
         if case .article = self { return true }
@@ -79,6 +86,8 @@ final class DeskMarks {
     var keysRevision = 0
     /// The paper that an item opens. `PaperDesk` sets it to `PaperItem.identity(in:)`.
     @ObservationIgnored var identity: (PaperItem) -> PaperItem = { $0 }
+    /// The current address of an open browser paper, if its page has navigated. `PaperDesk` sets it.
+    @ObservationIgnored var browserURL: (UUID) -> URL? = { _ in nil }
 
     func isOpen(_ item: PaperItem) -> Bool {
         let paper = identity(item)
@@ -165,7 +174,8 @@ final class FeedPaperModel {
             openFile: { [weak marks, weak library] in
                 guard let relative = marks?.openFile, let root = library?.wikiPath else { return nil }
                 return (root, relative)
-            }
+            },
+            browserURL: { [weak marks] id in marks?.browserURL(id) }
         )
         let diskSource = DiskSource(library: model.library)
         self.router = NodeRouter(database: databaseSource, disk: diskSource)

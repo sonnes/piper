@@ -1,3 +1,4 @@
+import Agents
 import AppKit
 @testable import Feeds
 import Notes
@@ -376,6 +377,70 @@ final class PaperDeskStateTests: XCTestCase {
         XCTAssertEqual(TabColumn.countText(PaperTabs.Metrics.countLimit + 1), "\(PaperTabs.Metrics.countLimit)+")
     }
 
+    // MARK: - Open Papers Persistence
+
+    func testOpenPapersRoundTripsAllSixItemKinds() {
+        let sessionID = UUID()
+        let browserID = UUID()
+        let open = OpenPapers(
+            entries: [
+                OpenPapers.Entry(item: .note("note-1"), frame: "{{10, 20}, {440, 420}}", viewer: .editor),
+                OpenPapers.Entry(item: .article("article-1"), frame: "{{40, 50}, {712, 860}}", viewer: .web, keptUnread: true),
+                OpenPapers.Entry(item: .file(path: "notes/journal.md"), frame: "{{80, 90}, {712, 860}}", viewer: .source),
+                OpenPapers.Entry(item: .session(sessionID), frame: "{{100, 110}, {480, 680}}"),
+                OpenPapers.Entry(item: .newSession("/tmp/wiki"), frame: "{{120, 130}, {480, 680}}"),
+                OpenPapers.Entry(item: .browser(id: browserID, url: URL(string: "https://example.com/path")),
+                                 frame: "{{140, 150}, {960, 760}}")
+            ],
+            focusedIndex: 3
+        )
+        open.save(to: defaults)
+
+        let restored = OpenPapers.restore(from: defaults)
+        XCTAssertEqual(restored, open)
+        XCTAssertEqual(restored.articleIDs, ["article-1"])
+        XCTAssertEqual(restored.sessionIDs, [sessionID.uuidString])
+    }
+
+    func testOpenPapersFallsBackToEmptyWhenMissingOrCorrupt() {
+        XCTAssertEqual(OpenPapers.restore(from: defaults), OpenPapers())
+        defaults.set(Data("not json".utf8), forKey: AppDefaults.Key.openPapers)
+        XCTAssertEqual(OpenPapers.restore(from: defaults), OpenPapers())
+    }
+
+    func testOpenPapersSkipsUnknownEntryKindAndRemapsFocusedIndex() {
+        let validAfterUnknown = """
+        {
+          "entries": [
+            {"item": {"note": {"_0": "n1"}}, "frame": "{{1, 2}, {440, 420}}"},
+            {"item": {"futureKind": {"_0": "x"}}},
+            {"item": {"article": {"_0": "a1"}}, "viewer": "web", "keptUnread": true}
+          ],
+          "focusedIndex": 2
+        }
+        """
+        defaults.set(Data(validAfterUnknown.utf8), forKey: AppDefaults.Key.openPapers)
+        let remapped = OpenPapers.restore(from: defaults)
+        XCTAssertEqual(remapped.entries.map(\.item), [.note("n1"), .article("a1")])
+        XCTAssertEqual(remapped.entries[1].viewer, .web)
+        XCTAssertTrue(remapped.entries[1].keptUnread)
+        XCTAssertEqual(remapped.focusedIndex, 1)
+
+        let droppedFocused = """
+        {
+          "entries": [
+            {"item": {"note": {"_0": "n1"}}},
+            {"item": {"futureKind": {"_0": "x"}}}
+          ],
+          "focusedIndex": 1
+        }
+        """
+        defaults.set(Data(droppedFocused.utf8), forKey: AppDefaults.Key.openPapers)
+        let clearedFocus = OpenPapers.restore(from: defaults)
+        XCTAssertEqual(clearedFocus.entries.map(\.item), [.note("n1")])
+        XCTAssertNil(clearedFocus.focusedIndex)
+    }
+
 }
 
 @MainActor
@@ -562,5 +627,336 @@ final class PaperDeskTests: XCTestCase {
             window.contentView?.layoutSubtreeIfNeeded()
             return paper.paperHeight == 700
         }
+    }
+
+    // MARK: - Open Paper Restoration
+
+    func testReopenRestoresAllSixPaperKindsWithViewersURLsAndPruneProtection() throws {
+        let suite = "piper-restore-all-kinds-" + UUID().uuidString
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+
+        let dbURL = root.appendingPathComponent(".piper.sqlite")
+        let feedURL = "https://harbor.example/feed.xml"
+        let oldDate = Date().addingTimeInterval(-45 * 86_400)
+        let articleURL1 = try XCTUnwrap(URL(string: "https://harbor.example/one"))
+        let articleURL2 = try XCTUnwrap(URL(string: "https://harbor.example/two"))
+        let draftFolder = root.appendingPathComponent("draft-work")
+        try FileManager.default.createDirectory(at: draftFolder, withIntermediateDirectories: true)
+
+        let session: AgentSession
+        do {
+            let seedDB = try PiperDatabase(url: dbURL)
+            try seedDB.saveFeed(Feed(id: feedURL, title: "Harbor", nextFetch: .distantFuture).record)
+            try seedDB.saveArticle(
+                Article(id: "a-unread", feedID: feedURL, url: articleURL1.absoluteString,
+                        title: "First Harbor Post", summary: "", published: oldDate, arrived: oldDate, state: .unread).record,
+                initialState: .unread, dateArrived: oldDate
+            )
+            try seedDB.saveArticle(
+                Article(id: "a-old-read", feedID: feedURL, url: articleURL2.absoluteString,
+                        title: "Old Read Harbor Post", summary: "", published: oldDate, arrived: oldDate, state: .unread).record,
+                initialState: .unread, dateArrived: oldDate
+            )
+
+            session = AgentSession(folder: root.path, agentID: "claude-code")
+            let storage = DatabaseSessionStorage(database: seedDB)
+            try storage.saveSession(id: session.id, folder: session.folder,
+                                    updatedAt: oldDate, data: try JSONEncoder().encode(session.snapshot))
+            seedDB.close()
+        }
+
+        let plainNoteID: String
+        let linkNoteID: String
+        let browserID = UUID()
+        let navigatedURL = try XCTUnwrap(URL(string: "https://tides.example/log"))
+
+        do {
+            let model1 = AppModel(databaseURL: dbURL, wikiPath: root.path, preferences: defaults)
+            let desk1 = PaperDesk(model: model1, defaults: defaults)
+            desk1.show()
+
+            let plain = try model1.notes.add(body: "Dock checklist")
+            plainNoteID = plain.id
+            let link = try model1.notes.saveLink(url: try XCTUnwrap(URL(string: "https://links.example/guide")),
+                                                 title: "Guide").note
+            linkNoteID = link.id
+
+            desk1.open(.note(plainNoteID))
+            desk1.open(.note(linkNoteID))
+            desk1.viewers.select(.editor, for: .note(linkNoteID))
+
+            // Open unread article via ArticleActions (marks read in DB while keeping keptUnread).
+            let unreadArticle = try XCTUnwrap(model1.feeds.article("a-unread"))
+            model1.articleActions.openAsPaper(unreadArticle)
+            // Mark 45-day-old article read first so keptUnread stays false, then open it on Web.
+            model1.feeds.setArticleState(.read, ids: ["a-old-read"])
+            desk1.open(.article("a-old-read"))
+            model1.articleTabs.choose(.web, for: "a-old-read", url: articleURL2)
+
+            XCTAssertTrue(model1.files.restoreFile("notes/journal.md"))
+            desk1.open(.file)
+            model1.files.showsFileSource = true
+
+            desk1.open(.session(session.id))
+            // Push the open session beyond the 500-session retention cap while it is open.
+            if let db = model1.database {
+                let storage = DatabaseSessionStorage(database: db)
+                for index in 0..<502 {
+                    let extra = AgentSession(folder: root.path, agentID: "claude-code")
+                    try storage.saveSession(id: extra.id, folder: extra.folder,
+                                            updatedAt: Date().addingTimeInterval(Double(index)),
+                                            data: try JSONEncoder().encode(extra.snapshot))
+                }
+            }
+            desk1.open(.newSession(draftFolder.path))
+
+            desk1.open(.browser(id: browserID, initialURL: URL(string: "https://start.example")))
+            let page = desk1.browsers.page(for: .paper(browserID), initialURL: URL(string: "https://start.example"))
+            page.load(navigatedURL)
+
+            // Focus the session paper, then simulate app deactivation (resignKey) before quit.
+            desk1.open(.session(session.id))
+            let sessionController = try XCTUnwrap(desk1.readers.first { $0.item == .session(session.id) })
+            (sessionController.window as? PaperWindow)?.becomeKey()
+            (sessionController.window as? PaperWindow)?.resignKey()
+
+            desk1.willTerminate()
+            // Closing windows after willTerminate() must not wipe saved open papers.
+            for reader in desk1.readers { reader.window?.close() }
+            desk1.hide()
+        }
+
+        // Reopen with a brand-new AppModel (which runs database.prune + SessionRunner prune) and PaperDesk.
+        let model2 = AppModel(databaseURL: dbURL, wikiPath: root.path, preferences: defaults)
+        let desk2 = PaperDesk(model: model2, defaults: defaults)
+        defer { desk2.hide() }
+        desk2.show()
+
+        XCTAssertEqual(desk2.readers.map(\.item), [
+            .note(plainNoteID),
+            .note(linkNoteID),
+            .article("a-unread"),
+            .article("a-old-read"),
+            .file,
+            .session(session.id),
+            .newSession(draftFolder.path),
+            .browser(id: browserID, initialURL: navigatedURL)
+        ])
+
+        // Link note viewer restored.
+        XCTAssertEqual(desk2.viewers.viewer(for: .note(linkNoteID), kind: .note(id: linkNoteID, hasURL: true)), .editor)
+
+        // Two articles from the same site kept distinct tabs, read state, and keptUnread.
+        XCTAssertEqual(model2.articleTabs.tab(for: "a-unread", url: articleURL1), .reader)
+        XCTAssertEqual(model2.articleTabs.tab(for: "a-old-read", url: articleURL2), .web)
+        XCTAssertEqual(model2.articleTabs.openingTab(for: try XCTUnwrap(URL(string: "https://harbor.example/third"))), .web)
+        XCTAssertTrue(desk2.paper.marks.keptUnread.contains("a-unread"))
+        XCTAssertFalse(desk2.paper.marks.keptUnread.contains("a-old-read"))
+        XCTAssertEqual(model2.feeds.article("a-unread")?.state, .read)
+        XCTAssertEqual(model2.feeds.article("a-old-read")?.state, .read)
+
+        // File restored immediately before background scan finishes, with Source mode intact.
+        XCTAssertEqual(model2.files.currentDocument?.id, "notes/journal.md")
+        XCTAssertTrue(desk2.paper.marks.isOpenFile("notes/journal.md"))
+        XCTAssertTrue(model2.files.showsFileSource)
+
+        // Navigated browser URL shows in Today Incomplete.
+        let todayRows = desk2.paper.router.children(of: .today)
+        let browserRow = try XCTUnwrap(todayRows.first { $0.id == .browser(browserID) })
+        XCTAssertEqual(browserRow.title, "tides.example")
+        XCTAssertEqual(browserRow.section, "Incomplete")
+
+        // Focused session paper survived resignKey before quit.
+        XCTAssertEqual(desk2.paper.marks.focusedPaper, .session(session.id))
+        XCTAssertEqual(model2.selectedSession, session.id)
+    }
+
+    func testReopenPreservesCascadeSlotCustomClampedFrameClosedRemovalAndFeedFocus() throws {
+        let suite = "piper-restore-frames-focus-" + UUID().uuidString
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+
+        let screen = try XCTUnwrap(NSScreen.main?.visibleFrame)
+        let dbURL = root.appendingPathComponent(".piper-frames.sqlite")
+        let n1ID: String
+        let n2ID: String
+        let n3ID: String
+        let n4ID: String
+        let slot1Frame: NSRect
+        let customFrame = NSRect(x: screen.minX + 120, y: screen.minY + 120, width: 500, height: 460)
+        let disconnectedScreenFrame = NSRect(x: screen.maxX + 1200, y: screen.minY + 140, width: 500, height: 460)
+        let expectedClamped = PaperPlacement.clamp(disconnectedScreenFrame, to: NSScreen.screens.map(\.visibleFrame),
+                                                   minimum: ReaderPaperController.Metrics.minimumSize)
+
+        do {
+            let model1 = AppModel(databaseURL: dbURL, wikiPath: root.path, preferences: defaults)
+            let desk1 = PaperDesk(model: model1, defaults: defaults)
+            desk1.show()
+
+            n1ID = try model1.notes.add(body: "First").id
+            n2ID = try model1.notes.add(body: "Second").id
+            n3ID = try model1.notes.add(body: "Third").id
+            n4ID = try model1.notes.add(body: "Fourth").id
+
+            desk1.open(.note(n1ID))
+            desk1.open(.note(n2ID))
+            desk1.open(.note(n3ID))
+            desk1.open(.note(n4ID))
+
+            slot1Frame = desk1.readers[1].targetPaperFrame
+
+            // Close the first paper so n2 stays untouched at cascade slot 1.
+            desk1.readers[0].window?.close()
+            XCTAssertEqual(desk1.readers.map(\.item), [.note(n2ID), .note(n3ID), .note(n4ID)])
+
+            // Move and resize n3 to a custom frame on screen.
+            let thirdWindow = try XCTUnwrap(desk1.readers[1].window as? PaperWindow)
+            thirdWindow.setPaperFrame(customFrame, display: true)
+
+            // Focus the feed paper before quitting.
+            (desk1.feedWindow as? PaperWindow)?.becomeKey()
+            desk1.willTerminate()
+            desk1.hide()
+        }
+
+        // Simulate n4 having been saved on an external display that was disconnected while Piper was closed.
+        var saved = OpenPapers.restore(from: defaults)
+        saved.entries[2].frame = NSStringFromRect(disconnectedScreenFrame)
+        saved.save(to: defaults)
+
+        let model2 = AppModel(databaseURL: dbURL, wikiPath: root.path, preferences: defaults)
+        let desk2 = PaperDesk(model: model2, defaults: defaults)
+        defer { desk2.hide() }
+        desk2.show()
+
+        // Closed n1 did not come back; n2 kept untouched cascade slot 1; n3 kept custom frame; n4 clamped onto screen.
+        XCTAssertEqual(desk2.readers.map(\.item), [.note(n2ID), .note(n3ID), .note(n4ID)])
+        XCTAssertEqual(desk2.readers[0].paperFrame, slot1Frame)
+        XCTAssertEqual(desk2.readers[1].paperFrame, customFrame)
+        let restoredFourth = try XCTUnwrap(desk2.readers[2].paperFrame)
+        XCTAssertEqual(restoredFourth.size, disconnectedScreenFrame.size)
+        XCTAssertEqual(restoredFourth.minY, expectedClamped.minY)
+        XCTAssertTrue(NSScreen.screens.contains { $0.visibleFrame.contains(restoredFourth) })
+
+        // Feed paper had focus when Piper closed, so no reader paper stole focus.
+        XCTAssertNil(desk2.paper.marks.focusedPaper)
+        XCTAssertTrue(desk2.paper.marks.feedFocused)
+        XCTAssertNil(OpenPapers.restore(from: defaults).focusedIndex)
+    }
+
+    func testReopenSkipsDeletedItemsAndPrunesStaleEntriesWithoutFallbackFiles() throws {
+        let suite = "piper-restore-deleted-" + UUID().uuidString
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+
+        let dbURL = root.appendingPathComponent(".piper-deleted.sqlite")
+        let doomedFile = root.appendingPathComponent("notes/doomed.md")
+        try Data("# Doomed\n".utf8).write(to: doomedFile)
+        let doomedFolder = root.appendingPathComponent("gone-folder")
+        try FileManager.default.createDirectory(at: doomedFolder, withIntermediateDirectories: true)
+
+        let survivingNoteID: String
+        let deletedSession = AgentSession(folder: root.path, agentID: "claude-code")
+        let browserID = UUID()
+
+        do {
+            let seedDB = try PiperDatabase(url: dbURL)
+            try seedDB.saveFeed(Feed(id: "https://gone.example/feed", title: "Gone", nextFetch: .distantFuture).record)
+            try seedDB.saveArticle(
+                Article(id: "a-gone", feedID: "https://gone.example/feed", url: "https://gone.example/1",
+                        title: "Gone Article", summary: "", published: nil, arrived: Date()).record
+            )
+            let storage = DatabaseSessionStorage(database: seedDB)
+            try storage.saveSession(id: deletedSession.id, folder: deletedSession.folder,
+                                    updatedAt: Date(), data: try JSONEncoder().encode(deletedSession.snapshot))
+            seedDB.close()
+        }
+
+        let deletedNoteID: String
+        do {
+            let model1 = AppModel(databaseURL: dbURL, wikiPath: root.path, preferences: defaults)
+            let desk1 = PaperDesk(model: model1, defaults: defaults)
+            desk1.show()
+
+            deletedNoteID = try model1.notes.add(body: "Delete me").id
+            survivingNoteID = try model1.notes.add(body: "Keep me").id
+
+            desk1.open(.note(deletedNoteID))
+            desk1.open(.article("a-gone"))
+            XCTAssertTrue(model1.files.restoreFile("notes/doomed.md"))
+            desk1.open(.file)
+            desk1.open(.session(deletedSession.id))
+            desk1.open(.newSession(doomedFolder.path))
+            desk1.open(.note(survivingNoteID))
+
+            desk1.willTerminate()
+            desk1.hide()
+        }
+
+        // Inject a browser entry with a disallowed scheme alongside the items about to be deleted.
+        var saved = OpenPapers.restore(from: defaults)
+        saved.entries.append(OpenPapers.Entry(item: .browser(id: browserID, url: URL(string: "javascript:alert(1)"))))
+        saved.save(to: defaults)
+
+        // Delete backing records and disk paths while Piper is closed.
+        do {
+            let editDB = try PiperDatabase(url: dbURL)
+            try editDB.deleteNote(id: deletedNoteID)
+            try editDB.deleteArticle(id: "a-gone")
+            try editDB.deleteSession(id: deletedSession.id.uuidString)
+            editDB.close()
+        }
+        try FileManager.default.removeItem(at: doomedFile)
+        try FileManager.default.removeItem(at: doomedFolder)
+
+        let model2 = AppModel(databaseURL: dbURL, wikiPath: root.path, preferences: defaults)
+        let desk2 = PaperDesk(model: model2, defaults: defaults)
+        defer { desk2.hide() }
+        desk2.show()
+
+        // Only the surviving note and sanitized browser paper restored; notes/journal.md did not open as a fallback file paper.
+        XCTAssertEqual(desk2.readers.map(\.item), [
+            .note(survivingNoteID),
+            .browser(id: browserID, initialURL: nil)
+        ])
+        XCTAssertFalse(desk2.paper.marks.open.contains(.file))
+
+        let pruned = OpenPapers.restore(from: defaults)
+        XCTAssertEqual(pruned.entries.map(\.item), [
+            .note(survivingNoteID),
+            .browser(id: browserID, url: nil)
+        ])
+    }
+
+    func testBrowserPaperIdentityMatchesAcrossInitialURLAndTodayActivation() throws {
+        let suite = "piper-browser-identity-" + UUID().uuidString
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+
+        let model = AppModel(databaseURL: root.appendingPathComponent(".piper-browser.sqlite"),
+                             wikiPath: root.path, preferences: defaults)
+        let desk = PaperDesk(model: model, defaults: defaults)
+        defer { desk.hide() }
+        desk.show()
+
+        let id = UUID()
+        let url = try XCTUnwrap(URL(string: "https://harbor.example/chart"))
+        let withURL = PaperItem.browser(id: id, initialURL: url)
+        let withoutURL = PaperItem.browser(id: id, initialURL: nil)
+
+        XCTAssertEqual(withURL.identity(in: model), withoutURL)
+        XCTAssertEqual(withoutURL.identity(in: model), withoutURL)
+
+        desk.open(withURL)
+        XCTAssertEqual(desk.readers.count, 1)
+        XCTAssertTrue(desk.paper.marks.isOpen(withoutURL))
+
+        // Activating the browser row from Today opens `.browser(id: id, initialURL: nil)` and focuses the existing paper.
+        desk.open(.note(try model.notes.add(body: "Other").id))
+        XCTAssertEqual(desk.readers.count, 2)
+        desk.paper.openFile(.browser(id: id))
+        XCTAssertEqual(desk.readers.count, 2)
+        XCTAssertEqual(desk.paper.marks.focusedPaper, withURL)
     }
 }
